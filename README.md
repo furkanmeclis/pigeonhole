@@ -248,13 +248,18 @@ Turns voice messages, audio and videos from allowed chats into text on your Mac,
 
 Masks sensitive values in what agents read: message text, media captions, quoted text and
 transcripts in `wait_for_messages`, `get_history` and `get_transcript`. WhatsApp and Pigeonhole
-keep the original; only the agent's copy is masked. Ids, chat values, timestamps and names are
-never changed.
+keep the original; only the agent's copy is masked. Message ids, chat values and JIDs,
+timestamps and display names are never masked. Note that the chat value of a phone contact
+(`905321234567@s.whatsapp.net`) contains the phone number, and names are shown as WhatsApp
+reports them.
 
+- **Matching.** Digits of any script (Arabic-Indic, full-width, …) count, and numbers split by
+  spaces, dots, dashes, slashes or brackets are joined before checking; letters right next to a
+  number do not hide it. A run of digits that contains a valid value is masked as a whole.
 - **Categories.** On by default: IBANs (any country, checked with the ISO 13616 mod-97 checksum)
   as `[IBAN]`, Turkish national ID numbers (with their checksum) as `[TCKN]` and card numbers
-  (13–19 digits passing the Luhn check) as `[CARD]`. Off by default: phone numbers as `[PHONE]`
-  and e-mail addresses as `[EMAIL]`. Values are replaced whole.
+  (13–19 digits passing the Luhn check) as `[CARD]`. Off by default: phone numbers (`+…`,
+  `90 5xx…`, `05xx…` and `5xx…`) as `[PHONE]` and e-mail addresses as `[EMAIL]`. Values are replaced whole.
 - **Scope.** All projects or selected ones. A chat is masked for an agent if any of the agent's
   projects that contain the chat has masking on, as of the moment the agent reads.
 - **For agents.** `hello` lists `redact` under `extensions` with a short note. The audit log
