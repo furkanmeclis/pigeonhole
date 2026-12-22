@@ -42,8 +42,14 @@ func TestTrust_AdHocIsUntrusted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst, _ := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY, 0o755)
-	_, _ = io.Copy(dst, src)
+	dst, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY, 0o755)
+	if err != nil {
+		src.Close()
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		t.Fatal(err)
+	}
 	src.Close()
 	dst.Close()
 	if out, err := exec.Command("codesign", "--remove-signature", bin).CombinedOutput(); err != nil {

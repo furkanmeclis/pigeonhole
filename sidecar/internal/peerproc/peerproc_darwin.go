@@ -84,7 +84,7 @@ static int start_time(int pid, unsigned long long *sec, unsigned long long *usec
 static void cfcopy(CFTypeRef v, char *buf, int len) {
 	buf[0] = 0;
 	if (v != NULL && CFGetTypeID(v) == CFStringGetTypeID()) {
-		CFStringGetCString((CFStringRef)v, buf, len, kCFStringEncodingUTF8);
+		if (!CFStringGetCString((CFStringRef)v, buf, len, kCFStringEncodingUTF8)) buf[0] = 0;
 	}
 }
 

@@ -83,8 +83,9 @@ func TestFromRequest_Self(t *testing.T) {
 	if got.PID != os.Getpid() || got.Path != exe {
 		t.Fatalf("got %+v, want pid %d path %s", got, os.Getpid(), exe)
 	}
-	// go test binaries are ad-hoc signed by the linker.
-	if got.Trust != TrustUntrusted || got.Signer != "" {
+	// go test binaries are ad-hoc signed by the linker on Apple silicon; on Intel they may
+	// be unsigned.
+	if (got.Trust != TrustUntrusted && got.Trust != TrustUnsigned) || got.Signer != "" {
 		t.Fatalf("trust %+v", got)
 	}
 }
