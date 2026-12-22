@@ -61,6 +61,19 @@ lets through only what you allow.
   member or agent change and connection event. It cannot be edited or deleted from the UI.
 - **Local-only.** The MCP server and the control API listen on `127.0.0.1` only.
 
+## Screenshots
+
+All screenshots use made-up demo data (`sidecar/cmd/pigeonhole-demo-seed`); no real account or
+contact is shown.
+
+| Projects | Activity (dark) |
+| --- | --- |
+| ![Projects](screenshots/light-projects.png) | ![Activity log, dark theme](screenshots/dark-audit.png) |
+| **Connecting an agent** | **Setup** |
+| ![Agent token dialog](screenshots/light-agents-token.png) | ![Onboarding QR step](screenshots/light-onboarding-qr.png) |
+
+More in [`screenshots/`](screenshots/).
+
 ## How it works
 
 ```mermaid
