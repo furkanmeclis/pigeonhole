@@ -24,7 +24,7 @@ type Info struct {
 	TeamID string `json:"team_id,omitempty"`
 	// Identifier is the code-signing identifier (e.g. com.anthropic.claudefordesktop).
 	Identifier string `json:"identifier,omitempty"`
-	// Signed: the code has a valid signature from an identified developer (team id).
+	// Signed: the code has a valid signature with a certificate chain (not ad-hoc).
 	Signed bool `json:"signed"`
 }
 

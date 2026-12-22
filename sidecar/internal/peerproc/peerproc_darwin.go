@@ -116,7 +116,9 @@ func identify(clientPort, serverPort int) (Info, error) {
 	var valid C.int
 	if C.sign_info(C.int(pid), signer, team, ident, n, &valid) == 0 {
 		info.Signer, info.TeamID, info.Identifier = C.GoString(signer), C.GoString(team), C.GoString(ident)
-		info.Signed = valid == 1 && info.TeamID != ""
+		// A valid signature with a certificate chain: a Developer ID or App Store team, or
+		// Apple itself (platform binaries have no team id). Ad-hoc signatures have no chain.
+		info.Signed = valid == 1 && info.Signer != ""
 	}
 	return info, nil
 }
