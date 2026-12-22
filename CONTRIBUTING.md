@@ -44,6 +44,28 @@ pnpm tauri dev
 To keep test data away from your real account data, point the sidecar at a scratch directory:
 `PIGEONHOLE_HOME=/absolute/path/to/scratch`.
 
+### Demo data and screenshots
+
+`sidecar/cmd/pigeonhole-demo-seed` fills an empty home with fake data: three projects, contacts
+with `+90 555 000 00 1x` numbers, one fake group, two agents, about forty activity entries and a
+few messages. It is a developer tool: it is not bundled with the app and `build-sidecar.sh` does
+not build it.
+
+```sh
+export PIGEONHOLE_HOME="$(mktemp -d)"
+(cd sidecar && go run ./cmd/pigeonhole-demo-seed)
+
+# Debug build of the app. VITE_DEMO=1 shows a linked account and a placeholder QR code,
+# so no real WhatsApp session is involved.
+(cd app && VITE_DEMO=1 pnpm tauri build --debug --no-bundle)
+
+# Debug builds only: skip the Keychain and open the window at launch.
+PIGEONHOLE_DEV_NO_KEYCHAIN=1 PIGEONHOLE_DEV_SHOW_WINDOW=1 \
+  app/src-tauri/target/debug/pigeonhole
+```
+
+Screenshots in `screenshots/` use this data only. Never capture a real account.
+
 ## Tests come first
 
 We use test-driven development. For every behaviour change:
