@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import en from "./locales/en.json";
 import tr from "./locales/tr.json";
+import enWindows from "./locales/en.windows.json";
+import trWindows from "./locales/tr.windows.json";
+import { resourcesFor } from ".";
 import { ACTIONS } from "../pages/Audit.actions";
 
 type Tree = { [k: string]: string | Tree };
@@ -20,6 +23,8 @@ function flatten(t: Tree, prefix = ""): Map<string, string> {
 
 const EN = flatten(en as Tree);
 const TR = flatten(tr as Tree);
+const EN_WIN = flatten(enWindows as Tree);
+const TR_WIN = flatten(trWindows as Tree);
 const has = (m: Map<string, string>, k: string) => m.has(k) || m.has(`${k}_other`);
 const vars = (s: string) => [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
 
@@ -70,5 +75,32 @@ describe("locales", () => {
     for (const k of ["manual", "oauth", "device"]) expect(has(EN, `agents.auth.${k}`), k).toBe(true);
     for (const k of ["claudeCode", "codex", "opencode", "other"]) expect(has(EN, `connect.prompts.${k}`), k).toBe(true);
     for (const k of ["oauth", "device"]) expect(has(EN, `connect.request.kind.${k}`), k).toBe(true);
+  });
+
+  it("Windows overlays replace existing strings only, with the same keys and placeholders", () => {
+    expect([...TR_WIN.keys()].sort()).toEqual([...EN_WIN.keys()].sort());
+    for (const [k, v] of EN_WIN) {
+      expect(EN.has(k), k).toBe(true);
+      expect(v.trim(), k).not.toBe("");
+      expect(TR_WIN.get(k)!.trim(), k).not.toBe("");
+      expect(vars(v), k).toEqual(vars(EN.get(k)!));
+      expect(vars(TR_WIN.get(k)!), k).toEqual(vars(v));
+    }
+  });
+
+  it("Windows strings do not talk about the Mac", () => {
+    const win = resourcesFor("windows");
+    const mac = resourcesFor("macos");
+    for (const [lang, res] of [["en", win.en.translation], ["tr", win.tr.translation]] as const) {
+      for (const [k, v] of flatten(res as Tree)) {
+        // Trust labels name the platform the value comes from (apple_system, developer_id).
+        if (k.startsWith("connect.request.trust.") && !k.endsWith(".untrusted")) continue;
+        // Homebrew strings are only shown on macOS (Extensions.tsx).
+        if (k === "extensions.transcribe.noBrew" || k === "extensions.transcribe.openBrew") continue;
+        expect(/\bMac\b|macOS|menu bar|menü çubuğu|Keychain|Anahtar Zinciri|Homebrew|brew\.sh/.test(v), `${lang}: ${k}: ${v}`).toBe(false);
+      }
+    }
+    expect(mac.en.translation).toBe(en);
+    expect(win.en.translation.settings.langSystem).toBe("Same as Windows");
   });
 });

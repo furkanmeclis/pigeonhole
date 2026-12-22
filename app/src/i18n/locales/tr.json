@@ -420,7 +420,10 @@
         "systemTool": "macOS sistem aracı: herhangi bir betik tarafından çalıştırılabilir",
         "untrusted": "imza Apple tarafından doğrulanmadı",
         "unsigned": "imzasız",
-        "unknown": "imza denetlenemedi"
+        "unknown": "imza denetlenemedi",
+        "verifiedPublisher": "imza Windows tarafından doğrulandı: {{signer}}",
+        "osSystem": "Windows'un parçası",
+        "osSystemTool": "Windows sistem aracı: herhangi bir betik tarafından çalıştırılabilir"
       },
       "genericTool": "kendisine verilen her betiği çalıştırır",
       "processHint": "Bu, bağlantıyı tutan programı gösterir; bağlantıyı ona başka bir program vermiş olabilir. Onay için bir gerekçe değildir: çalıştırdığın her program istekte bulunabilir ve güvenilir bir uygulama başka bir program tarafından yönetilebilir.",
@@ -519,7 +522,9 @@
         "interrupted": "Yarıda kesildi.",
         "cancelled": "İptal edildi.",
         "busy": "Bekleyen iş çok fazla."
-      }
+      },
+      "whisperDownload": "whisper-cli winget'te yok. whisper.cpp sürümlerinden whisper-bin-x64.zip dosyasını indirin, bir klasöre açın (örneğin C:\\Program Files\\whisper.cpp), sonra yukarıdan whisper-cli.exe'yi seçin veya Yeniden kontrol et'e basın.",
+      "openWhisperReleases": "whisper.cpp sürümlerini aç"
     },
     "redact": {
       "name": "Hassas veri maskeleme",

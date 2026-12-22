@@ -99,3 +99,8 @@ html.tray body {
   align-items: center;
   gap: 6px;
 }
+
+/* Windows 11 flyouts have smaller corners than macOS menus. */
+html.platform-windows.tray .tray-panel {
+  border-radius: 8px;
+}

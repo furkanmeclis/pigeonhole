@@ -208,7 +208,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
-        // Opens https://brew.sh only (capability scope); no link-click interception.
+        // Opens https://brew.sh and the whisper.cpp releases page only (capability scope); no
+        // link-click interception.
         .plugin(
             tauri_plugin_opener::Builder::new()
                 .open_js_links_on_click(false)

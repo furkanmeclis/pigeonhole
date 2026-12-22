@@ -1,0 +1,62 @@
+{
+  "app": {
+    "notConnectedBody": "Bu bilgisayar yeniden bağlanana kadar agent'lar hiçbir şey almaz ve gönderemez."
+  },
+  "pageHint": {
+    "connection": "Bu bilgisayarın bağlı olduğu WhatsApp hesabı",
+    "extensions": "Bu bilgisayarda çalışan isteğe bağlı özellikler"
+  },
+  "errors": {
+    "unauthorized": "Arka plan servisi bu pencereyi reddetti. Pencereyi bildirim alanındaki Pigeonhole simgesinden yeniden açın."
+  },
+  "onboarding": {
+    "risk": {
+      "p4": "Tüm veriler bu bilgisayarda kalır. Pigeonhole geliştiricilerine hiçbir şey gönderilmez."
+    }
+  },
+  "connection": {
+    "logout": "Bu bilgisayarın bağlantısını kaldır",
+    "logoutTitle": "Bu bilgisayarın WhatsApp bağlantısı kaldırılsın mı?"
+  },
+  "projects": {
+    "removeOrphaned": "Bu sohbet başka hiçbir projede yok; bu yüzden kayıtlı mesajları ve medyası bu bilgisayardan silinecek. Agent'lar erişimi kaybeder.",
+    "orphanDeleted": "Kaldırıldı. Kayıtlı mesajları ve medyası bu bilgisayardan silindi."
+  },
+  "agents": {
+    "endpointHint": "Agent'lar kendi token'larıyla buraya bağlanır. Yalnızca bu bilgisayardan erişilebilir."
+  },
+  "settings": {
+    "appearanceHint": "Bu pencerenin ve bildirim alanı panelinin dili ve renkleri.",
+    "langSystem": "Windows ile aynı",
+    "retentionHint": "Daha eski veriler bu bilgisayardan otomatik olarak silinir.",
+    "safetyHint": "Agent'ların gönderdiği her şey için acil durdurma. Bildirim alanındaki Pigeonhole simgesinin menüsünde de var.",
+    "startupHint": "Pigeonhole görev çubuğunun bildirim alanında yaşar; bu pencereyi kapatmak onu durdurmaz.",
+    "autostartHint": "Windows'ta oturum açtığınızda Pigeonhole'u başlat."
+  },
+  "connect": {
+    "lead": "Kullandığınız ajanı seçin ve istemi sohbetine yapıştırın. Ajan bağlandığında Pigeonhole onayınızı burada ve bildirim alanında ister. Hiçbir token gösterilmez veya kopyalanmaz.",
+    "desktopHint": "Claude Desktop yerel bir adrese ulaşamaz, bu yüzden Pigeonhole köprüsünü başlatır. Bunu claude_desktop_config.json dosyasına ekleyin (Ayarlar → Geliştirici → Yapılandırmayı düzenle) ve Claude Desktop'ı yeniden başlatın. Pigeonhole ardından onayınızı ister; köprü onayı Windows Kimlik Bilgileri Yöneticisi'nde saklar.",
+    "prompts": {
+      "claudeCode": "Pigeonhole WhatsApp geçidime bağlan: `{{add}}` komutunu çalıştır. Sonra benden /mcp ile kimlik doğrulamamı iste ve bağlantıyı Pigeonhole'da (bildirim alanı) onaylamamı bekle.",
+      "codex": "Pigeonhole WhatsApp geçidime bağlan: `{{add}}`, ardından `{{login}}` komutunu çalıştır ve bağlantıyı Pigeonhole'da (bildirim alanı) onaylamamı bekle.",
+      "opencode": "Pigeonhole WhatsApp geçidime bağlan: `{{add}}`, ardından `{{login}}` komutunu çalıştır ve bağlantıyı Pigeonhole'da (bildirim alanı) onaylamamı bekle.",
+      "other": "Pigeonhole WhatsApp geçidime bağlan: {{url}} MCP sunucusunu ekle (OAuth girişli Streamable HTTP), giriş yap ve bağlantıyı Pigeonhole'da (bildirim alanı) onaylamamı bekle."
+    },
+    "request": {
+      "trust": {
+        "untrusted": "imza Windows tarafından doğrulanmadı"
+      }
+    }
+  },
+  "extensions": {
+    "transcribe": {
+      "description": "Sesli mesajları ve videoları bu bilgisayarda yazıya döker, ajanlar okuyabilir. Hiçbir şey bilgisayarınızdan çıkmaz.",
+      "setupHint": "Yazıya dökme, whisper-cli ve ffmpeg ile bir konuşma modeli kullanır. ffmpeg winget ile kurulur; whisper-cli whisper.cpp projesinden indirilir.",
+      "installHint": "Eksik araçları PowerShell'de veya Windows Terminal'de kurun, sonra Yeniden kontrol et'e basın:",
+      "model": {
+        "hint": "Büyük modeller daha doğru ama daha yavaştır. Bu bilgisayarın belleği: {{ram}}.",
+        "recommended": "{{id}} · {{size}} · {{speed}}, {{quality}} · bu bilgisayar için önerilen"
+      }
+    }
+  }
+}

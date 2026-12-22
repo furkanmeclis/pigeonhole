@@ -37,9 +37,12 @@ import {
 import { payload, subscribe } from "../events";
 import { Snippet } from "../components/common";
 import { errorText } from "../util";
+import { isWindows } from "../platform";
 import { checklist, formatBytes, isRedactState, LANGUAGES, missingFromError, modelLabelKey, toggleCategory, validLanguage } from "./Extensions.logic";
 
 const BREW_URL = "https://brew.sh";
+// Windows builds of whisper-cli (the opener capability allows only this page and brew.sh).
+const WHISPER_RELEASES_URL = "https://github.com/ggml-org/whisper.cpp/releases";
 
 type Draft = Pick<TranscribeConfig, "language" | "max_seconds" | "concurrency" | "video" | "keyframes" | "keyframe_every_s"> & {
   allProjects: boolean;
@@ -353,8 +356,8 @@ export default function Extensions() {
         {s.discovery.install_command && (
           <VStack gap={2}>
             <Text type="supporting">{t("extensions.transcribe.installHint")}</Text>
-            <Snippet code={s.discovery.install_command} title="Terminal" copyLabel={t("common.copy")} size="sm" />
-            {!s.discovery.brew && (
+            <Snippet code={s.discovery.install_command} title={isWindows ? "PowerShell" : "Terminal"} copyLabel={t("common.copy")} size="sm" />
+            {!isWindows && !s.discovery.brew && (
               <VStack gap={1}>
                 <Text type="supporting" color="secondary">
                   {t("extensions.transcribe.noBrew")}
@@ -366,6 +369,16 @@ export default function Extensions() {
                 </HStack>
               </VStack>
             )}
+          </VStack>
+        )}
+        {s.discovery.whisper_url && !cl.whisper && (
+          <VStack gap={1}>
+            <Text type="supporting">{t("extensions.transcribe.whisperDownload")}</Text>
+            <HStack>
+              <Button label={t("extensions.transcribe.openWhisperReleases")} clickAction={async () => {
+                await openUrl(WHISPER_RELEASES_URL).catch(fail);
+              }} />
+            </HStack>
           </VStack>
         )}
         <HStack>

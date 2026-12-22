@@ -158,6 +158,8 @@ export function clientSetup(kind: ClientKind, mcpUrl: string, bridgePath: string
 const TRUST_KEYS = {
   developer_id: "connect.request.trust.developerId",
   apple_system: "connect.request.trust.appleSystem",
+  verified_publisher: "connect.request.trust.verifiedPublisher",
+  os_system: "connect.request.trust.osSystem",
   untrusted_signature: "connect.request.trust.untrusted",
   unsigned: "connect.request.trust.unsigned",
   unknown: "connect.request.trust.unknown",
@@ -166,13 +168,17 @@ const TRUST_KEYS = {
 /**
  * How the requesting program is signed, in words. Never advice: an Apple-signed shell or
  * interpreter (curl, osascript, python3…) says "macOS system tool: can be driven by any
- * script", and a Developer ID is named only when the sidecar verified it against Apple.
+ * script" (Windows: powershell, cmd, … "Windows system tool"), and a Developer ID or a Windows
+ * publisher is named only when the sidecar verified it (against Apple, or with Authenticode).
  */
 export function trustText(p: RequestProcess, t: TFunction): string {
   if (p.trust === "apple_system" && p.generic_tool) return t("connect.request.trust.systemTool");
+  if (p.trust === "os_system" && p.generic_tool) return t("connect.request.trust.osSystemTool");
   let base: string;
   if (p.trust === "developer_id") {
     base = p.signer && p.team_id ? t("connect.request.trust.developerId", { signer: p.signer, team: p.team_id }) : t("connect.request.trust.untrusted");
+  } else if (p.trust === "verified_publisher") {
+    base = p.signer ? t("connect.request.trust.verifiedPublisher", { signer: p.signer }) : t("connect.request.trust.untrusted");
   } else {
     base = t(TRUST_KEYS[p.trust] ?? TRUST_KEYS.unknown);
   }

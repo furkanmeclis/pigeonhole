@@ -1,0 +1,62 @@
+{
+  "app": {
+    "notConnectedBody": "Agents receive nothing and cannot send until this PC is linked again."
+  },
+  "pageHint": {
+    "connection": "The WhatsApp account this PC is linked to",
+    "extensions": "Optional features that run on this PC"
+  },
+  "errors": {
+    "unauthorized": "The background service rejected this window. Reopen the window from the Pigeonhole icon in the notification area."
+  },
+  "onboarding": {
+    "risk": {
+      "p4": "All data stays on this PC. Nothing is sent to Pigeonhole's authors."
+    }
+  },
+  "connection": {
+    "logout": "Unlink this PC",
+    "logoutTitle": "Unlink this PC from WhatsApp?"
+  },
+  "projects": {
+    "removeOrphaned": "This chat is not in any other project, so its stored messages and media will be deleted from this PC. Agents lose access to it.",
+    "orphanDeleted": "Removed. Its stored messages and media were deleted from this PC."
+  },
+  "agents": {
+    "endpointHint": "Agents connect here with their own token. Only reachable from this PC."
+  },
+  "settings": {
+    "appearanceHint": "Language and colours of this window and the notification-area panel.",
+    "langSystem": "Same as Windows",
+    "retentionHint": "Older data is deleted automatically from this PC.",
+    "safetyHint": "An emergency stop for everything agents send. Also in the menu of the Pigeonhole icon in the notification area.",
+    "startupHint": "Pigeonhole lives in the notification area of the taskbar; closing this window keeps it running.",
+    "autostartHint": "Start Pigeonhole when you sign in to Windows."
+  },
+  "connect": {
+    "lead": "Pick the agent you use and paste the prompt into its chat. When it connects, Pigeonhole asks you to approve it here and in the notification area. No token is shown or copied.",
+    "desktopHint": "Claude Desktop cannot reach a local address, so it starts Pigeonhole's bridge. Add this to claude_desktop_config.json (Settings → Developer → Edit Config) and restart Claude Desktop. Pigeonhole then asks you to approve it, and the bridge remembers the approval in Windows Credential Manager.",
+    "prompts": {
+      "claudeCode": "Connect to my Pigeonhole WhatsApp gateway: run `{{add}}`. Then ask me to authenticate it with /mcp, and wait while I approve the connection in Pigeonhole (notification area).",
+      "codex": "Connect to my Pigeonhole WhatsApp gateway: run `{{add}}`, then `{{login}}`, and wait while I approve the connection in Pigeonhole (notification area).",
+      "opencode": "Connect to my Pigeonhole WhatsApp gateway: run `{{add}}`, then `{{login}}`, and wait while I approve the connection in Pigeonhole (notification area).",
+      "other": "Connect to my Pigeonhole WhatsApp gateway: add the MCP server {{url}} (Streamable HTTP with OAuth sign-in), sign in, and wait while I approve the connection in Pigeonhole (notification area)."
+    },
+    "request": {
+      "trust": {
+        "untrusted": "signature not verified by Windows"
+      }
+    }
+  },
+  "extensions": {
+    "transcribe": {
+      "description": "Turns voice messages and videos into text on this PC, for agents to read. Nothing leaves your computer.",
+      "setupHint": "Transcription uses whisper-cli and ffmpeg plus a speech model. ffmpeg installs with winget; whisper-cli is a download from the whisper.cpp project.",
+      "installHint": "Install the missing tools in PowerShell or Windows Terminal, then press Check again:",
+      "model": {
+        "hint": "Bigger models are more accurate but slower. This PC has {{ram}} of memory.",
+        "recommended": "{{id}} · {{size}} · {{speed}}, {{quality}} · recommended for this PC"
+      }
+    }
+  }
+}
