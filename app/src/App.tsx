@@ -1,20 +1,15 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
-import { Layout, LayoutContent, LayoutHeader, LayoutPanel, HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
-import { List, ListItem } from "@astryxdesign/core/List";
+import { Layout, LayoutContent, LayoutHeader, LayoutPanel, HStack, VStack } from "@astryxdesign/core/Layout";
 import { Heading, Text } from "@astryxdesign/core/Text";
-import { Icon } from "@astryxdesign/core/Icon";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Spinner } from "@astryxdesign/core/Spinner";
-import { Badge } from "@astryxdesign/core/Badge";
-import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { Bot, ChartColumn, FolderKanban, Link2, Puzzle, Radar, ScrollText, Settings2 } from "lucide-react";
 
 import { api, type Status, type WaState } from "./api";
 import { payload, subscribe } from "./events";
-import { ConnectionDot } from "./components/common";
+import { Sidebar, NAV } from "./components/Sidebar";
 import { ConnectRequestCards } from "./components/ConnectRequests";
 import { useConnectRequests } from "./connect";
 import Onboarding, { onboardingDone } from "./pages/Onboarding";
@@ -48,16 +43,6 @@ export function useApp(): AppValue {
   return v;
 }
 
-const NAV: { page: Page; icon: ComponentType }[] = [
-  { page: "connection", icon: Link2 },
-  { page: "projects", icon: FolderKanban },
-  { page: "agents", icon: Bot },
-  { page: "audit", icon: ScrollText },
-  { page: "report", icon: ChartColumn },
-  { page: "monitors", icon: Radar },
-  { page: "settings", icon: Settings2 },
-  { page: "extensions", icon: Puzzle },
-];
 
 const NAV_ICON = Object.fromEntries(NAV.map((n) => [n.page, n.icon])) as Record<Page, ComponentType>;
 
@@ -175,51 +160,8 @@ export default function App() {
       <Layout
         height="fill"
         start={
-          <LayoutPanel hasDivider width={compact ? 64 : 200} padding={2} label={t("app.navigation")} className={compact ? "ph-nav is-compact" : "ph-nav"}>
-            <VStack gap={4} height="100%">
-              <HStack gap={2} vAlign="center" hAlign={compact ? "center" : undefined} paddingInline={compact ? 0 : 2} paddingBlockStart={1}>
-                <img src="/logo.png" width={28} height={28} alt={compact ? "Pigeonhole" : ""} />
-                {!compact && <Heading level={2}>Pigeonhole</Heading>}
-              </HStack>
-              <List density="balanced">
-                {NAV.map((n) => {
-                  const label = t(`nav.${n.page}`);
-                  const count = n.page === "monitors" ? status.monitors : n.page === "agents" ? requests.length : 0;
-                  const variant = n.page === "agents" ? "orange" : "info";
-                  return (
-                    <ListItem
-                      key={n.page}
-                      label={compact ? <span className="ph-sr-only">{label}</span> : label}
-                      startContent={
-                        compact ? (
-                          <Tooltip content={label} placement="end">
-                            <span className="ph-nav-icon">
-                              <Icon icon={n.icon} size="sm" />
-                              {count > 0 && <span className="ph-nav-dot" data-variant={variant} />}
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <Icon icon={n.icon} size="sm" />
-                        )
-                      }
-                      endContent={!compact && count > 0 ? <Badge label={String(count)} variant={variant} /> : undefined}
-                      isSelected={page === n.page}
-                      aria-current={page === n.page ? "page" : undefined}
-                      onClick={() => go(n.page)}
-                    />
-                  );
-                })}
-              </List>
-              <StackItem size="fill">{null}</StackItem>
-              <VStack gap={1} paddingInline={compact ? 0 : 2} paddingBlockEnd={1} hAlign={compact ? "center" : undefined}>
-                <ConnectionDot state={status.state} compact={compact} />
-                {status.phone && !compact && (
-                  <Text type="supporting" color="secondary">
-                    {status.phone}
-                  </Text>
-                )}
-              </VStack>
-            </VStack>
+          <LayoutPanel width={compact ? 64 : 224} padding={0} className="ph-sb-panel">
+            <Sidebar page={page} go={go} status={status} pending={requests.length} compact={compact} onStatusChange={refreshStatus} />
           </LayoutPanel>
         }
         content={

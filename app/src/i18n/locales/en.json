@@ -16,6 +16,19 @@
     "extensions": "Extensions",
     "report": "Report"
   },
+  "navGroup": {
+    "overview": "Overview",
+    "access": "Access",
+    "setup": "Setup"
+  },
+  "sidebar": {
+    "waConnected": "WhatsApp connected",
+    "waNot": "WhatsApp: {{state}}",
+    "sendingOn": "Sending allowed",
+    "stop": "Stop",
+    "stopped": "Sending stopped",
+    "resume": "Resume"
+  },
   "pageHint": {
     "connection": "The WhatsApp account this Mac is linked to",
     "projects": "Projects decide which chats an agent may see",

@@ -343,7 +343,7 @@ html.tray body {
   box-shadow: var(--shadow-med);
 }
 
-/* Sidebar (App.tsx): icons only in a narrow window, with a dot for pending counts. */
+/* Screen-reader-only text. */
 .ph-sr-only {
   position: absolute;
   width: 1px;
@@ -356,27 +356,296 @@ html.tray body {
   position: relative;
   display: inline-flex;
 }
-.ph-nav.is-compact li {
+
+/* Sidebar (components/Sidebar.tsx). A calm source list: a faint tint of the page, no block
+   borders, sky for the current page, amber for what waits on the owner. */
+.ph-sb-panel {
+  --ph-sb-bg: light-dark(color-mix(in oklab, var(--color-background-body), #151c38 4%), color-mix(in oklab, var(--color-background-body), #000 24%));
+  background: var(--ph-sb-bg);
+  box-shadow: inset -1px 0 0 color-mix(in oklab, var(--color-border) 70%, transparent);
+}
+.ph-sb {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 14px 10px 10px;
+  gap: 14px;
+}
+.ph-sb[data-compact] {
+  padding: 10px 8px 8px;
+  gap: 10px;
+}
+.ph-sb[data-compact] .ph-sb-groups {
+  gap: 6px;
+}
+.ph-sb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 8px 2px 6px;
+}
+.ph-sb[data-compact] .ph-sb-brand {
   justify-content: center;
-  gap: 0;
+  padding-inline: 0;
 }
-.ph-nav.is-compact li :has(.ph-sr-only) {
-  flex: 0 0 0;
-  min-width: 0;
+.ph-sb-logo {
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+.ph-sb-name {
+  font-family: var(--font-family-heading);
+  font-size: 15px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.01em;
+  color: var(--color-text-primary);
+}
+.ph-sb-groups {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* Room for the focus ring. */
+  margin: -3px;
+  padding: 3px;
+}
+.ph-sb-heading {
+  padding: 0 10px 4px;
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  opacity: 0.85;
+}
+.ph-sb[data-compact] .ph-sb-group + .ph-sb-group {
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in oklab, var(--color-border) 60%, transparent);
+}
+.ph-sb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
   padding: 0;
+  list-style: none;
 }
-.ph-nav-dot {
+.ph-sb-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--text-body-size, 14px);
+  line-height: 1.25;
+  text-align: start;
+  cursor: default;
+  transition:
+    background-color var(--duration-fast, 120ms),
+    color var(--duration-fast, 120ms);
+}
+.ph-sb[data-compact] .ph-sb-item {
+  justify-content: center;
+  padding-inline: 0;
+  min-height: 30px;
+}
+.ph-sb-item:hover {
+  background: color-mix(in oklab, var(--color-tint-hover) 5%, transparent);
+}
+.ph-sb-item:focus-visible {
+  outline: 2px solid var(--focus-outline-color, var(--color-accent));
+  outline-offset: 1px;
+}
+.ph-sb-icon {
+  position: relative;
+  display: inline-flex;
+  color: var(--color-icon-secondary);
+}
+.ph-sb-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Current page: a soft sky pill with a short sky bar at its start edge. */
+.ph-sb-item[data-active] {
+  background: color-mix(in oklab, #5ab8ff 16%, transparent);
+  color: light-dark(#0f4c7a, #cfe9ff);
+  font-weight: var(--font-weight-medium);
+}
+.ph-sb-item[data-active] .ph-sb-icon {
+  color: light-dark(#1f7fc6, #5ab8ff);
+}
+.ph-sb-item[data-active]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 3px;
+  background: #5ab8ff;
+}
+.ph-sb[data-compact] .ph-sb-item[data-active]::before {
+  inset-inline-start: -8px;
+}
+.ph-sb-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  box-sizing: border-box;
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in oklab, #5ab8ff 20%, transparent);
+  color: light-dark(#1d6aa6, #9fd5ff);
+}
+.ph-sb-count[data-tone="attention"] {
+  background: #ffc94a;
+  color: #2b1d00;
+}
+.ph-sb-dot {
   position: absolute;
   top: -3px;
   right: -4px;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: var(--radius-full);
-  background: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-background-body);
+  background: #5ab8ff;
+  box-shadow: 0 0 0 2px var(--ph-sb-bg);
 }
-.ph-nav-dot[data-variant="orange"] {
-  background: var(--color-warning);
+.ph-sb-dot[data-tone="attention"] {
+  background: #ffc94a;
+}
+/* Status card at the bottom. */
+.ph-sb-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: light-dark(color-mix(in oklab, var(--color-background-surface) 85%, transparent), color-mix(in oklab, var(--color-background-surface) 70%, transparent));
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-border) 55%, transparent);
+}
+.ph-sb[data-compact] .ph-sb-status {
+  align-items: center;
+  padding: 6px 0;
+  gap: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+.ph-sb[data-compact] .ph-sb-wa {
+  margin: 0;
+  padding: 7px;
+}
+.ph-sb-status[data-kill] {
+  background: color-mix(in oklab, #ff7a59 14%, var(--color-background-surface));
+  box-shadow: 0 0 0 1px color-mix(in oklab, #ff7a59 40%, transparent);
+}
+.ph-sb-wa {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.ph-sb-wa:hover {
+  background: color-mix(in oklab, var(--color-tint-hover) 5%, transparent);
+}
+.ph-sb-wa:focus-visible,
+.ph-sb-kill:focus-visible {
+  outline: 2px solid var(--focus-outline-color, var(--color-accent));
+  outline-offset: 1px;
+}
+.ph-sb-wa-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ph-sb-wa-title {
+  font-size: 13px;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-sb-wa-sub {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ph-sb-killrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in oklab, var(--color-border) 55%, transparent);
+}
+.ph-sb-killtext {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.ph-sb-status[data-kill] .ph-sb-killtext {
+  color: var(--color-text-error);
+  font-weight: var(--font-weight-medium);
+}
+.ph-sb-kill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, #ff7a59 14%, transparent);
+  color: light-dark(#b42318, #ff9b9b);
+  font: inherit;
+  font-size: 12px;
+  font-weight: var(--font-weight-medium);
+}
+.ph-sb-kill:hover {
+  background: color-mix(in oklab, #ff7a59 24%, transparent);
+}
+.ph-sb-kill[data-on] {
+  background: #3dd6a3;
+  color: #06301f;
+}
+.ph-sb-kill[data-on]:hover {
+  filter: brightness(1.06);
+}
+.ph-sb[data-compact] .ph-sb-kill {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
 }
 /* Windows 11 flyouts have smaller corners than macOS menus. */
 html.platform-windows.tray .tray-panel {

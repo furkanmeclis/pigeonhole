@@ -16,6 +16,19 @@
     "extensions": "Eklentiler",
     "report": "Rapor"
   },
+  "navGroup": {
+    "overview": "Genel bakış",
+    "access": "Erişim",
+    "setup": "Kurulum"
+  },
+  "sidebar": {
+    "waConnected": "WhatsApp bağlı",
+    "waNot": "WhatsApp: {{state}}",
+    "sendingOn": "Gönderim açık",
+    "stop": "Durdur",
+    "stopped": "Gönderim durdu",
+    "resume": "Sürdür"
+  },
   "pageHint": {
     "connection": "Bu Mac'in bağlı olduğu WhatsApp hesabı",
     "projects": "Bir agent'ın hangi sohbetleri göreceğini projeler belirler",
