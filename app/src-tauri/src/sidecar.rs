@@ -233,11 +233,54 @@ pub fn parse_runtime(s: &str) -> Option<(Ports, u32)> {
 
 /// The sidecar's data directory: $PIGEONHOLE_HOME, else ~/Library/Application Support/Pigeonhole
 /// (must match sidecar/internal/paths).
+/// A relative $PIGEONHOLE_HOME is ignored (the sidecar rejects it too) and the default is used.
 fn data_home() -> Option<PathBuf> {
-    match std::env::var_os("PIGEONHOLE_HOME") {
-        Some(h) if !h.is_empty() => Some(PathBuf::from(h)),
-        _ => std::env::var_os("HOME")
-            .map(|h| PathBuf::from(h).join("Library/Application Support/Pigeonhole")),
+    resolve_data_home(
+        std::env::var_os("PIGEONHOLE_HOME"),
+        std::env::var_os("HOME"),
+    )
+}
+
+fn resolve_data_home(
+    env_home: Option<std::ffi::OsString>,
+    user_home: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    if let Some(h) = env_home.filter(|h| !h.is_empty()) {
+        let h = PathBuf::from(h);
+        if h.is_absolute() {
+            return Some(h);
+        }
+        log::warn!(
+            "PIGEONHOLE_HOME must be an absolute path, got {:?}; using the default",
+            h
+        );
+    }
+    user_home.map(|h| PathBuf::from(h).join("Library/Application Support/Pigeonhole"))
+}
+
+/// Ports from runtime.json `contents` if it still names `pid`.
+fn runtime_ports_for(contents: Option<&str>, pid: u32) -> Option<Ports> {
+    match contents.and_then(parse_runtime) {
+        Some((ports, p)) if p == pid => Some(ports),
+        _ => None,
+    }
+}
+
+/// Re-checks, just before signalling, that `pid` is still the sidecar we adopted:
+/// runtime.json still names it and its control API still accepts our token. Guards
+/// against pid reuse and against a different instance having taken over the data dir.
+fn adopted_still_ours(shared: &Shared, pid: u32) -> bool {
+    let contents = data_home().and_then(|h| std::fs::read_to_string(h.join("runtime.json")).ok());
+    let Some(ports) = runtime_ports_for(contents.as_deref(), pid) else {
+        log::warn!("adopted sidecar (pid {pid}) is no longer named in runtime.json");
+        return false;
+    };
+    match tauri::async_runtime::block_on(crate::control::get_status(shared, ports)) {
+        Ok(_) => true,
+        Err(e) => {
+            log::warn!("adopted sidecar (pid {pid}) no longer accepts our token: {e}");
+            false
+        }
     }
 }
 
@@ -507,8 +550,12 @@ pub fn shutdown(shared: &Shared) {
             let _ = c.kill();
         }
     } else if let Some(pid) = adopted {
+        if !adopted_still_ours(shared, pid) {
+            log::warn!("not signalling pid {pid}: ownership could not be re-verified");
+            return;
+        }
         log::info!("stopping adopted sidecar (pid {pid})");
-        // SAFETY: plain kill(2); the pid was verified via runtime.json + our token.
+        // SAFETY: plain kill(2); the pid was re-verified just now via runtime.json + our token.
         unsafe {
             libc::kill(pid as libc::pid_t, libc::SIGTERM);
         }
@@ -540,6 +587,35 @@ fn wait_until(done: impl Fn() -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_home_rejects_relative() {
+        let user = Some(std::ffi::OsString::from("/Users/x"));
+        let def = PathBuf::from("/Users/x/Library/Application Support/Pigeonhole");
+        assert_eq!(
+            resolve_data_home(Some("/tmp/ph".into()), user.clone()),
+            Some(PathBuf::from("/tmp/ph"))
+        );
+        assert_eq!(
+            resolve_data_home(Some("relative/dir".into()), user.clone()),
+            Some(def.clone())
+        );
+        assert_eq!(
+            resolve_data_home(Some("".into()), user.clone()),
+            Some(def.clone())
+        );
+        assert_eq!(resolve_data_home(None, user), Some(def));
+        assert_eq!(resolve_data_home(Some("rel".into()), None), None);
+    }
+
+    #[test]
+    fn runtime_ports_require_same_pid() {
+        let rt = r#"{"mcp_port":47821,"control_port":47822,"pid":4242}"#;
+        assert!(runtime_ports_for(Some(rt), 4242).is_some());
+        assert!(runtime_ports_for(Some(rt), 4243).is_none());
+        assert!(runtime_ports_for(Some("not json"), 4242).is_none());
+        assert!(runtime_ports_for(None, 4242).is_none());
+    }
 
     #[test]
     fn backoff_sequence() {
