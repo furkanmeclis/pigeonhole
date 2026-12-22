@@ -98,6 +98,17 @@ export type MonitorInfo = {
   buffered: number;
 };
 
+/** One send window's fill; `key` names the busiest agent id or chat JID. */
+export type LimitWindow = { used: number; limit: number; key?: string };
+
+export interface LimitsUsage {
+  account_day: LimitWindow;
+  chat_hour: LimitWindow;
+  agent_minute: LimitWindow;
+  agent_hour: LimitWindow;
+  kill: boolean;
+}
+
 export type UiLocale = "system" | "en" | "tr";
 export type UiTheme = "system" | "light" | "dark";
 
@@ -263,6 +274,7 @@ export const api = {
     return request<AuditEntry[]>("GET", `/api/audit${qs ? `?${qs}` : ""}`);
   },
   monitors: () => request<MonitorInfo[]>("GET", "/api/monitors"),
+  limitsUsage: () => request<LimitsUsage>("GET", "/api/limits/usage"),
   settings: () => request<Settings>("GET", "/api/settings"),
   putSettings: (s: Partial<Settings>) => request<Settings>("PUT", "/api/settings", s),
 };

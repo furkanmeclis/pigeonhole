@@ -20,6 +20,8 @@ export default defineConfig({
     target: "safari16",
     outDir: "dist",
     rolldownOptions: {
+      // Two pages: the main window and the menu-bar popover (window "tray").
+      input: { main: "index.html", tray: "tray.html" },
       output: {
         // Vendor code in its own chunks: it changes less often than the app and keeps the
         // entry chunk small.

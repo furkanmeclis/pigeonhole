@@ -16,26 +16,10 @@ import { api, USER_ACTOR, type Agent, type AuditEntry, type Project } from "../a
 import { payload, subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { errorText, formatTime } from "../util";
-import { ACTIONS } from "./Audit.actions";
+import { ACTIONS, resultVariant } from "./Audit.actions";
 
 const PAGE = 100;
 const ALL = "__all";
-
-
-function resultVariant(r: string): "success" | "error" | "warning" | "neutral" | "info" {
-  switch (r) {
-    case "ok":
-      return "success";
-    case "denied":
-      return "warning";
-    case "error":
-      return "error";
-    case "attempt":
-      return "info";
-    default:
-      return "neutral";
-  }
-}
 
 export default function Audit() {
   const { t, i18n } = useTranslation();

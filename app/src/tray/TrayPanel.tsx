@@ -1,0 +1,408 @@
+// The menu-bar popover (window "tray", tray.html): connection state, kill switch, send window
+// usage, agents with open monitors and the latest activity. It reads the control API like the
+// main window; Rust only positions, shows and hides it.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
+import { Heading, Text } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Icon } from "@astryxdesign/core/Icon";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { OctagonPause, Play } from "lucide-react";
+
+import { api, USER_ACTOR, type Agent, type AuditEntry, type LimitWindow, type LimitsUsage, type MonitorInfo, type Project, type Status, type WaState } from "../api";
+import { payload, subscribe } from "../events";
+import { usePrefs } from "../prefs";
+import { shell, type ShellState } from "../shell";
+import { ConnectionDot } from "../components/common";
+import { resultVariant } from "../pages/Audit.actions";
+import { activeAgents, prependRecent, quotaLevel, quotaVariant } from "./quota";
+
+const RECENT = 8;
+const USAGE_POLL_MS = 5000;
+
+function shortTime(ts: string, lang: string): string {
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+}
+
+export default function TrayPanel() {
+  const { t } = useTranslation();
+  const [shellState, setShellState] = useState<ShellState | null>(null);
+  const ready = shellState?.ready ?? false;
+
+  // Escape closes the panel, like a menu.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") void shell.hidePopover();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Until the sidecar is up the control API cannot answer; ask Rust why.
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    const poll = async () => {
+      try {
+        const s = await shell.state();
+        if (live) setShellState(s);
+      } catch {
+        // not allowed or not yet registered: keep waiting
+      }
+    };
+    void poll();
+    const h = setInterval(poll, 1000);
+    return () => {
+      live = false;
+      clearInterval(h);
+    };
+  }, [ready]);
+
+  return (
+    <div className="tray-panel">
+      {ready ? (
+        <Live />
+      ) : (
+        <>
+          <Header status={null} />
+          <div className="tray-body">
+            <VStack gap={3} hAlign="center" vAlign="center" height="100%">
+              {shellState?.already_running ? (
+                <Banner
+                  status="error"
+                  title={t("tray.alreadyRunning")}
+                  collapsible={false}
+                  endContent={<Button size="sm" label={t("tray.retry")} clickAction={() => shell.retry()} />}
+                />
+              ) : (
+                <Spinner size="lg" label={t("tray.starting")} />
+              )}
+            </VStack>
+          </div>
+          <Footer />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Header({ status }: { status: Status | null }) {
+  return (
+    <div className="tray-header">
+      <HStack gap={2} vAlign="center">
+        <img src="/logo.png" width={28} height={28} alt="" />
+        <StackItem size="fill">
+          <VStack gap={0}>
+            <Heading level={3}>Pigeonhole</Heading>
+            {status?.phone && (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {status.phone}
+              </Text>
+            )}
+          </VStack>
+        </StackItem>
+        {status && <ConnectionDot state={status.state} />}
+      </HStack>
+    </div>
+  );
+}
+
+function Footer() {
+  const { t } = useTranslation();
+  return (
+    <div className="tray-footer">
+      <HStack gap={2}>
+        <StackItem size="fill">
+          <Button variant="primary" label={t("tray.open")} clickAction={() => shell.openMain()} width="100%" />
+        </StackItem>
+        <Button variant="ghost" label={t("tray.quit")} clickAction={() => shell.quit()} />
+      </HStack>
+    </div>
+  );
+}
+
+function Live() {
+  const { t, i18n } = useTranslation();
+  const { lang } = usePrefs();
+  const [status, setStatus] = useState<Status | null>(null);
+  const [usage, setUsage] = useState<LimitsUsage | null>(null);
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [recent, setRecent] = useState<AuditEntry[] | null>(null);
+  const [focused, setFocused] = useState(() => document.hasFocus());
+
+  const loadUsage = useCallback(async () => {
+    try {
+      setUsage(await api.limitsUsage());
+    } catch {
+      // keep the last values; the next poll or `open` event retries
+    }
+  }, []);
+
+  // Names for monitors, targets and limit keys; refreshed when agents or projects change.
+  const loadNames = useCallback(async () => {
+    try {
+      const [a, p] = await Promise.all([api.agents(), api.projects()]);
+      setAgents(a);
+      setProjects(p);
+    } catch {
+      // keep the names we have
+    }
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [s, u, m, a, p, r] = await Promise.all([api.status(), api.limitsUsage(), api.monitors(), api.agents(), api.projects(), api.audit({ limit: RECENT })]);
+      setStatus(s);
+      setUsage(u);
+      setMonitors(m);
+      setAgents(a);
+      setProjects(p);
+      setRecent(r);
+    } catch {
+      // the event stream's `open` triggers another try once the sidecar answers
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+    return subscribe((ev) => {
+      if (ev.event === "open") {
+        void loadAll();
+      } else if (ev.event === "state") {
+        const p = payload<{ state: WaState }>(ev);
+        if (p) setStatus((s) => (s ? { ...s, state: p.state } : s));
+        void api.status().then(setStatus, () => {});
+      } else if (ev.event === "monitors") {
+        void api.monitors().then(setMonitors, () => {});
+        void loadNames();
+      } else if (ev.event === "audit") {
+        const e = payload<AuditEntry>(ev);
+        if (!e) return;
+        setRecent((rs) => prependRecent(rs ?? [], e, RECENT));
+        if (e.action === "kill_switch" && e.result === "ok") setStatus((s) => (s ? { ...s, kill: e.detail === "on" } : s));
+        if (e.action.startsWith("send_")) void loadUsage();
+        if (/^(agent|project|member)\./.test(e.action)) void loadNames();
+      } else if (ev.event === "settings") {
+        void loadUsage(); // limits may have changed
+      }
+    });
+  }, [loadAll, loadUsage, loadNames]);
+
+  // The panel is only useful while open: refresh on focus, poll the send windows while focused.
+  useEffect(() => {
+    const onFocus = () => {
+      setFocused(true);
+      void loadAll();
+    };
+    const onBlur = () => setFocused(false);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [loadAll]);
+  useEffect(() => {
+    if (!focused) return;
+    const h = setInterval(loadUsage, USAGE_POLL_MS);
+    return () => clearInterval(h);
+  }, [focused, loadUsage]);
+
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of projects) {
+      m.set(p.id, p.name);
+      for (const x of p.members) if (x.display_name) m.set(x.jid, x.display_name);
+    }
+    for (const a of agents) m.set(a.id, a.name);
+    return m;
+  }, [projects, agents]);
+  const active = useMemo(() => activeAgents(monitors, agents, projects), [monitors, agents, projects]);
+
+  const setKill = async (on: boolean) => {
+    setStatus((s) => (s ? { ...s, kill: on } : s));
+    try {
+      const r = await api.kill(on);
+      setStatus((s) => (s ? { ...s, kill: r.on } : s));
+    } catch {
+      void api.status().then(setStatus, () => {});
+    }
+  };
+
+  const actorLabel = (a: string) => (a === USER_ACTOR ? t("audit.you") : a === "anonymous" ? t("audit.anonymous") : a);
+  const actionLabel = (a: string) => (i18n.exists(`audit.actions.${a}`) ? t(`audit.actions.${a}`) : a);
+  const resultLabel = (r: string) => (i18n.exists(`audit.results.${r}`) ? t(`audit.results.${r}`) : r);
+
+  const kill = status?.kill ?? false;
+  const state = status?.state;
+
+  return (
+    <>
+      <Header status={status} />
+      <div className="tray-body">
+        {!status ? (
+          <VStack hAlign="center" vAlign="center" height="100%">
+            <Spinner size="lg" label={t("common.loading")} />
+          </VStack>
+        ) : (
+          <VStack gap={3}>
+            {state === "waiting_qr" && (
+              <Banner
+                status="warning"
+                title={t("tray.qrTitle")}
+                description={t("tray.qrBody")}
+                collapsible={false}
+                endContent={<Button size="sm" label={t("tray.showQr")} clickAction={() => shell.openMain("connection")} />}
+              />
+            )}
+            {(state === "disconnected" || state === "logged_out") && (
+              <Banner
+                status="warning"
+                title={t("tray.offlineTitle")}
+                description={t("tray.offlineBody")}
+                collapsible={false}
+                endContent={<Button size="sm" label={t("tray.openConnection")} clickAction={() => shell.openMain("connection")} />}
+              />
+            )}
+
+            <div className={kill ? "tray-kill tray-kill-on" : "tray-kill"}>
+              <VStack gap={2}>
+                <Button
+                  variant={kill ? "secondary" : "destructive"}
+                  width="100%"
+                  icon={<Icon icon={kill ? Play : OctagonPause} />}
+                  label={kill ? t("tray.resume") : t("tray.stopSending")}
+                  clickAction={() => setKill(!kill)}
+                />
+                {kill ? (
+                  <VStack gap={0.5}>
+                    <span className="tray-kill-title">
+                      <Text weight="semibold" color="inherit">
+                        {t("tray.stopped")}
+                      </Text>
+                    </span>
+                    <Text type="supporting" color="secondary">
+                      {t("tray.stoppedHint")}
+                    </Text>
+                  </VStack>
+                ) : (
+                  <Text type="supporting" color="secondary">
+                    {t("tray.stopHint")}
+                  </Text>
+                )}
+              </VStack>
+            </div>
+
+            <Section title={t("tray.limits")}>
+              {usage ? (
+                <VStack gap={1.5}>
+                  <Quota label={t("tray.limitAccount")} w={usage.account_day} />
+                  <Quota label={t("tray.limitChat")} who={usage.chat_hour.key && names.get(usage.chat_hour.key)} w={usage.chat_hour} />
+                  <Quota label={t("tray.limitAgentMinute")} who={usage.agent_minute.key && names.get(usage.agent_minute.key)} w={usage.agent_minute} />
+                  <Quota label={t("tray.limitAgentHour")} who={usage.agent_hour.key && names.get(usage.agent_hour.key)} w={usage.agent_hour} />
+                </VStack>
+              ) : (
+                <Spinner label={t("common.loading")} />
+              )}
+            </Section>
+
+            <Section title={t("tray.active")} count={monitors.length}>
+              {active.length === 0 ? (
+                <Text type="supporting" color="secondary">
+                  {t("tray.noActive")}
+                </Text>
+              ) : (
+                <VStack gap={1.5}>
+                  {active.map((a) => (
+                    <HStack key={a.agent} gap={2} vAlign="center">
+                      <span className="tray-fixed">
+                        <Text weight="medium">{a.agent}</Text>
+                      </span>
+                      <StackItem size="fill">
+                        <Text type="supporting" color="secondary" maxLines={1}>
+                          {a.projects.join(", ")}
+                        </Text>
+                      </StackItem>
+                    </HStack>
+                  ))}
+                </VStack>
+              )}
+            </Section>
+
+            <Section
+              title={t("tray.recent")}
+              end={<Button size="sm" variant="ghost" label={t("tray.allActivity")} clickAction={() => shell.openMain("audit")} />}
+            >
+              {recent === null ? (
+                <Spinner label={t("common.loading")} />
+              ) : recent.length === 0 ? (
+                <Text type="supporting" color="secondary">
+                  {t("tray.noRecent")}
+                </Text>
+              ) : (
+                <VStack gap={1.5}>
+                  {recent.map((e) => (
+                    // Agent-provided text is rendered as plain text, never HTML.
+                    <HStack key={e.id} gap={2} vAlign="center">
+                      <span className="tray-fixed">
+                        <Text type="supporting" color="secondary" hasTabularNumbers>
+                          {shortTime(e.ts, lang)}
+                        </Text>
+                      </span>
+                      <StackItem size="fill">
+                        <Text maxLines={1}>
+                          {actorLabel(e.actor)} · {actionLabel(e.action)}
+                          {e.target ? ` · ${names.get(e.target) ?? e.target}` : ""}
+                        </Text>
+                      </StackItem>
+                      <span className="tray-fixed">
+                        <Badge label={resultLabel(e.result)} variant={resultVariant(e.result)} />
+                      </span>
+                    </HStack>
+                  ))}
+                </VStack>
+              )}
+            </Section>
+          </VStack>
+        )}
+      </div>
+      <Footer />
+    </>
+  );
+}
+
+function Section({ title, count, end, children }: { title: string; count?: number; end?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <VStack gap={2}>
+      <HStack gap={2} vAlign="center">
+        <Heading level={4}>{title}</Heading>
+        {count !== undefined && <Badge label={String(count)} variant={count > 0 ? "success" : "neutral"} />}
+        <StackItem size="fill">{null}</StackItem>
+        {end}
+      </HStack>
+      {children}
+    </VStack>
+  );
+}
+
+function Quota({ label, who, w }: { label: string; who?: string | false; w: LimitWindow }) {
+  const { t } = useTranslation();
+  return (
+    <ProgressBar
+      label={who ? t("tray.limitWho", { label, name: who }) : label}
+      value={Math.min(w.used, w.limit)}
+      max={Math.max(w.limit, 1)}
+      hasValueLabel
+      formatValueLabel={() => t("tray.usedOf", { used: w.used, limit: w.limit })}
+      variant={quotaVariant(quotaLevel(w))}
+    />
+  );
+}

@@ -26,3 +26,19 @@ export const ACTIONS = [
   "agent.revoke",
   "settings.update",
 ] as const;
+
+/** Badge colour of an audit result. `attempt` rows record a send that was tried, not sent. */
+export function resultVariant(r: string): "success" | "error" | "warning" | "neutral" | "info" {
+  switch (r) {
+    case "ok":
+      return "success";
+    case "denied":
+      return "warning";
+    case "error":
+      return "error";
+    case "attempt":
+      return "info";
+    default:
+      return "neutral";
+  }
+}

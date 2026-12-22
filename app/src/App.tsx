@@ -1,5 +1,6 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
+import { listen } from "@tauri-apps/api/event";
 import { Layout, LayoutContent, LayoutHeader, LayoutPanel, HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Heading, Text } from "@astryxdesign/core/Text";
@@ -102,6 +103,16 @@ export default function App() {
     setPage(p);
     history.replaceState(null, "", `#${p}`);
   }, []);
+
+  // The menu-bar popover opens the window on a given page (Rust emits "navigate").
+  useEffect(() => {
+    const un = listen<string>("navigate", (e) => {
+      if (NAV.some((n) => n.page === e.payload)) go(e.payload as Page);
+    });
+    return () => {
+      void un.then((f) => f());
+    };
+  }, [go]);
 
   if (!status) {
     return (
