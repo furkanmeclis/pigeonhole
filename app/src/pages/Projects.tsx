@@ -12,7 +12,6 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Switch } from "@astryxdesign/core/Switch";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -26,6 +25,7 @@ import { subscribe } from "../events";
 import { useApp } from "../App";
 import { errorText, formatPhone } from "../util";
 import { ToneIcon } from "../ui/ToneIcon";
+import { AppDialog } from "../ui/AppDialog";
 
 export default function Projects() {
   const { t } = useTranslation();
@@ -130,17 +130,22 @@ function CreateProjectDialog({ isOpen, onOpenChange, onCreated }: { isOpen: bool
     }
   };
   return (
-    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} purpose="form" width={460}>
-      <VStack gap={4}>
-        <DialogHeader title={t("projects.new")} subtitle={t("projects.newHint")} onOpenChange={onOpenChange} />
-        <TextInput label={t("projects.name")} placeholder={t("projects.namePlaceholder")} value={name} onChange={setName} hasAutoFocus onEnter={() => name.trim() && void submit()} />
-        <TextInput label={t("projects.notes")} description={t("projects.notesHint")} value={notes} onChange={setNotes} isOptional />
-        <HStack gap={2} hAlign="end">
+    <AppDialog
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      width={460}
+      title={t("projects.new")}
+      subtitle={t("projects.newHint")}
+      footer={
+        <>
           <Button variant="ghost" label={t("common.cancel")} onClick={() => onOpenChange(false)} />
           <Button variant="primary" label={t("common.create")} isDisabled={!name.trim()} clickAction={submit} />
-        </HStack>
-      </VStack>
-    </Dialog>
+        </>
+      }
+    >
+      <TextInput label={t("projects.name")} placeholder={t("projects.namePlaceholder")} value={name} onChange={setName} hasAutoFocus onEnter={() => name.trim() && void submit()} />
+      <TextInput label={t("projects.notes")} description={t("projects.notesHint")} value={notes} onChange={setNotes} isOptional />
+    </AppDialog>
   );
 }
 
@@ -373,51 +378,55 @@ function GroupPicker({ isOpen, onOpenChange, project, onAdded }: { isOpen: boole
   const shown = useMemo(() => (groups ?? []).filter((g) => g.name.toLowerCase().includes(q.trim().toLowerCase())), [groups, q]);
 
   return (
-    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} width={520}>
-      <VStack gap={3}>
-        <DialogHeader title={t("projects.addGroup")} subtitle={t("projects.addGroupHint", { project: project.name })} onOpenChange={onOpenChange} />
-        <TextInput label={t("common.search")} isLabelHidden placeholder={t("projects.searchGroups")} startIcon="search" value={q} onChange={setQ} hasClear hasAutoFocus />
-        {error ? (
-          <Text color="secondary">{error}</Text>
-        ) : !groups ? (
-          <Spinner />
-        ) : shown.length === 0 ? (
-          <EmptyState icon={<ToneIcon icon={UsersRound} tone="secondary" size="md" />} title={t("projects.noGroups")} isCompact />
-        ) : (
-          <VStack isScrollable height={340}>
-            <List hasDividers density="compact">
-              {shown.map((g) => {
-                const added = project.members.some((m) => m.jid === g.jid);
-                return (
-                  <ListItem
-                    key={g.jid}
-                    label={g.name || g.jid}
-                    description={t("projects.participants", { count: g.participants })}
-                    endContent={
-                      added ? (
-                        <Badge label={t("projects.added")} variant="success" />
-                      ) : (
-                        <Button
-                          size="sm"
-                          label={t("common.add")}
-                          clickAction={async () => {
-                            try {
-                              await api.addGroup(project.id, g.jid);
-                              await onAdded();
-                            } catch (e) {
-                              toast({ body: errorText(e, t), type: "error" });
-                            }
-                          }}
-                        />
-                      )
-                    }
-                  />
-                );
-              })}
-            </List>
-          </VStack>
-        )}
-      </VStack>
-    </Dialog>
+    <AppDialog
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      purpose="info"
+      width={520}
+      gap={3}
+      title={t("projects.addGroup")}
+      subtitle={t("projects.addGroupHint", { project: project.name })}
+      footer={<Button variant="primary" label={t("common.done")} onClick={() => onOpenChange(false)} />}
+    >
+      <TextInput label={t("common.search")} isLabelHidden placeholder={t("projects.searchGroups")} startIcon="search" value={q} onChange={setQ} hasClear hasAutoFocus />
+      {error ? (
+        <Text color="secondary">{error}</Text>
+      ) : !groups ? (
+        <Spinner />
+      ) : shown.length === 0 ? (
+        <EmptyState icon={<ToneIcon icon={UsersRound} tone="secondary" size="md" />} title={t("projects.noGroups")} isCompact />
+      ) : (
+        <List hasDividers density="compact">
+          {shown.map((g) => {
+            const added = project.members.some((m) => m.jid === g.jid);
+            return (
+              <ListItem
+                key={g.jid}
+                label={g.name || g.jid}
+                description={t("projects.participants", { count: g.participants })}
+                endContent={
+                  added ? (
+                    <Badge label={t("projects.added")} variant="success" />
+                  ) : (
+                    <Button
+                      size="sm"
+                      label={t("common.add")}
+                      clickAction={async () => {
+                        try {
+                          await api.addGroup(project.id, g.jid);
+                          await onAdded();
+                        } catch (e) {
+                          toast({ body: errorText(e, t), type: "error" });
+                        }
+                      }}
+                    />
+                  )
+                }
+              />
+            );
+          })}
+        </List>
+      )}
+    </AppDialog>
   );
 }

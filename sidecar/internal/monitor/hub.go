@@ -375,6 +375,19 @@ func (h *Hub) CloseAgent(agentID string) {
 	h.closeWhere(func(m *mon) bool { return m.agent == agentID })
 }
 
+// CloseAgentExcept closes the agent's monitors on projects not in keep (e.g. the owner took
+// projects away from the agent). Their waiters get ErrClosed.
+func (h *Hub) CloseAgentExcept(agentID string, keep []string) {
+	set := make(map[string]struct{}, len(keep))
+	for _, p := range keep {
+		set[p] = struct{}{}
+	}
+	h.closeWhere(func(m *mon) bool {
+		_, ok := set[m.project]
+		return m.agent == agentID && !ok
+	})
+}
+
 // CloseProject closes all monitors on a project (e.g. membership changed).
 func (h *Hub) CloseProject(projectID string) {
 	h.closeWhere(func(m *mon) bool { return m.project == projectID })

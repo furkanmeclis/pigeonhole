@@ -46,6 +46,7 @@ export const ACTIONS = [
   "settings.quiet",
   "agent.expiry",
   "agent.expire",
+  "agent.projects",
   "settings.report",
   "queue.add",
   "queue.sent",

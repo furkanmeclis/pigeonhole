@@ -543,6 +543,7 @@ export const api = {
       expires_at: expiresAt,
     }),
   setAgentExpiry: (id: string, expiresAt: string | null) => request<Agent>("PUT", `/api/agents/${enc(id)}/expiry`, { expires_at: expiresAt }),
+  setAgentProjects: (id: string, projectIds: string[]) => request<Agent>("PUT", `/api/agents/${enc(id)}/projects`, { project_ids: projectIds }),
   revokeAgent: (id: string) => request<{ ok: boolean }>("POST", `/api/agents/${enc(id)}/revoke`),
   connectRequests: () => request<ConnectRequest[]>("GET", "/api/connect-requests"),
   approveConnect: (id: string, name: string, projectIds: string[], canWrite: boolean, expiresAt: string | null = null) =>

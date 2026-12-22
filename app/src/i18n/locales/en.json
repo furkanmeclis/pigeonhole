@@ -16,6 +16,19 @@
     "extensions": "Extensions",
     "report": "Report"
   },
+  "navGroup": {
+    "overview": "Overview",
+    "access": "Access",
+    "setup": "Setup"
+  },
+  "sidebar": {
+    "waConnected": "WhatsApp connected",
+    "waNot": "WhatsApp: {{state}}",
+    "sendingOn": "Sending allowed",
+    "stop": "Stop",
+    "stopped": "Sending stopped",
+    "resume": "Resume"
+  },
   "pageHint": {
     "connection": "The WhatsApp account this Mac is linked to",
     "projects": "Projects decide which chats an agent may see",
@@ -220,6 +233,13 @@
       "httpTitle": "Streamable HTTP",
       "done": "I saved the token"
     },
+    "editProjects": {
+      "action": "Edit {{name}}'s projects",
+      "title": "{{name}}'s projects",
+      "hint": "From its next call the agent sees only the projects you pick. Its monitors on projects you remove close right away.",
+      "saved": "Updated {{name}}'s projects",
+      "needOne": "Pick at least one project."
+    },
     "auth": {
       "manual": "Manual token",
       "oauth": "Approval",
@@ -337,6 +357,7 @@
       "queue.fail": "Queued send dropped",
       "agent.expiry": "Changed an agent's time limit",
       "agent.expire": "Agent access expired",
+      "agent.projects": "Changed an agent's projects",
       "settings.report": "Changed the end-of-day summary",
       "client.connect": "Added Pigeonhole to an AI app",
       "client.disconnect": "Removed Pigeonhole from an AI app"

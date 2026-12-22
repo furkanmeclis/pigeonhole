@@ -12,14 +12,13 @@ import { Token } from "@astryxdesign/core/Token";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { MultiSelector } from "@astryxdesign/core/MultiSelector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { useToast } from "@astryxdesign/core/Toast";
-import { BookOpen, Bot, Plus, KeyRound, SendHorizontal, Timer, TimerOff } from "lucide-react";
+import { BookOpen, Bot, FolderPen, Plus, KeyRound, SendHorizontal, Timer, TimerOff } from "lucide-react";
 
 import { api, controlInfo, type Agent, type Project, type Report } from "../api";
 import { PageSkeleton } from "../ui/PageSkeleton";
@@ -35,6 +34,8 @@ import { DurationPicker, durationOK, durationToISO, NO_LIMIT, type DurationValue
 import { expiryStatus, extendByDay, inText } from "../expiry";
 import { errorText, formatDateTime } from "../util";
 import { ToneIcon } from "../ui/ToneIcon";
+import { AppDialog } from "../ui/AppDialog";
+import { ProjectPicker } from "../components/ProjectPicker";
 
 export default function Agents() {
   const { t } = useTranslation();
@@ -48,6 +49,7 @@ export default function Agents() {
   const [token, setToken] = useState<{ name: string; token: string } | null>(null);
   const [revoking, setRevoking] = useState<Agent | null>(null);
   const [limiting, setLimiting] = useState<Agent | null>(null);
+  const [editing, setEditing] = useState<Agent | null>(null);
   const [mcpUrl, setMcpUrl] = useState("");
   const [now, setNow] = useState(() => new Date());
   const [week, setWeek] = useState<Report | null>(null);
@@ -193,9 +195,21 @@ export default function Agents() {
             {
               key: "actions",
               header: "",
-              width: pixel(100),
+              width: pixel(136),
               align: "end",
-              renderCell: (a: Agent) => (a.revoked_at ? null : <Button size="sm" variant="ghost" label={t("agents.revoke")} onClick={() => setRevoking(a)} />),
+              renderCell: (a: Agent) =>
+                a.revoked_at ? null : (
+                  <HStack gap={1} vAlign="center" hAlign="end">
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      label={t("agents.editProjects.action", { name: a.name })}
+                      icon={<Icon icon={FolderPen} />}
+                      onClick={() => setEditing(a)}
+                    />
+                    <Button size="sm" variant="ghost" label={t("agents.revoke")} onClick={() => setRevoking(a)} />
+                  </HStack>
+                ),
             },
           ]}
           emptyState={
@@ -242,20 +256,22 @@ export default function Agents() {
       />
 
       {/* Shown once: no Escape, backdrop or close button. Only "I saved the token" closes it. */}
-      <Dialog isOpen={token !== null} onOpenChange={() => {}} purpose="required" width={780}>
-        <VStack gap={3}>
-          <DialogHeader title={t("agents.token.title", { name: token?.name ?? "" })} />
-          {/* The window can be short: the snippets scroll, the button stays in view. */}
-          <VStack isScrollable height="min(560px, calc(100vh - 290px))" aria-label={t("agents.token.label")}>
-            {token && <AgentToken token={token.token} />}
-          </VStack>
-          <HStack hAlign="end">
-            <Button variant="primary" label={t("agents.token.done")} onClick={() => setToken(null)} />
-          </HStack>
-        </VStack>
-      </Dialog>
+      <AppDialog
+        isOpen={token !== null}
+        onOpenChange={() => {}}
+        purpose="required"
+        hasClose={false}
+        width={780}
+        title={t("agents.token.title", { name: token?.name ?? "" })}
+        bodyLabel={t("agents.token.label")}
+        footer={<Button variant="primary" label={t("agents.token.done")} onClick={() => setToken(null)} />}
+      >
+        {token && <AgentToken token={token.token} />}
+      </AppDialog>
 
       <TimeLimitDialog agent={limiting} onClose={() => setLimiting(null)} onSaved={load} />
+
+      <EditProjectsDialog agent={editing} projects={projects.filter((p) => !p.archived)} onClose={() => setEditing(null)} onSaved={load} />
 
       <AlertDialog
         isOpen={revoking !== null}
@@ -297,24 +313,14 @@ function CreateAgentDialog({
   const [canWrite, setCanWrite] = useState(false);
   const [limit, setLimit] = useState<DurationValue>(NO_LIMIT);
   return (
-    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} purpose="form" width={500}>
-      <VStack gap={4}>
-        <DialogHeader title={t("agents.new")} subtitle={t("agents.newHint")} onOpenChange={onOpenChange} />
-        <TextInput label={t("agents.name")} description={t("agents.nameHint")} placeholder="claude-code" value={name} onChange={setName} hasAutoFocus />
-        <MultiSelector
-          label={t("agents.projects")}
-          description={t("agents.projectsHint")}
-          options={projects.map((p) => ({ value: p.id, label: p.name }))}
-          value={pids}
-          onChange={setPids}
-          triggerDisplay="badges"
-          hasSearch
-          placeholder={t("agents.pickProjects")}
-          emptyText={t("agents.noProjects")}
-        />
-        <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />
-        <DurationPicker value={limit} onChange={setLimit} />
-        <HStack gap={2} hAlign="end">
+    <AppDialog
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      width={500}
+      title={t("agents.new")}
+      subtitle={t("agents.newHint")}
+      footer={
+        <>
           <Button variant="ghost" label={t("common.cancel")} onClick={() => onOpenChange(false)} />
           <Button
             variant="primary"
@@ -333,9 +339,14 @@ function CreateAgentDialog({
               }
             }}
           />
-        </HStack>
-      </VStack>
-    </Dialog>
+        </>
+      }
+    >
+      <TextInput label={t("agents.name")} description={t("agents.nameHint")} placeholder="claude-code" value={name} onChange={setName} hasAutoFocus />
+      <ProjectPicker projects={projects} value={pids} onChange={setPids} />
+      <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />
+      <DurationPicker value={limit} onChange={setLimit} />
+    </AppDialog>
   );
 }
 
@@ -394,15 +405,14 @@ function TimeLimitDialog({ agent, onClose, onSaved }: { agent: Agent | null; onC
   };
   const close = (o: boolean) => !o && onClose();
   return (
-    <Dialog isOpen={agent !== null} onOpenChange={close} purpose="form" width={460}>
-      {agent && (
-        <VStack gap={4}>
-          <DialogHeader title={t("agents.expiry.title", { name: agent.name })} onOpenChange={close} />
-          <Text type="supporting" color="secondary">
-            {agent.expires_at ? t("agents.expiry.current", { when: formatDateTime(agent.expires_at, lang) }) : t("agents.expiry.currentNone")}
-          </Text>
-          <DurationPicker value={limit} onChange={setLimit} label={t("agents.expiry.newLabel")} />
-          <HStack gap={2} wrap="wrap">
+    <AppDialog
+      isOpen={agent !== null}
+      onOpenChange={close}
+      width={460}
+      title={agent ? t("agents.expiry.title", { name: agent.name }) : ""}
+      footer={
+        agent && (
+          <>
             {agent.expires_at && (
               <Button
                 size="sm"
@@ -423,9 +433,84 @@ function TimeLimitDialog({ agent, onClose, onSaved }: { agent: Agent | null; onC
               isDisabled={!durationOK(limit) || (limit.duration === "none" && !agent.expires_at)}
               clickAction={() => save(durationToISO(limit))}
             />
-          </HStack>
-        </VStack>
+          </>
+        )
+      }
+    >
+      {agent && (
+        <>
+          <Text type="supporting" color="secondary">
+            {agent.expires_at ? t("agents.expiry.current", { when: formatDateTime(agent.expires_at, lang) }) : t("agents.expiry.currentNone")}
+          </Text>
+          <DurationPicker value={limit} onChange={setLimit} label={t("agents.expiry.newLabel")} />
+        </>
       )}
-    </Dialog>
+    </AppDialog>
   );
+}
+
+/** Change which projects an active agent may use. Applies to its next call. */
+function EditProjectsDialog({
+  agent,
+  projects,
+  onClose,
+  onSaved,
+}: {
+  agent: Agent | null;
+  projects: Project[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [pids, setPids] = useState<string[]>([]);
+  const id = agent?.id;
+  const current = agent?.project_ids;
+  useEffect(() => {
+    // Start from what the agent has now; archived projects drop out of the picker.
+    if (id) setPids((current ?? []).filter((p) => projects.some((x) => x.id === p)));
+  }, [id, current, projects]);
+  const close = (o: boolean) => !o && onClose();
+  const unchanged = !!agent && sameSet(pids, agent.project_ids);
+  return (
+    <AppDialog
+      isOpen={agent !== null}
+      onOpenChange={close}
+      width={500}
+      title={agent ? t("agents.editProjects.title", { name: agent.name }) : ""}
+      subtitle={t("agents.editProjects.hint")}
+      footer={
+        <>
+          <Button variant="ghost" label={t("common.cancel")} onClick={onClose} />
+          <Button
+            variant="primary"
+            label={t("common.save")}
+            isDisabled={!agent || pids.length === 0 || unchanged}
+            clickAction={async () => {
+              if (!agent) return;
+              try {
+                await api.setAgentProjects(agent.id, pids);
+                toast({ body: t("agents.editProjects.saved", { name: agent.name }), type: "info" });
+                await onSaved();
+                onClose();
+              } catch (e) {
+                toast({ body: errorText(e, t), type: "error" });
+              }
+            }}
+          />
+        </>
+      }
+    >
+      <ProjectPicker projects={projects} value={pids} onChange={setPids} />
+      {pids.length === 0 && (
+        <Text type="supporting" color="secondary">
+          {t("agents.editProjects.needOne")}
+        </Text>
+      )}
+    </AppDialog>
+  );
+}
+
+function sameSet(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((x) => b.includes(x));
 }

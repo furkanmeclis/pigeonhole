@@ -16,6 +16,19 @@
     "extensions": "Eklentiler",
     "report": "Rapor"
   },
+  "navGroup": {
+    "overview": "Genel bakış",
+    "access": "Erişim",
+    "setup": "Kurulum"
+  },
+  "sidebar": {
+    "waConnected": "WhatsApp bağlı",
+    "waNot": "WhatsApp: {{state}}",
+    "sendingOn": "Gönderim açık",
+    "stop": "Durdur",
+    "stopped": "Gönderim durdu",
+    "resume": "Sürdür"
+  },
   "pageHint": {
     "connection": "Bu Mac'in bağlı olduğu WhatsApp hesabı",
     "projects": "Bir agent'ın hangi sohbetleri göreceğini projeler belirler",
@@ -220,6 +233,13 @@
       "httpTitle": "Streamable HTTP",
       "done": "Token'ı kaydettim"
     },
+    "editProjects": {
+      "action": "{{name}} projelerini düzenle",
+      "title": "{{name}} projeleri",
+      "hint": "Agent bir sonraki çağrısında yalnızca seçtiğin projeleri görür. Çıkardığın projelerdeki izleyicileri hemen kapanır.",
+      "saved": "{{name}} projeleri güncellendi",
+      "needOne": "En az bir proje seç."
+    },
     "auth": {
       "manual": "Elle token",
       "oauth": "Onay",
@@ -337,6 +357,7 @@
       "queue.fail": "Sıradaki gönderim düşürüldü",
       "agent.expiry": "Bir agent'ın süre sınırını değiştirdi",
       "agent.expire": "Agent'ın erişim süresi doldu",
+      "agent.projects": "Bir agent'ın projelerini değiştirdi",
       "settings.report": "Gün sonu özetini değiştirdi",
       "client.connect": "Pigeonhole bir yapay zekâ uygulamasına eklendi",
       "client.disconnect": "Pigeonhole bir yapay zekâ uygulamasından kaldırıldı"

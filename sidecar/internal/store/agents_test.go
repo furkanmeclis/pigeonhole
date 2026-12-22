@@ -1,8 +1,11 @@
 package store
 
 import (
+	"errors"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAgentToken_HashOnly(t *testing.T) {
@@ -67,4 +70,42 @@ func TestCreateAgent_BadProject(t *testing.T) {
 	if n != 0 {
 		t.Fatal("agent must not persist on failed create")
 	}
+}
+
+func TestSetAgentProjects(t *testing.T) {
+	db, _ := openTemp(t)
+	a, b, c := mkProject(t, db, "A"), mkProject(t, db, "B"), mkProject(t, db, "C")
+	ag, tok, err := db.CreateAgent(ctx, "x", false, []string{a.ID, b.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := db.SetAgentProjects(ctx, ag.ID, []string{c.ID, b.ID, c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := sortedIDs(a.ID, b.ID); strings.Join(old, ",") != strings.Join(want, ",") {
+		t.Fatalf("old %v want %v", old, want)
+	}
+	got, err := db.AgentByToken(ctx, tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := sortedIDs(b.ID, c.ID); strings.Join(got.ProjectIDs, ",") != strings.Join(want, ",") {
+		t.Fatalf("now %v want %v", got.ProjectIDs, want)
+	}
+	if _, err := db.SetAgentProjects(ctx, "missing", []string{a.ID}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+	past := time.Now().Add(-time.Second)
+	if err := db.SetAgentExpiry(ctx, ag.ID, &past); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SetAgentProjects(ctx, ag.ID, []string{a.ID}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired: %v", err)
+	}
+}
+
+func sortedIDs(ids ...string) []string {
+	sort.Strings(ids)
+	return ids
 }

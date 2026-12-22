@@ -124,6 +124,7 @@ export const ACTION_ICONS: Record<AuditAction, ToneIcon> = {
   "settings.quiet": { icon: MoonStar, tone: "secondary" },
   "agent.expiry": { icon: CalendarClock, tone: "secondary" },
   "agent.expire": { icon: TimerOff, tone: "warning" },
+  "agent.projects": { icon: FolderSync, tone: "secondary" },
   "settings.report": { icon: Settings2, tone: "secondary" },
   "queue.add": { icon: Clock, tone: "warning" },
   "queue.sent": { icon: SendHorizontal, tone: "success" },

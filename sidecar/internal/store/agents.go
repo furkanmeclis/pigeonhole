@@ -235,6 +235,56 @@ func (d *DB) SetAgentExpiry(ctx context.Context, id string, at *time.Time) error
 	return nil
 }
 
+// SetAgentProjects replaces an active agent's projects with projectIDs (de-duplicated, in
+// order) and returns the projects it had before, sorted. ErrNotFound if there is no such agent
+// or it is revoked or expired. Callers validate projectIDs (non-empty, active projects).
+func (d *DB) SetAgentProjects(ctx context.Context, id string, projectIDs []string) ([]string, error) {
+	tx, err := d.W.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM agents WHERE id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)`,
+		id, ms(time.Now())).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT project_id FROM agent_projects WHERE agent_id=? ORDER BY project_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	old := []string{}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		old = append(old, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM agent_projects WHERE agent_id=?`, id); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, p := range projectIDs {
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_projects(agent_id,project_id) VALUES (?,?)`, id, p); err != nil {
+			return nil, err
+		}
+	}
+	return old, tx.Commit()
+}
+
 // NextAgentExpiry returns the earliest time limit of an agent that is not revoked yet.
 func (d *DB) NextAgentExpiry(ctx context.Context) (time.Time, bool, error) {
 	var v sql.NullInt64

@@ -83,6 +83,12 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   `os_system`), transcription with `whisper-cli.exe` and winget's ffmpeg in a Job Object, and UI
   text that names Windows things on Windows. The installer is not code-signed, so SmartScreen may
   warn on first run.
+- Edit an agent's projects after approval (Agents page, `PUT /api/agents/{id}/projects`): the
+  agent sees the new set on its next call, its monitors on removed projects close at once, and the
+  change is audited (`agent.projects`, project ids only).
+- Sidebar redesign: grouped navigation (Overview, Access, Setup), a sky pill for the current page,
+  count badges, and a status card with the WhatsApp link and a kill-switch shortcut.
+- Dialogs keep their title and actions in view and scroll their body in a short window.
 - `POST /api/shutdown` on the control API, used by the shell to stop the sidecar gracefully.
 - System notifications are opt-in: Settings → Notifications → Show system notifications (off by
   default, setting `system_notifications`) asks macOS for permission and shows whether

@@ -472,3 +472,37 @@ func TestHub_AlertsOnly(t *testing.T) {
 		t.Fatalf("plain monitor gets everything: %d", len(b.Events))
 	}
 }
+
+func TestHub_CloseAgentExcept(t *testing.T) {
+	h, _ := newHub()
+	lost := h.Open("a1", "p1")
+	kept := h.Open("a1", "p2")
+	other := h.Open("a2", "p1")
+	errc := make(chan error, 1)
+	go func() {
+		_, err := h.Wait(context.Background(), "a1", lost, 5*time.Second)
+		errc <- err
+	}()
+	time.Sleep(30 * time.Millisecond)
+	h.CloseAgentExcept("a1", []string{"p2", "p3"})
+	select {
+	case err := <-errc:
+		if !errors.Is(err, ErrClosed) {
+			t.Fatalf("want ErrClosed got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waiter not woken")
+	}
+	ids := map[string]bool{}
+	for _, m := range h.Active() {
+		ids[m.ID] = true
+	}
+	if ids[lost] || !ids[kept] || !ids[other] {
+		t.Fatalf("active %v", ids)
+	}
+	// Events of the lost project no longer reach the agent.
+	h.Publish(model.Event{ID: "x", Chat: "c"}, []string{"p1"})
+	if b, err := h.Wait(context.Background(), "a1", kept, time.Millisecond); err != nil || len(b.Events) != 0 {
+		t.Fatalf("kept monitor got %+v %v", b, err)
+	}
+}
