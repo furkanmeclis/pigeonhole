@@ -303,3 +303,29 @@ func TestEngine_RealFFmpegArgv(t *testing.T) {
 	}
 	f.assertNoTemp(t)
 }
+
+// Every ffmpeg run limits its input to local files: a playlist-style input cannot make it
+// open URLs or other protocols.
+func TestEngine_FFmpegInputsFileProtocolOnly(t *testing.T) {
+	f := newFixture(t)
+	kf := filepath.Join(f.home, "media", "c", "v.kf")
+	fakeEnv(t, f.home, "ffmpeg", "FAKE_SILENCE='[silencedetect @ 0x0] silence_start: 10.0\\n[silencedetect @ 0x0] silence_end: 10.5 | silence_duration: 0.5'\nFAKE_WAV_SECONDS=20\n")
+	if _, err := f.eng.Transcribe(ctx, Job{Input: f.in, Kind: "video", Language: "auto", MaxSeconds: 600, Keyframes: true, KeyframeEveryS: 5, KeyframeDir: kf}); err != nil {
+		t.Fatal(err)
+	}
+	calls, _ := os.ReadFile(filepath.Join(f.home, "ffmpeg-calls"))
+	lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
+	runs := 0
+	for _, l := range lines {
+		if l == "-version" {
+			continue
+		}
+		runs++
+		if strings.Count(l, " -i ") != strings.Count(l, "-protocol_whitelist file -i ") {
+			t.Fatalf("input without the file-only whitelist: %q", l)
+		}
+	}
+	if runs < 3 {
+		t.Fatalf("only %d ffmpeg runs: %q", runs, calls)
+	}
+}

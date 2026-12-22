@@ -112,7 +112,7 @@ func (e *Engine) Transcribe(ctx context.Context, j Job) (model.Transcript, error
 	defer os.RemoveAll(tmp)
 
 	wav := filepath.Join(tmp, "audio.wav")
-	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", j.Input}
+	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-i", j.Input}
 	if j.MaxSeconds > 0 {
 		args = append(args, "-t", strconv.Itoa(j.MaxSeconds+1))
 	}
@@ -141,7 +141,7 @@ func (e *Engine) Transcribe(ctx context.Context, j Job) (model.Transcript, error
 		return t, nil
 	}
 
-	_, serr, err := e.Runner.Run(ctx, e.FFmpeg, []string{"-nostdin", "-hide_banner", "-i", wav,
+	_, serr, err := e.Runner.Run(ctx, e.FFmpeg, []string{"-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-i", wav,
 		"-af", "silencedetect=noise=-35dB:d=0.4", "-f", "null", "-"}, orDefault(e.SilenceTimeout, defaultTimeout))
 	if err != nil {
 		return model.Transcript{}, jobErr(err)
@@ -149,7 +149,7 @@ func (e *Engine) Transcribe(ctx context.Context, j Job) (model.Transcript, error
 	for i, p := range planSegments(parseSilences(serr), dur, maxSegmentS) {
 		seg := filepath.Join(tmp, fmt.Sprintf("seg-%02d.wav", i+1))
 		if _, _, err := e.Runner.Run(ctx, e.FFmpeg, []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-			"-ss", fmtS(p[0]), "-t", fmtS(p[1] - p[0]), "-i", wav, "-c", "copy", seg}, orDefault(e.ConvertTimeout, defaultTimeout)); err != nil {
+			"-ss", fmtS(p[0]), "-t", fmtS(p[1] - p[0]), "-protocol_whitelist", "file", "-i", wav, "-c", "copy", seg}, orDefault(e.ConvertTimeout, defaultTimeout)); err != nil {
 			return model.Transcript{}, jobErr(err)
 		}
 		os.Chmod(seg, 0o600)
@@ -227,7 +227,7 @@ func (e *Engine) keyframes(ctx context.Context, j Job) []model.Keyframe {
 	}
 	clear()
 	filter := "select='gt(scene\\,0.4)+isnan(prev_selected_t)+gte(t-prev_selected_t\\," + strconv.Itoa(every) + ")',showinfo"
-	_, serr, err := e.Runner.Run(ctx, e.FFmpeg, []string{"-nostdin", "-hide_banner", "-i", j.Input, "-vf", filter,
+	_, serr, err := e.Runner.Run(ctx, e.FFmpeg, []string{"-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-i", j.Input, "-vf", filter,
 		"-fps_mode", "vfr", "-frames:v", strconv.Itoa(maxKeyframes), "-q:v", "4", filepath.Join(j.KeyframeDir, "%02d.jpg")},
 		orDefault(e.KeyframeTimeout, defaultTimeout))
 	if err != nil {
