@@ -202,7 +202,7 @@ fn icon(s: IconState, attention: bool, look: Look) -> tauri::Result<Image<'stati
 
 /// Paints every pixel `rgb`, keeping its alpha (turns a template glyph into a coloured one).
 fn tint(rgba: &mut [u8], rgb: [u8; 3]) {
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px[..3].copy_from_slice(&rgb);
     }
 }
