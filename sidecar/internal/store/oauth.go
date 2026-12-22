@@ -162,7 +162,7 @@ func (d *DB) RotateRefresh(ctx context.Context, refresh, clientID string, now ti
 	if err != nil {
 		return TokenPair{}, err
 	}
-	if ag.RevokedAt != nil {
+	if ag.RevokedAt != nil || ag.Expired(now) {
 		return TokenPair{}, ErrNotFound
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE hash=?`, h); err != nil {

@@ -389,7 +389,11 @@ func Run(parent context.Context, cfg Config) (err error) {
 	}
 
 	var bg sync.WaitGroup
-	bg.Add(3)
+	bg.Add(4)
+	go func() {
+		defer bg.Done()
+		api.RunExpiry(ctx) // time-limited agents: revoked when their limit passes (also at start)
+	}()
 	go func() {
 		defer bg.Done()
 		mcpSrvInt.RunQueue(ctx) // quiet hours: queued sends go out when sending opens

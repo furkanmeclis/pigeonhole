@@ -30,7 +30,13 @@ type Agent struct {
 	Auth string
 	// Client is the name the client reported when it asked to connect (untrusted text).
 	Client string
+	// ExpiresAt is when the agent's access ends (nil = no limit). Once it passes the agent is
+	// treated as revoked, even before ExpireAgents marks it.
+	ExpiresAt *time.Time
 }
+
+// Expired reports whether the agent's time limit has passed at now.
+func (a Agent) Expired(now time.Time) bool { return a.ExpiresAt != nil && !now.Before(*a.ExpiresAt) }
 
 func hashToken(tok string) string {
 	h := sha256.Sum256([]byte(tok))
@@ -111,7 +117,7 @@ func (d *DB) insertAgent(ctx context.Context, name string, canWrite bool, projec
 	return Agent{ID: id, Name: name, CanWrite: canWrite, CreatedAt: fromMS(ms(now)), ProjectIDs: pids, Auth: auth, Client: client}, nil
 }
 
-const agentCols = `id,name,can_write,created_at,revoked_at,auth,client`
+const agentCols = `id,name,can_write,created_at,revoked_at,auth,client,expires_at`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -119,9 +125,13 @@ func scanAgent(r rowScanner) (Agent, error) {
 	var a Agent
 	var cw int
 	var created int64
-	var revoked sql.NullInt64
-	if err := r.Scan(&a.ID, &a.Name, &cw, &created, &revoked, &a.Auth, &a.Client); err != nil {
+	var revoked, expires sql.NullInt64
+	if err := r.Scan(&a.ID, &a.Name, &cw, &created, &revoked, &a.Auth, &a.Client, &expires); err != nil {
 		return Agent{}, err
+	}
+	if expires.Valid {
+		t := fromMS(expires.Int64)
+		a.ExpiresAt = &t
 	}
 	a.CanWrite = cw == 1
 	a.CreatedAt = fromMS(created)
@@ -169,7 +179,7 @@ func (d *DB) agentByID(ctx context.Context, id string) (Agent, error) {
 }
 
 func (d *DB) withProjects(ctx context.Context, a Agent) (Agent, error) {
-	if a.RevokedAt != nil {
+	if a.RevokedAt != nil || a.Expired(time.Now()) {
 		return a, ErrRevoked
 	}
 	rows, err := d.R.QueryContext(ctx, `SELECT project_id FROM agent_projects WHERE agent_id=? ORDER BY project_id`, a.ID)
@@ -206,4 +216,71 @@ func (d *DB) RevokeAgent(ctx context.Context, id string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// SetAgentExpiry sets (or with nil removes) an agent's time limit. ErrNotFound if there is no
+// such agent or it is already revoked (an expired agent stays revoked).
+func (d *DB) SetAgentExpiry(ctx context.Context, id string, at *time.Time) error {
+	var v any
+	if at != nil {
+		v = ms(*at)
+	}
+	res, err := d.W.ExecContext(ctx, `UPDATE agents SET expires_at=? WHERE id=? AND revoked_at IS NULL`, v, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// NextAgentExpiry returns the earliest time limit of an agent that is not revoked yet.
+func (d *DB) NextAgentExpiry(ctx context.Context) (time.Time, bool, error) {
+	var v sql.NullInt64
+	if err := d.R.QueryRowContext(ctx, `SELECT MIN(expires_at) FROM agents WHERE expires_at IS NOT NULL AND revoked_at IS NULL`).Scan(&v); err != nil {
+		return time.Time{}, false, err
+	}
+	if !v.Valid {
+		return time.Time{}, false, nil
+	}
+	return fromMS(v.Int64), true, nil
+}
+
+// ExpireAgents revokes every agent whose time limit has passed at now (deleting its OAuth
+// tokens) and returns them. Idempotent.
+func (d *DB) ExpireAgents(ctx context.Context, now time.Time) ([]Agent, error) {
+	tx, err := d.W.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT `+agentCols+` FROM agents WHERE expires_at IS NOT NULL AND expires_at<=? AND revoked_at IS NULL ORDER BY expires_at, id`, ms(now))
+	if err != nil {
+		return nil, err
+	}
+	var out []Agent
+	for rows.Next() {
+		a, err := scanAgent(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if _, err := tx.ExecContext(ctx, `UPDATE agents SET revoked_at=? WHERE id=?`, ms(now), out[i].ID); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE agent_id=?`, out[i].ID); err != nil {
+			return nil, err
+		}
+		t := fromMS(ms(now))
+		out[i].RevokedAt = &t
+	}
+	return out, tx.Commit()
 }
