@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -327,7 +328,7 @@ func TestPendingDeviceRequestResumes(t *testing.T) {
 	if len(files) != 1 {
 		t.Fatalf("pending files %v", files)
 	}
-	if fi, _ := os.Stat(files[0]); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(files[0]); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", fi.Mode())
 	}
 	e.decide(true)

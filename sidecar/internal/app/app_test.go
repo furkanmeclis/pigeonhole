@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -200,7 +201,7 @@ func TestApp_RuntimeJSON0600(t *testing.T) {
 		t.Fatalf("ready line %q: %v", line, err)
 	}
 	st, err := os.Stat(filepath.Join(home, control.RuntimeFile))
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatalf("runtime.json: %v %v", st, err)
 	}
 	rt, err := control.ReadRuntime(home)

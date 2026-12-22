@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -82,7 +83,7 @@ func TestOpen_CreatesPrivateStore(t *testing.T) {
 	}
 	defer c.Close()
 	st, err := os.Stat(waPath)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatalf("wa.db perm: %v %v", st, err)
 	}
 	if c.State() != Disconnected {
