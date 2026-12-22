@@ -12,7 +12,7 @@ Meta Platforms, Inc. "WhatsApp" is a trademark of its owner and is used only
 to describe compatibility.
 
 ------------------------------------------------------------------------------
-Go sidecar (wagated) - components linked into the binary
+Go sidecar (pigeonholed) - components linked into the binary
 ------------------------------------------------------------------------------
 
 whatsmeow (go.mau.fi/whatsmeow)
@@ -29,7 +29,7 @@ libsignal-protocol-go (go.mau.fi/libsignal)
   License: GNU General Public License v3.0
   Source:  https://github.com/tulir/libsignal-protocol-go
   Used unmodified. Pulled in by whatsmeow. Its license matches the project's
-  license (GPL-3.0), so the combined wagated binary is distributed under
+  license (GPL-3.0), so the combined pigeonholed binary is distributed under
   GPL-3.0-only.
 
 MCP Go SDK (github.com/modelcontextprotocol/go-sdk)

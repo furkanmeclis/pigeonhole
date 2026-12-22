@@ -18,9 +18,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"wagate/internal/control"
-	"wagate/internal/limits"
-	"wagate/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
 func openDB(t *testing.T) *store.DB {
@@ -153,20 +153,20 @@ func TestApp_LimiterSnapshotRestoreClampsFuture(t *testing.T) {
 }
 
 func TestApp_TokenFromEnv(t *testing.T) {
-	t.Setenv("WAGATE_TEST_TOKEN", "short")
-	if _, err := TokenFromEnv("WAGATE_TEST_TOKEN"); err == nil {
+	t.Setenv("PIGEONHOLE_TEST_TOKEN", "short")
+	if _, err := TokenFromEnv("PIGEONHOLE_TEST_TOKEN"); err == nil {
 		t.Fatal("short token accepted")
 	}
 	tok := strings.Repeat("a", 32)
-	t.Setenv("WAGATE_TEST_TOKEN", tok)
-	got, err := TokenFromEnv("WAGATE_TEST_TOKEN")
+	t.Setenv("PIGEONHOLE_TEST_TOKEN", tok)
+	got, err := TokenFromEnv("PIGEONHOLE_TEST_TOKEN")
 	if err != nil || got != tok {
 		t.Fatalf("got %q %v", got, err)
 	}
-	if _, ok := os.LookupEnv("WAGATE_TEST_TOKEN"); ok {
+	if _, ok := os.LookupEnv("PIGEONHOLE_TEST_TOKEN"); ok {
 		t.Fatal("env not unset")
 	}
-	if _, err := TokenFromEnv("WAGATE_TEST_TOKEN"); err == nil {
+	if _, err := TokenFromEnv("PIGEONHOLE_TEST_TOKEN"); err == nil {
 		t.Fatal("unset env accepted")
 	}
 }
@@ -175,7 +175,7 @@ func TestApp_TokenFromEnv(t *testing.T) {
 // runtime.json removed after shutdown.
 func TestApp_RuntimeJSON0600(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("WAGATE_HOME", home)
+	t.Setenv("PIGEONHOLE_HOME", home)
 	tok := strings.Repeat("t", 40)
 	pr, pw := io.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -253,7 +253,7 @@ func TestApp_RuntimeJSON0600(t *testing.T) {
 
 func TestApp_SingleInstance(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("WAGATE_HOME", home)
+	t.Setenv("PIGEONHOLE_HOME", home)
 	tok := strings.Repeat("t", 40)
 	pr, pw := io.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())

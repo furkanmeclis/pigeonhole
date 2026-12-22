@@ -20,7 +20,7 @@ import (
 // RuntimeFile is the file (in the data directory) where `serve` publishes its ports.
 const RuntimeFile = "runtime.json"
 
-// Runtime describes a running `wagated serve`.
+// Runtime describes a running `pigeonholed serve`.
 type Runtime struct {
 	MCPPort     int    `json:"mcp_port"`
 	ControlPort int    `json:"control_port"`
@@ -28,8 +28,8 @@ type Runtime struct {
 	Version     string `json:"version"`
 }
 
-// ErrNotRunning means no live `wagated serve` was found.
-var ErrNotRunning = errors.New("WA Gate is not running")
+// ErrNotRunning means no live `pigeonholed serve` was found.
+var ErrNotRunning = errors.New("Pigeonhole is not running")
 
 // WriteRuntime atomically writes home/runtime.json with mode 0600.
 func WriteRuntime(home string, rt Runtime) error {
@@ -124,8 +124,8 @@ func fatalWriteErr(err error) bool {
 	return errors.As(err, &ue)
 }
 
-// Bridge pumps JSON-RPC messages between a local transport (stdio for `wagated mcp-stdio`)
-// and the WA Gate MCP server's streamable HTTP endpoint, authenticating with token. It
+// Bridge pumps JSON-RPC messages between a local transport (stdio for `pigeonholed mcp-stdio`)
+// and the Pigeonhole MCP server's streamable HTTP endpoint, authenticating with token. It
 // returns nil when the local side closes (EOF) and an error when the remote side fails.
 func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -162,13 +162,13 @@ func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) er
 			return
 		}
 		if req, ok := msg.(*jsonrpc.Request); ok && req.IsCall() {
-			_ = lc.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "wa-gate bridge: " + err.Error()}})
+			_ = lc.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "pigeonhole bridge: " + err.Error()}})
 		}
 		if fatalWriteErr(err) {
 			// The SDK reports a failed HTTP round trip as a transient rejection and never
 			// fails the connection; with no standalone SSE nothing else would notice.
 			select {
-			case errc <- fmt.Errorf("WA Gate connection lost: %w", err):
+			case errc <- fmt.Errorf("Pigeonhole connection lost: %w", err):
 			default:
 			}
 		}
@@ -211,7 +211,7 @@ func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) er
 				if ctx.Err() != nil {
 					err = nil
 				}
-				errc <- fmt.Errorf("WA Gate connection lost: %w", err)
+				errc <- fmt.Errorf("Pigeonhole connection lost: %w", err)
 				return
 			}
 			if resp, ok := msg.(*jsonrpc.Response); ok {

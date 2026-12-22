@@ -11,8 +11,8 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
-	"wagate/internal/gate"
-	"wagate/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
 func TestSanitizeName(t *testing.T) {
@@ -66,7 +66,7 @@ func TestStateString(t *testing.T) {
 
 // Open must create wa.db 0600 with the modernc "sqlite" driver and not connect.
 func TestOpen_CreatesPrivateStore(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "WA Gate")
+	dir := filepath.Join(t.TempDir(), "Pigeonhole")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 
 func openTemp(t *testing.T) (*DB, string) {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "WA Gate") // space on purpose
+	dir := filepath.Join(t.TempDir(), "Pigeonhole") // space on purpose
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

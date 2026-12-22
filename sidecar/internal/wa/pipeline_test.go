@@ -16,10 +16,10 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
-	"wagate/internal/gate"
-	"wagate/internal/model"
-	"wagate/internal/monitor"
-	"wagate/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
 // Compile-time: the real implementations satisfy the pipeline's interfaces.

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"wagate/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 )
 
 const (

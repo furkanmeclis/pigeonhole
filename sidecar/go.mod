@@ -1,4 +1,4 @@
-module wagate
+module github.com/furkanmeclis/pigeonhole/sidecar
 
 go 1.26.4
 

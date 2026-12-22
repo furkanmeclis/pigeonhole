@@ -22,11 +22,11 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
-	"wagate/internal/limits"
-	"wagate/internal/model"
-	"wagate/internal/monitor"
-	"wagate/internal/store"
-	"wagate/internal/wa"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
 
 // GateAPI is the subset of *gate.Gate used here.
@@ -65,7 +65,7 @@ type Deps struct {
 }
 
 const (
-	serverName    = "wa-gate"
+	serverName    = "pigeonhole"
 	serverVersion = "1.0.0"
 	// sessionIdle is how long an unused MCP session (and its hello state) is kept.
 	sessionIdle = time.Hour
@@ -73,13 +73,13 @@ const (
 	maxBody = 24 << 20
 )
 
-const instructions = `WA Gate: scoped access to the user's WhatsApp chats.
+const instructions = `Pigeonhole: scoped access to the user's WhatsApp chats.
 1) Call hello(client, purpose) first in every session.
 2) list_projects shows the projects and chats you may use.
 3) To follow new messages: open_monitor(project_id), then loop wait_for_messages(monitor_id); close_monitor when done.
 You can only see and write to chats of your granted projects; sends are rate limited and audited.
 ---
-WA Gate: kullanıcının WhatsApp sohbetlerine kapsamlı erişim.
+Pigeonhole: kullanıcının WhatsApp sohbetlerine kapsamlı erişim.
 1) Her oturumda önce hello(client, purpose) çağırın.
 2) list_projects kullanabileceğiniz proje ve sohbetleri gösterir.
 3) Yeni mesajları izlemek için: open_monitor(project_id), ardından döngüde wait_for_messages(monitor_id); bitince close_monitor.

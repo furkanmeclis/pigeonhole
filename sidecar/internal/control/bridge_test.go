@@ -13,11 +13,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rs/zerolog"
 
-	"wagate/internal/gate"
-	"wagate/internal/limits"
-	"wagate/internal/mcpserver"
-	"wagate/internal/monitor"
-	"wagate/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/mcpserver"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
 func TestBridge_RoundTrip(t *testing.T) {
@@ -176,7 +176,7 @@ func TestBridge_ExitsWhenServerDies(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "WA Gate connection lost") {
+		if err == nil || !strings.Contains(err.Error(), "Pigeonhole connection lost") {
 			t.Fatalf("want connection lost error, got %v", err)
 		}
 	case <-time.After(5 * time.Second):

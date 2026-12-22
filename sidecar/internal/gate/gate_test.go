@@ -11,7 +11,7 @@ import (
 
 	"go.mau.fi/whatsmeow/types"
 
-	"wagate/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 )
 
 const (

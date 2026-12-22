@@ -17,12 +17,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow/types"
 
-	"wagate/internal/limits"
-	"wagate/internal/media"
-	"wagate/internal/model"
-	"wagate/internal/monitor"
-	"wagate/internal/store"
-	"wagate/internal/wa"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/media"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
 
 const (
@@ -349,7 +349,7 @@ type reactionIn struct {
 type sendMediaIn struct {
 	Chat       string `json:"chat" jsonschema:"target chat (must be in one of your projects)"`
 	DataBase64 string `json:"data_base64,omitempty" jsonschema:"file content as base64 (max 16 MB); exactly one of data_base64 or path"`
-	Path       string `json:"path,omitempty" jsonschema:"file path inside the WA Gate outbox directory; exactly one of data_base64 or path"`
+	Path       string `json:"path,omitempty" jsonschema:"file path inside the Pigeonhole outbox directory; exactly one of data_base64 or path"`
 	Filename   string `json:"filename,omitempty" jsonschema:"file name (helps type detection for documents)"`
 	Caption    string `json:"caption,omitempty" jsonschema:"optional caption"`
 	ReplyTo    string `json:"reply_to,omitempty" jsonschema:"optional id of a message in the same chat to quote"`

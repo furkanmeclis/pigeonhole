@@ -10,7 +10,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 
-	"wagate/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 )
 
 // Sender sends on the user's WhatsApp account.

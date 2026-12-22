@@ -1,4 +1,4 @@
-// Package control is the local control surface for the WA Gate desktop UI: a JSON REST API
+// Package control is the local control surface for the Pigeonhole desktop UI: a JSON REST API
 // with SSE streams (api.go) and the stdio <-> HTTP bridge used by MCP clients that only speak
 // stdio (bridge.go).
 //
@@ -23,10 +23,10 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
-	"wagate/internal/limits"
-	"wagate/internal/monitor"
-	"wagate/internal/store"
-	"wagate/internal/wa"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
 
 // UserActor is the audit actor for every action taken through the control API.

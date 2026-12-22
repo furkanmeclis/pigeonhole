@@ -10,7 +10,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
-	"wagate/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 )
 
 // Gate is the subset of *gate.Gate the pipeline needs.

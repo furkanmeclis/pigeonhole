@@ -1,4 +1,4 @@
-//! Lifecycle of the `wagated serve` sidecar: control token (Keychain), spawn, ready line,
+//! Lifecycle of the `pigeonholed serve` sidecar: control token (Keychain), spawn, ready line,
 //! crash restart with exponential backoff, adoption of an already-running instance, graceful
 //! stop on app exit.
 //!
@@ -22,13 +22,13 @@ use tokio::sync::{mpsc::Receiver, watch, Notify};
 
 use crate::tray::TrayModel;
 
-pub const KEYCHAIN_SERVICE: &str = "com.wagate.app";
+pub const KEYCHAIN_SERVICE: &str = "io.github.furkanmeclis.pigeonhole";
 pub const KEYCHAIN_ACCOUNT: &str = "control-token";
-const TOKEN_ENV: &str = "WAGATE_CONTROL_TOKEN";
+const TOKEN_ENV: &str = "PIGEONHOLE_CONTROL_TOKEN";
 /// Exact sidecar arguments. `--exit-on-stdin-eof` makes the sidecar stop when our end of
 /// its stdin pipe closes, i.e. when this process dies for any reason.
 pub const SIDECAR_ARGS: [&str; 4] = ["serve", "--control-token-env", TOKEN_ENV, "--exit-on-stdin-eof"];
-/// `wagated serve` exit code: another instance holds the data directory lock.
+/// `pigeonholed serve` exit code: another instance holds the data directory lock.
 pub const EXIT_ALREADY_RUNNING: i32 = 3;
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const HEALTHY_RESET: Duration = Duration::from_secs(5 * 60);
@@ -138,20 +138,20 @@ pub fn generate_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
-/// Reads the control token from the Keychain (service `com.wagate.app`, account
+/// Reads the control token from the Keychain (service `io.github.furkanmeclis.pigeonhole`, account
 /// `control-token`), creating it if missing. If the Keychain is unavailable an ephemeral
 /// token is used for this run. The token value is never logged.
 pub fn load_or_create_token() -> String {
-    // Debug builds only: WAGATE_DEV_NO_KEYCHAIN=1 keeps tests off the login Keychain.
-    if cfg!(debug_assertions) && std::env::var("WAGATE_DEV_NO_KEYCHAIN").as_deref() == Ok("1") {
-        // WAGATE_DEV_CONTROL_TOKEN lets tests share a token with a manually started sidecar.
-        if let Ok(t) = std::env::var("WAGATE_DEV_CONTROL_TOKEN") {
+    // Debug builds only: PIGEONHOLE_DEV_NO_KEYCHAIN=1 keeps tests off the login Keychain.
+    if cfg!(debug_assertions) && std::env::var("PIGEONHOLE_DEV_NO_KEYCHAIN").as_deref() == Ok("1") {
+        // PIGEONHOLE_DEV_CONTROL_TOKEN lets tests share a token with a manually started sidecar.
+        if let Ok(t) = std::env::var("PIGEONHOLE_DEV_CONTROL_TOKEN") {
             if t.len() >= 32 {
-                log::warn!("WAGATE_DEV_NO_KEYCHAIN=1: using WAGATE_DEV_CONTROL_TOKEN");
+                log::warn!("PIGEONHOLE_DEV_NO_KEYCHAIN=1: using PIGEONHOLE_DEV_CONTROL_TOKEN");
                 return t;
             }
         }
-        log::warn!("WAGATE_DEV_NO_KEYCHAIN=1: using an ephemeral control token");
+        log::warn!("PIGEONHOLE_DEV_NO_KEYCHAIN=1: using an ephemeral control token");
         return generate_token();
     }
     let entry = match keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT) {
@@ -226,12 +226,12 @@ pub fn parse_runtime(s: &str) -> Option<(Ports, u32)> {
     ))
 }
 
-/// The sidecar's data directory: $WAGATE_HOME, else ~/Library/Application Support/WA Gate
+/// The sidecar's data directory: $PIGEONHOLE_HOME, else ~/Library/Application Support/Pigeonhole
 /// (must match sidecar/internal/paths).
 fn data_home() -> Option<PathBuf> {
-    match std::env::var_os("WAGATE_HOME") {
+    match std::env::var_os("PIGEONHOLE_HOME") {
         Some(h) if !h.is_empty() => Some(PathBuf::from(h)),
-        _ => std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/WA Gate")),
+        _ => std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/Pigeonhole")),
     }
 }
 
@@ -325,7 +325,7 @@ pub fn start(app: AppHandle, shared: std::sync::Arc<Shared>) {
 fn spawn_child(app: &AppHandle, shared: &Shared) -> Result<Receiver<CommandEvent>, String> {
     let cmd = app
         .shell()
-        .sidecar("wagated")
+        .sidecar("pigeonholed")
         .map_err(|e| e.to_string())?
         .args(SIDECAR_ARGS)
         .env(TOKEN_ENV, shared.token());
@@ -375,11 +375,11 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
                         shared.set_ports(Some(p));
                         let _ = app.emit("sidecar-state", serde_json::json!({ "ready": true }));
                     }
-                    _ => log::info!(target: "wagated", "stdout: {}", line.trim_end()),
+                    _ => log::info!(target: "pigeonholed", "stdout: {}", line.trim_end()),
                 }
             }
             CommandEvent::Stderr(b) => {
-                log::info!(target: "wagated", "{}", String::from_utf8_lossy(&b).trim_end());
+                log::info!(target: "pigeonholed", "{}", String::from_utf8_lossy(&b).trim_end());
             }
             CommandEvent::Error(e) => log::error!("sidecar error: {e}"),
             CommandEvent::Terminated(t) => {
@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn sidecar_args() {
-        assert_eq!(SIDECAR_ARGS, ["serve", "--control-token-env", "WAGATE_CONTROL_TOKEN", "--exit-on-stdin-eof"]);
+        assert_eq!(SIDECAR_ARGS, ["serve", "--control-token-env", "PIGEONHOLE_CONTROL_TOKEN", "--exit-on-stdin-eof"]);
     }
 
     #[test]

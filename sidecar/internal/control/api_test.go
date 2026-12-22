@@ -19,11 +19,11 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
-	"wagate/internal/gate"
-	"wagate/internal/limits"
-	"wagate/internal/monitor"
-	"wagate/internal/store"
-	"wagate/internal/wa"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
 
 const testToken = "0123456789abcdef0123456789abcdef-control"

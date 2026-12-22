@@ -153,7 +153,7 @@ pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
     let (menu, state) = (build_menu(app, &snap)?, snap.icon_state());
     TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(icon(state)?)
-        .tooltip("WA Gate")
+        .tooltip("Pigeonhole")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(on_menu_event)

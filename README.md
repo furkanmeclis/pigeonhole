@@ -70,7 +70,7 @@ flowchart LR
     subgraph Mac["Your Mac"]
         subgraph App["Pigeonhole.app"]
             UI["Window + menu-bar tray (Tauri)"]
-            subgraph Sidecar["wagated (Go sidecar)"]
+            subgraph Sidecar["pigeonholed (Go sidecar)"]
                 MCP["MCP server<br/>127.0.0.1:47821/mcp"]
                 CTRL["Control API<br/>127.0.0.1, per-launch token"]
                 GATE{"Permission gate<br/>+ rate limits<br/>+ audit log"}
@@ -92,7 +92,7 @@ flowchart LR
     WA <--> WAN
 ```
 
-- All business logic lives in the Go sidecar (`wagated`). The Tauri shell only draws the UI and
+- All business logic lives in the Go sidecar (`pigeonholed`). The Tauri shell only draws the UI and
   the tray, supervises the sidecar and keeps the control token in the macOS Keychain.
 - Every incoming WhatsApp event passes the gate first. If its chat is not in any project, it is
   dropped before it touches disk.
@@ -138,15 +138,15 @@ HTTP endpoint. Add this to `claude_desktop_config.json`:
 {
   "mcpServers": {
     "pigeonhole": {
-      "command": "/Applications/Pigeonhole.app/Contents/MacOS/wagated",
+      "command": "/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed",
       "args": ["mcp-stdio"],
-      "env": { "WAGATE_AGENT_TOKEN": "<token>" }
+      "env": { "PIGEONHOLE_AGENT_TOKEN": "<token>" }
     }
   }
 }
 ```
 
-The bridge binary sits inside the app bundle at `Contents/MacOS/wagated`. Pigeonhole must be
+The bridge binary sits inside the app bundle at `Contents/MacOS/pigeonholed`. Pigeonhole must be
 running for the bridge to connect.
 
 ### Codex, OpenCode, Antigravity and other MCP clients
@@ -159,8 +159,8 @@ Any client that supports the Streamable HTTP transport with custom headers can c
 | URL       | `http://127.0.0.1:47821/mcp`           |
 | Header    | `Authorization: Bearer <token>`        |
 
-Clients that only speak stdio can use the `wagated mcp-stdio` command shown above, with the token
-in the `WAGATE_AGENT_TOKEN` environment variable. Check your client's documentation for where its
+Clients that only speak stdio can use the `pigeonholed mcp-stdio` command shown above, with the token
+in the `PIGEONHOLE_AGENT_TOKEN` environment variable. Check your client's documentation for where its
 MCP server configuration lives.
 
 > [!TIP]

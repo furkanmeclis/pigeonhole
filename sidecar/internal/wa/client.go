@@ -22,9 +22,9 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 	_ "modernc.org/sqlite"
 
-	"wagate/internal/gate"
-	"wagate/internal/model"
-	"wagate/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
 // State is the WhatsApp connection state.
@@ -111,7 +111,7 @@ func Open(ctx context.Context, dbPath string, db *store.DB, log zerolog.Logger) 
 		return nil, err
 	}
 	f.Close()
-	wastore.SetOSInfo("WA Gate", [3]uint32{1, 0, 0})
+	wastore.SetOSInfo("Pigeonhole", [3]uint32{1, 0, 0})
 
 	u := url.URL{Scheme: "file", Path: dbPath}
 	dsn := u.String() + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"

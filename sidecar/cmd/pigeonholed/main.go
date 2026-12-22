@@ -1,8 +1,8 @@
-// Command wagated is the WA Gate sidecar.
+// Command pigeonholed is the Pigeonhole sidecar.
 //
-//	wagated serve [--control-token-env NAME] [--log-level info] [--exit-on-stdin-eof]
-//	wagated mcp-stdio [--token wag_...]   (or env WAGATE_AGENT_TOKEN)
-//	wagated version
+//	pigeonholed serve [--control-token-env NAME] [--log-level info] [--exit-on-stdin-eof]
+//	pigeonholed mcp-stdio [--token wag_...]   (or env PIGEONHOLE_AGENT_TOKEN)
+//	pigeonholed version
 package main
 
 import (
@@ -18,9 +18,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rs/zerolog"
 
-	"wagate/internal/app"
-	"wagate/internal/control"
-	"wagate/internal/paths"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/app"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/paths"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -57,12 +57,12 @@ func watchStdin(r io.Reader, stop func()) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: wagated serve [--control-token-env NAME] [--log-level LEVEL] [--exit-on-stdin-eof] | wagated mcp-stdio [--token TOKEN] | wagated version")
+	fmt.Fprintln(os.Stderr, "usage: pigeonholed serve [--control-token-env NAME] [--log-level LEVEL] [--exit-on-stdin-eof] | pigeonholed mcp-stdio [--token TOKEN] | pigeonholed version")
 }
 
 func serve(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	tokenEnv := fs.String("control-token-env", "WAGATE_CONTROL_TOKEN", "environment variable holding the control API token (>= 32 chars)")
+	tokenEnv := fs.String("control-token-env", "PIGEONHOLE_CONTROL_TOKEN", "environment variable holding the control API token (>= 32 chars)")
 	level := fs.String("log-level", "info", "log level: trace|debug|info|warn|error")
 	stdinEOF := fs.Bool("exit-on-stdin-eof", false, "shut down gracefully when stdin reaches EOF (used by the desktop shell so the sidecar never outlives it)")
 	if err := fs.Parse(args); err != nil {
@@ -90,7 +90,7 @@ func serve(ctx context.Context, args []string) int {
 	}
 	if err := app.Run(ctx, app.Config{ControlToken: tok, Version: version, Log: log, Ready: os.Stdout}); err != nil {
 		if errors.Is(err, app.ErrAlreadyRunning) {
-			fmt.Fprintln(os.Stderr, "WA Gate is already running")
+			fmt.Fprintln(os.Stderr, "Pigeonhole is already running")
 			return 3
 		}
 		log.Error().Err(err).Msg("serve failed")
@@ -101,20 +101,20 @@ func serve(ctx context.Context, args []string) int {
 
 func mcpStdio(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("mcp-stdio", flag.ContinueOnError)
-	token := fs.String("token", "", "agent token (wag_...); env WAGATE_AGENT_TOKEN takes precedence and is preferred")
+	token := fs.String("token", "", "agent token (wag_...); env PIGEONHOLE_AGENT_TOKEN takes precedence and is preferred")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	tok := os.Getenv("WAGATE_AGENT_TOKEN")
-	_ = os.Unsetenv("WAGATE_AGENT_TOKEN")
+	tok := os.Getenv("PIGEONHOLE_AGENT_TOKEN")
+	_ = os.Unsetenv("PIGEONHOLE_AGENT_TOKEN")
 	if *token != "" {
-		fmt.Fprintln(os.Stderr, "warning: --token is visible in the process list; set WAGATE_AGENT_TOKEN instead")
+		fmt.Fprintln(os.Stderr, "warning: --token is visible in the process list; set PIGEONHOLE_AGENT_TOKEN instead")
 		if tok == "" {
 			tok = *token
 		}
 	}
 	if tok == "" {
-		fmt.Fprintln(os.Stderr, "missing agent token: pass --token or set WAGATE_AGENT_TOKEN")
+		fmt.Fprintln(os.Stderr, "missing agent token: pass --token or set PIGEONHOLE_AGENT_TOKEN")
 		return 2
 	}
 	home, err := paths.Home()
@@ -124,7 +124,7 @@ func mcpStdio(ctx context.Context, args []string) int {
 	}
 	rt, err := control.ReadRuntime(home)
 	if errors.Is(err, control.ErrNotRunning) {
-		fmt.Fprintln(os.Stderr, "WA Gate is not running")
+		fmt.Fprintln(os.Stderr, "Pigeonhole is not running")
 		return 2
 	}
 	if err != nil {
@@ -132,7 +132,7 @@ func mcpStdio(ctx context.Context, args []string) int {
 		return 2
 	}
 	if err := control.Bridge(ctx, &mcp.StdioTransport{}, rt.MCPEndpoint(), tok); err != nil {
-		fmt.Fprintln(os.Stderr, err) // "WA Gate connection lost: ..." when the sidecar dies
+		fmt.Fprintln(os.Stderr, err) // "Pigeonhole connection lost: ..." when the sidecar dies
 		return 1
 	}
 	return 0

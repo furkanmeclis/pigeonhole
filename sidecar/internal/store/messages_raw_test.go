@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"wagate/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 )
 
 func TestSaveMessage_MediaRawPersisted(t *testing.T) {

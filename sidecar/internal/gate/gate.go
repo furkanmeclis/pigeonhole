@@ -15,7 +15,7 @@ import (
 
 	"go.mau.fi/whatsmeow/types"
 
-	"wagate/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 )
 
 // HoldTTL is how long an event from an unresolved LID is kept in memory before being dropped.

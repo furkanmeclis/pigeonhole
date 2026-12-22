@@ -1,4 +1,4 @@
-// Package app wires the sidecar together for `wagated serve`: data directory, databases,
+// Package app wires the sidecar together for `pigeonholed serve`: data directory, databases,
 // WhatsApp client, gate, monitor hub, limiter, MCP server, control API, listeners,
 // background jobs and graceful shutdown.
 package app
@@ -22,14 +22,14 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"wagate/internal/control"
-	"wagate/internal/gate"
-	"wagate/internal/limits"
-	"wagate/internal/mcpserver"
-	"wagate/internal/monitor"
-	"wagate/internal/paths"
-	"wagate/internal/store"
-	"wagate/internal/wa"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/mcpserver"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/paths"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
 
 // Default preferred ports.
@@ -169,8 +169,8 @@ func snapshotLimiter(ctx context.Context, db *store.DB, lim *limits.Limiter, log
 	}
 }
 
-// ErrAlreadyRunning means another `wagated serve` holds the data directory's lock.
-var ErrAlreadyRunning = errors.New("WA Gate is already running")
+// ErrAlreadyRunning means another `pigeonholed serve` holds the data directory's lock.
+var ErrAlreadyRunning = errors.New("Pigeonhole is already running")
 
 // lockHome takes an exclusive, non-blocking flock on home/serve.lock. The lock is held
 // until the returned file is closed (or the process exits).
@@ -205,7 +205,7 @@ func applyKillSwitch(ctx context.Context, db *store.DB, lim *limits.Limiter, log
 }
 
 // Run serves until ctx is done, then shuts down gracefully. The data directory is
-// paths.Home() ($WAGATE_HOME in tests). ErrAlreadyRunning if another instance holds it.
+// paths.Home() ($PIGEONHOLE_HOME in tests). ErrAlreadyRunning if another instance holds it.
 func Run(parent context.Context, cfg Config) (err error) {
 	ctx, cancelRun := context.WithCancel(parent)
 	defer cancelRun()
@@ -315,7 +315,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 	if _, err := fmt.Fprintf(cfg.Ready, "%s\n", ready); err != nil {
 		log.Warn().Err(err).Msg("ready line write failed")
 	}
-	log.Info().Int("mcp_port", mcpPort).Int("control_port", ctlPort).Msg("wagated serving")
+	log.Info().Int("mcp_port", mcpPort).Int("control_port", ctlPort).Msg("pigeonholed serving")
 
 	if client.Paired() {
 		go func() {
@@ -353,7 +353,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 	}
 	bg.Wait()
 	snapshotLimiter(context.Background(), db, lim, log)
-	log.Info().Msg("wagated stopped")
+	log.Info().Msg("pigeonholed stopped")
 	return err // deferred: RemoveRuntime, api.Close, client.Close (disconnect), db.Close
 }
 

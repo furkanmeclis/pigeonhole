@@ -1,4 +1,4 @@
-//! WA Gate menu-bar shell. All gateway logic lives in the Go sidecar `wagated`; this crate
+//! Pigeonhole menu-bar shell. All gateway logic lives in the Go sidecar `pigeonholed`; this crate
 //! manages its lifecycle (sidecar.rs), the tray icon and menu (tray.rs), the control API
 //! client and event stream (control.rs) and the main window.
 
@@ -129,7 +129,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building WA Gate");
+        .expect("error while building Pigeonhole");
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {

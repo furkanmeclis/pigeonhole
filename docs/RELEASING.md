@@ -96,7 +96,7 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 Then delete `pigeonhole.p12` from disk (keep a copy in your password manager).
 
 The Tauri CLI imports `APPLE_CERTIFICATE` into a temporary keychain on the runner by itself. It
-signs the app and the bundled `wagated` sidecar with hardened runtime, then notarizes and staples
+signs the app and the bundled `pigeonholed` sidecar with hardened runtime, then notarizes and staples
 the app. The workflow then checks all of this with `codesign`, `spctl` and `xcrun stapler`.
 
 ### 5. Protect `main`

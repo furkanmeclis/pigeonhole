@@ -1,4 +1,4 @@
-// Package paths resolves the WA Gate data directory.
+// Package paths resolves the Pigeonhole data directory.
 package paths
 
 import (
@@ -8,13 +8,13 @@ import (
 	"path/filepath"
 )
 
-// Home returns the data directory: $WAGATE_HOME (must be absolute), else
-// ~/Library/Application Support/WA Gate. It errors if the home directory
+// Home returns the data directory: $PIGEONHOLE_HOME (must be absolute), else
+// ~/Library/Application Support/Pigeonhole. It errors if the home directory
 // cannot be determined.
 func Home() (string, error) {
-	if h := os.Getenv("WAGATE_HOME"); h != "" {
+	if h := os.Getenv("PIGEONHOLE_HOME"); h != "" {
 		if !filepath.IsAbs(h) {
-			return "", fmt.Errorf("WAGATE_HOME must be an absolute path, got %q", h)
+			return "", fmt.Errorf("PIGEONHOLE_HOME must be an absolute path, got %q", h)
 		}
 		return filepath.Clean(h), nil
 	}
@@ -25,7 +25,7 @@ func Home() (string, error) {
 	if u == "" || !filepath.IsAbs(u) {
 		return "", errors.New("cannot determine home directory")
 	}
-	return filepath.Join(u, "Library", "Application Support", "WA Gate"), nil
+	return filepath.Join(u, "Library", "Application Support", "Pigeonhole"), nil
 }
 
 // Ensure creates Home (0700) plus media/, outbox/, backups/ (0700).

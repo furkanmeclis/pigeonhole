@@ -11,7 +11,7 @@ First public release, planned as v0.1.0.
 
 ### Added
 
-- macOS menu-bar app (Tauri 2) with a Go sidecar (`wagated`) built on whatsmeow.
+- macOS menu-bar app (Tauri 2) with a Go sidecar (`pigeonholed`) built on whatsmeow.
 - Pair a personal WhatsApp account as a linked device by QR code, with a risk notice to accept.
 - Projects: group allowed contacts (added by phone number, checked against WhatsApp) and groups
   (picked from the account).
@@ -20,7 +20,7 @@ First public release, planned as v0.1.0.
   resolve to an allowed member.
 - Agents with their own tokens (stored as hashes), project scope and read or read+write
   permission. Tokens can be revoked.
-- MCP server over Streamable HTTP on `127.0.0.1` and a `wagated mcp-stdio` bridge for stdio-only
+- MCP server over Streamable HTTP on `127.0.0.1` and a `pigeonholed mcp-stdio` bridge for stdio-only
   clients.
 - MCP tools: `hello` (required first call), `list_projects`, `open_monitor`,
   `wait_for_messages`, `close_monitor`, `get_history`, `get_media`, `send_message`,

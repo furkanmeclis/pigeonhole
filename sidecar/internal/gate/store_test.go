@@ -7,12 +7,12 @@ import (
 	"reflect"
 	"testing"
 
-	"wagate/internal/store"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
 func TestGate_WithRealStore(t *testing.T) {
 	ctx := context.Background()
-	dir := filepath.Join(t.TempDir(), "WA Gate")
+	dir := filepath.Join(t.TempDir(), "Pigeonhole")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

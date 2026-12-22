@@ -8,7 +8,7 @@ import (
 
 func TestEnsure(t *testing.T) {
 	h := filepath.Join(t.TempDir(), "home")
-	t.Setenv("WAGATE_HOME", h)
+	t.Setenv("PIGEONHOLE_HOME", h)
 	got, err := Home()
 	if err != nil || got != h {
 		t.Fatalf("Home=%q err=%v", got, err)
@@ -25,17 +25,17 @@ func TestEnsure(t *testing.T) {
 }
 
 func TestHome_RelativeRejected(t *testing.T) {
-	t.Setenv("WAGATE_HOME", "relative/dir")
+	t.Setenv("PIGEONHOLE_HOME", "relative/dir")
 	if _, err := Home(); err == nil {
-		t.Fatal("relative WAGATE_HOME must be rejected")
+		t.Fatal("relative PIGEONHOLE_HOME must be rejected")
 	}
 	if err := Ensure(); err == nil {
-		t.Fatal("Ensure must fail for relative WAGATE_HOME")
+		t.Fatal("Ensure must fail for relative PIGEONHOLE_HOME")
 	}
 }
 
 func TestHome_NoHomeDir(t *testing.T) {
-	t.Setenv("WAGATE_HOME", "")
+	t.Setenv("PIGEONHOLE_HOME", "")
 	t.Setenv("HOME", "")
 	if _, err := Home(); err == nil {
 		t.Fatal("must error when home dir unknown")

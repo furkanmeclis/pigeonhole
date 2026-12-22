@@ -18,7 +18,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 | Path                 | What it is                                                         |
 |----------------------|--------------------------------------------------------------------|
-| `sidecar/`           | Go sidecar `wagated`: WhatsApp client, permission gate, MCP server, control API, storage. All business logic lives here. |
+| `sidecar/`           | Go sidecar `pigeonholed`: WhatsApp client, permission gate, MCP server, control API, storage. All business logic lives here. |
 | `app/`               | Tauri 2 shell (Rust) and the React UI. Thin: no business logic, no database access. |
 | `scripts/`           | Build helpers, for example `build-sidecar.sh`.                     |
 | `assets/brand/`      | Icon and brand assets.                                             |
@@ -42,7 +42,7 @@ pnpm tauri dev
 ```
 
 To keep test data away from your real account data, point the sidecar at a scratch directory:
-`WAGATE_HOME=/absolute/path/to/scratch`.
+`PIGEONHOLE_HOME=/absolute/path/to/scratch`.
 
 ## Tests come first
 

@@ -170,7 +170,7 @@ jobs:
         env:
           APP: ${{ steps.bundle.outputs.app }}
         run: |
-          bin="$APP/Contents/MacOS/wagated"
+          bin="$APP/Contents/MacOS/pigeonholed"
           test -x "$bin" || { echo "::error::sidecar missing at $bin"; exit 1; }
           lipo -info "$bin"
           lipo "$bin" -verify_arch arm64 x86_64

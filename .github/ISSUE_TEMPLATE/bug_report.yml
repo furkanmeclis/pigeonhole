@@ -16,7 +16,7 @@ body:
     id: version
     attributes:
       label: Pigeonhole version
-      description: Shown in the app's Settings tab, or run `wagated version`.
+      description: Shown in the app's Settings tab, or run `pigeonholed version`.
       placeholder: "0.1.0"
     validations:
       required: true

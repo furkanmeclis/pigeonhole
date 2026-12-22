@@ -1,4 +1,4 @@
-// Package wa adapts whatsmeow to WA Gate's normalized event model.
+// Package wa adapts whatsmeow to Pigeonhole's normalized event model.
 package wa
 
 import (
@@ -9,7 +9,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
-	"wagate/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 )
 
 // Normalize converts a whatsmeow message event into a model.Event.
