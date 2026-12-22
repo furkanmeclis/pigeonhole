@@ -60,6 +60,8 @@ lets through only what you allow.
 - **Append-only audit log.** Every MCP call (allowed or denied), send, monitor change, project,
   member or agent change and connection event. It cannot be edited or deleted from the UI.
 - **Local-only.** The MCP server and the control API listen on `127.0.0.1` only.
+- **Extensions (optional).** Voice and video transcription on your Mac, off until you turn it on.
+  See [Extensions](#extensions).
 
 ## Screenshots
 
@@ -195,7 +197,9 @@ MCP server configuration lives.
 | `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s). Returns a `cursor` (the last delivered event id). |
 | `close_monitor`     | Close a monitor. Monitors idle for 10 minutes close on their own; reopen with `since` set to the last `cursor` to miss nothing. |
 | `get_history`       | Stored message history of a chat in one of the agent's projects.                |
-| `get_media`         | Download a message's media. Images up to 5 MB inline, otherwise a local path.   |
+| `get_media`         | Download a message's media. Images up to 5 MB inline, otherwise a local path. With `keyframe` (1-based), returns a still of a transcribed video instead. |
+| `get_transcript`    | Read the stored transcript of a voice, audio or video message (transcription extension). |
+| `transcribe`        | Queue transcription of an older voice, audio or video message; the result arrives on the monitor. Max 10 per hour per agent. |
 | `send_message`      | Send text, optionally as a reply. Returns the `chat` and the new `message_id`. Rate limited. |
 | `send_reaction`     | React to a message with an emoji (empty emoji removes it). Optional `chat` must match the message's chat. Rate limited. |
 | `send_media`        | Send an image, video, audio or document from base64 data or the outbox folder. Returns the `chat` and the new `message_id`. Rate limited. |
@@ -206,6 +210,38 @@ Replay with `since` covers new messages and reactions only. Edits and deletions 
 before `since` are not replayed; a replayed message shows its current text. An edit or deletion id
 used as `since` resolves to the edited message's own row. If more than 400 messages qualify, the
 newest 400 are replayed and `truncated` is set: fetch the rest with `get_history`.
+
+## Extensions
+
+Extensions are optional features that run on your Mac. They are off by default and are turned on
+in the app's **Extensions** page. With every extension off, agents see exactly the same tools and
+events as without them.
+
+### Voice and video transcription
+
+Turns voice messages, audio and videos from allowed chats into text on your Mac, with
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) and ffmpeg. Nothing is uploaded.
+
+- **Setup.** Pigeonhole does not install anything itself. It looks for `whisper-cli` and `ffmpeg`
+  (Homebrew paths first) or lets you choose the files. If they are missing it shows the command:
+
+  ```sh
+  brew install whisper-cpp ffmpeg
+  ```
+
+- **Models.** Downloaded from a pinned Hugging Face revision and checked against a fixed SHA-256
+  before use: `tiny` (78 MB), `base` (148 MB), `small` (488 MB), `medium` (1.5 GB) and
+  `large-v3-turbo` (1.6 GB). The app recommends one for the Mac's memory. You can also use your
+  own model file.
+- **What runs.** Only messages that passed the permission gate are transcribed, only for the
+  projects you pick. Live messages are transcribed as they arrive; history synced at pairing is
+  not, but an agent can ask for an older message with `transcribe`. Videos get timed segments
+  with a language per segment, and optionally keyframes every few seconds.
+- **For agents.** A voice or video event carries `processing` while a job runs; the result
+  arrives on the monitor as a `transcript` event (or `transcript_failed`). `get_history` shows
+  finished transcripts, and `get_transcript` reads one.
+- **Settings.** Projects, language (automatic or fixed), longest message, parallel jobs, video on
+  or off, keyframes. A "Test with a sample" button checks the whole setup.
 
 ## Safety model
 

@@ -145,3 +145,4 @@ Spec: docs/superpowers/specs/2026-12-22-wa-gate-design.md · branch feat/v1 · b
 - OWNER said B (pre-approve merge+tag) then immediately revoked it: 'HAYIR HAYIR ... DUR'. NO pre-approval for merge/tag. Stopped Task 18 fix-round-2 implementer mid-work (uncommitted changes in pigeonhole-ui). Nothing pushed/merged/tagged.
 - PAUSED by owner until return. Resume point: Task 18 fix round 2 (N1-N5) — uncommitted WIP in pigeonhole-ui (peerproc*, oauth_test.go); resume implementer a5958d91bd99e5b4c, then scoped re-review, owner live test, final review, CI, ASK owner before merge + tag v0.0.1. 0.0.2 not started.
 - Task 18 fix round 2 finished in the cloud on wip/task18-oauth (N1–N5). Linux checks pass. The darwin cgo code is not yet compiled: run the peerproc and keychain tests on the Mac. Next: a scoped re-review, the owner's live checks, then a final whole-branch review.
+- Owner decision 22.12: extensions ship in 0.0.1, no 0.0.2 bump
