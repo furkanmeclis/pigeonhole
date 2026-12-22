@@ -413,7 +413,9 @@
       "granted": "Notifications are allowed.",
       "denied": "Notifications are turned off for Pigeonhole.",
       "deniedHint": "Allow them in System Settings → Notifications → Pigeonhole.",
-      "unknown": "Could not check whether notifications are allowed."
+      "unknown": "Could not check whether notifications are allowed.",
+      "unavailable": "This copy of Pigeonhole cannot post notifications.",
+      "unavailableHint": "A development build run outside an app bundle has no bundle identifier, so the system does not deliver its notifications. Build and open the app bundle to use them."
     },
     "startup": "Startup",
     "startupHint": "Pigeonhole lives in the menu bar; closing this window keeps it running.",

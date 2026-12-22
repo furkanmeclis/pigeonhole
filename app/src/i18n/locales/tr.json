@@ -413,7 +413,9 @@
       "granted": "Bildirimlere izin verildi.",
       "denied": "Pigeonhole için bildirimler kapalı.",
       "deniedHint": "Sistem Ayarları → Bildirimler → Pigeonhole bölümünden izin verin.",
-      "unknown": "Bildirimlere izin verilip verilmediği denetlenemedi."
+      "unknown": "Bildirimlere izin verilip verilmediği denetlenemedi.",
+      "unavailable": "Pigeonhole'un bu kopyası bildirim gösteremez.",
+      "unavailableHint": "Uygulama paketi dışında çalışan bir geliştirme derlemesinin paket kimliği yoktur; sistem bu yüzden bildirimlerini iletmez. Bildirimler için uygulama paketini derleyip açın."
     },
     "startup": "Başlangıç",
     "startupHint": "Pigeonhole menü çubuğunda yaşar; bu pencereyi kapatmak onu durdurmaz.",

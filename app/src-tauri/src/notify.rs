@@ -6,8 +6,9 @@
 //! - Windows never asks; the answer is whether notifications are turned off for the app or
 //!   for the whole system in Settings > System > Notifications.
 //!
-//! The answer is "granted", "denied" or "unknown" (not determinable, e.g. a development build
-//! without a bundle identifier).
+//! The answer is "granted", "denied", "unknown" (not determinable) or, on macOS, "unavailable":
+//! the process has no bundle identifier (a development build run outside an app bundle), so
+//! macOS posts none of its notifications and Settings says so.
 
 use serde::Serialize;
 
@@ -18,6 +19,8 @@ pub enum Permission {
     Denied,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Unknown,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Unavailable,
 }
 
 /// Reports (and with `request`, on macOS, asks for) permission to post notifications.
@@ -66,7 +69,7 @@ mod mac {
         // UNUserNotificationCenter raises an exception in a process without a bundle
         // identifier (`tauri dev`).
         if NSBundle::mainBundle().bundleIdentifier().is_none() {
-            return Permission::Unknown;
+            return Permission::Unavailable;
         }
         let (tx, rx) = tokio::sync::oneshot::channel::<Permission>();
         ask(request, tx);

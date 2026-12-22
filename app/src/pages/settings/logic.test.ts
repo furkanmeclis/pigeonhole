@@ -30,12 +30,13 @@ describe("notification permission note", () => {
   it("names existing strings for every answer", async () => {
     const en = (await import("../../i18n/locales/en.json")).default as Record<string, unknown>;
     const get = (k: string) => k.split(".").reduce<unknown>((o, p) => (o as Record<string, unknown> | undefined)?.[p], en);
-    for (const p of ["granted", "denied", "unknown"] as const) {
+    for (const p of ["granted", "denied", "unknown", "unavailable"] as const) {
       const n = permissionNote(p);
       expect(typeof get(n.title), n.title).toBe("string");
       if (n.hint) expect(typeof get(n.hint), n.hint).toBe("string");
     }
     expect(permissionNote("granted").status).toBe("success");
+    expect(permissionNote("unavailable")).toMatchObject({ status: "warning", hint: "settings.notifications.unavailableHint" });
     expect(permissionNote("denied")).toMatchObject({ status: "warning", hint: "settings.notifications.deniedHint" });
   });
 });

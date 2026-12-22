@@ -43,6 +43,8 @@ export function permissionNote(p: NotificationPermission): { status: "success" |
   switch (p) {
     case "granted":
       return { status: "success", title: "settings.notifications.granted" };
+    case "unavailable":
+      return { status: "warning", title: "settings.notifications.unavailable", hint: "settings.notifications.unavailableHint" };
     case "denied":
       return { status: "warning", title: "settings.notifications.denied", hint: "settings.notifications.deniedHint" };
     default:

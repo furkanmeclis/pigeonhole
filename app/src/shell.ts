@@ -13,7 +13,8 @@ export interface ShellState {
 }
 
 /** System notification permission, as the Rust shell reports it (notify.rs). */
-export type NotificationPermission = "granted" | "denied" | "unknown";
+/** "unavailable": this process cannot post notifications at all (macOS build without a bundle identifier). */
+export type NotificationPermission = "granted" | "denied" | "unknown" | "unavailable";
 
 export const shell = {
   state: () => invoke<ShellState>("shell_state"),

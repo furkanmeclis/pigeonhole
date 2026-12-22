@@ -22,11 +22,9 @@ export function NotificationsGroup({ value, onSaved }: { value: boolean; onSaved
   const [busy, setBusy] = useState(false);
   const fail = useCallback((e: unknown) => toast({ body: errorText(e, t), type: "error" }), [t, toast]);
 
+  // Asked even while off (no prompt without `request`): a build that cannot post notifications
+  // at all says so up front instead of failing silently once turned on.
   useEffect(() => {
-    if (!value) {
-      setPerm(null);
-      return;
-    }
     let live = true;
     shell
       .notificationPermission(false)
@@ -37,7 +35,7 @@ export function NotificationsGroup({ value, onSaved }: { value: boolean; onSaved
     };
   }, [value]);
 
-  const note = value && perm ? permissionNote(perm) : null;
+  const note = perm && (value || perm === "unavailable") ? permissionNote(perm) : null;
   return (
     <Group title={t("settings.notifications.title")} hint={t("settings.notifications.hint")}>
       <Switch
