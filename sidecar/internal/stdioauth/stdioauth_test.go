@@ -311,7 +311,13 @@ func TestPendingDeviceRequestResumes(t *testing.T) {
 	cctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { _, err := Start(cctx, c); done <- err }()
-	for i := 0; i < 200 && len(e.b.Pending()) == 0; i++ {
+	// Wait until the bridge has saved the request, not just until the server has it: the
+	// file is written after the response arrives.
+	saved := func() bool {
+		files, _ := filepath.Glob(filepath.Join(dir, "device-*.json"))
+		return len(files) == 1
+	}
+	for i := 0; i < 500 && !saved(); i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
 	first := e.b.Pending()
