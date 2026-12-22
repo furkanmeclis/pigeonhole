@@ -44,6 +44,8 @@ export const ACTIONS = [
   "fetch_history",
   "fetch_history.result",
   "settings.quiet",
+  "agent.expiry",
+  "agent.expire",
   "queue.add",
   "queue.sent",
   "queue.cancel",

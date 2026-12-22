@@ -220,6 +220,37 @@
       "manual": "Elle token",
       "oauth": "Onay",
       "device": "Masaüstü köprüsü"
+    },
+    "expiry": {
+      "label": "Erişim süresi",
+      "hint": "Süre dolunca ajanın bağlantısı kesilir ve erişimi kaldırılır.",
+      "choice": {
+        "none": "Süre sınırı yok",
+        "1h": "1 saat",
+        "8h": "8 saat",
+        "today": "Bugün gün sonuna kadar",
+        "7d": "7 gün",
+        "custom": "Bir tarih ve saate kadar…"
+      },
+      "until": "Bitiş",
+      "problem": {
+        "missing": "Bir tarih ve saat seçin.",
+        "past": "İleri bir zaman seçin.",
+        "tooFar": "En çok bir yıl sonrası."
+      },
+      "column": "Süre",
+      "in": "Bitiş: {{when}}",
+      "expired": "Süresi doldu",
+      "none": "Sınırsız",
+      "change": "{{name}} için süre sınırını değiştir",
+      "title": "{{name}} için süre sınırı",
+      "current": "Erişim şu an {{when}} tarihinde bitiyor.",
+      "currentNone": "Erişimin şu an süre sınırı yok.",
+      "newLabel": "Yeni sınır, şu andan itibaren",
+      "plusDay": "Bir gün daha",
+      "remove": "Sınırı kaldır",
+      "saved": "Erişim artık {{when}} tarihinde bitiyor.",
+      "removed": "Süre sınırı kaldırıldı."
     }
   },
   "audit": {
@@ -297,7 +328,9 @@
       "queue.sent": "Sıradaki gönderimi gönderdi",
       "queue.cancel": "Sıradaki gönderimi iptal etti",
       "queue.expire": "Sıradaki gönderimin süresi doldu",
-      "queue.fail": "Sıradaki gönderim düşürüldü"
+      "queue.fail": "Sıradaki gönderim düşürüldü",
+      "agent.expiry": "Bir ajanın süre sınırını değiştirdi",
+      "agent.expire": "Ajanın erişim süresi doldu"
     },
     "notSent": "gönderilmemiş olabilir",
     "transcriptBadge": "Yazıya döküm"

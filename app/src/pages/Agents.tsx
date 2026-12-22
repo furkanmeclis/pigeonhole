@@ -6,6 +6,7 @@ import { Heading, Text } from "@astryxdesign/core/Text";
 import { Code } from "@astryxdesign/core/Code";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Token } from "@astryxdesign/core/Token";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -19,7 +20,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Plus, KeyRound } from "lucide-react";
+import { Plus, KeyRound, Timer, TimerOff } from "lucide-react";
 
 import { api, controlInfo, type Agent, type Project } from "../api";
 import { subscribe } from "../events";
@@ -29,6 +30,8 @@ import { ConnectAgent } from "../components/ConnectAgent";
 import { ConnectRequestCards } from "../components/ConnectRequests";
 import { useConnectRequests } from "../connect";
 import { CopyButton } from "../components/common";
+import { DurationPicker, durationOK, durationToISO, NO_LIMIT, type DurationValue } from "../components/DurationPicker";
+import { expiryStatus, extendByDay, inText } from "../expiry";
 import { errorText, formatDateTime } from "../util";
 
 export default function Agents() {
@@ -42,7 +45,15 @@ export default function Agents() {
   const requests = useConnectRequests();
   const [token, setToken] = useState<{ name: string; token: string } | null>(null);
   const [revoking, setRevoking] = useState<Agent | null>(null);
+  const [limiting, setLimiting] = useState<Agent | null>(null);
   const [mcpUrl, setMcpUrl] = useState("");
+  const [now, setNow] = useState(() => new Date());
+
+  // "Expires in …" counts down.
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -59,7 +70,8 @@ export default function Agents() {
     void controlInfo().then((i) => setMcpUrl(`http://127.0.0.1:${i.mcp_port}/mcp`));
     return subscribe((ev) => {
       // New agents arrive by approval too (possibly from the menu-bar popover).
-      if (ev.event === "open" || ev.event === "connect_requests") void load();
+      // "agents": a time limit changed or passed.
+      if (ev.event === "open" || ev.event === "connect_requests" || ev.event === "agents") void load();
     });
   }, [load]);
 
@@ -147,6 +159,12 @@ export default function Agents() {
               ),
             },
             {
+              key: "expires_at",
+              header: t("agents.expiry.column"),
+              width: pixel(170),
+              renderCell: (a: Agent) => <ExpiryCell agent={a} now={now} lang={lang} onChange={() => setLimiting(a)} />,
+            },
+            {
               key: "actions",
               header: "",
               width: pixel(110),
@@ -210,6 +228,8 @@ export default function Agents() {
         </VStack>
       </Dialog>
 
+      <TimeLimitDialog agent={limiting} onClose={() => setLimiting(null)} onSaved={load} />
+
       <AlertDialog
         isOpen={revoking !== null}
         onOpenChange={(o) => !o && setRevoking(null)}
@@ -248,6 +268,7 @@ function CreateAgentDialog({
   const [name, setName] = useState("");
   const [pids, setPids] = useState<string[]>([]);
   const [canWrite, setCanWrite] = useState(false);
+  const [limit, setLimit] = useState<DurationValue>(NO_LIMIT);
   return (
     <Dialog isOpen={isOpen} onOpenChange={onOpenChange} purpose="form" width={500}>
       <VStack gap={4}>
@@ -265,18 +286,20 @@ function CreateAgentDialog({
           emptyText={t("agents.noProjects")}
         />
         <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />
+        <DurationPicker value={limit} onChange={setLimit} />
         <HStack gap={2} hAlign="end">
           <Button variant="ghost" label={t("common.cancel")} onClick={() => onOpenChange(false)} />
           <Button
             variant="primary"
             label={t("agents.create")}
-            isDisabled={!name.trim() || pids.length === 0}
+            isDisabled={!name.trim() || pids.length === 0 || !durationOK(limit)}
             clickAction={async () => {
               try {
-                const r = await api.createAgent(name.trim(), pids, canWrite);
+                const r = await api.createAgent(name.trim(), pids, canWrite, durationToISO(limit));
                 setName("");
                 setPids([]);
                 setCanWrite(false);
+                setLimit(NO_LIMIT);
                 await onCreated(r.agent.name, r.token);
               } catch (e) {
                 toast({ body: errorText(e, t), type: "error" });
@@ -285,6 +308,97 @@ function CreateAgentDialog({
           />
         </HStack>
       </VStack>
+    </Dialog>
+  );
+}
+
+function ExpiryCell({ agent, now, lang, onChange }: { agent: Agent; now: Date; lang: string; onChange: () => void }) {
+  const { t } = useTranslation();
+  const st = expiryStatus(agent.expires_at, agent.revoked_at, now);
+  if (agent.revoked_at) {
+    return st.kind === "expired" ? <Badge label={t("agents.expiry.expired")} variant="neutral" /> : null;
+  }
+  return (
+    <HStack gap={1} vAlign="center">
+      <StackItem size="fill">
+        {st.kind === "left" ? (
+          <VStack gap={0}>
+            <Text type="supporting">{t("agents.expiry.in", { when: inText(st, lang) })}</Text>
+            {agent.expires_at && (
+              <Text type="supporting" color="secondary">
+                {formatDateTime(agent.expires_at, lang)}
+              </Text>
+            )}
+          </VStack>
+        ) : st.kind === "expired" ? (
+          <Badge label={t("agents.expiry.expired")} variant="neutral" />
+        ) : (
+          <Text type="supporting" color="secondary">
+            {t("agents.expiry.none")}
+          </Text>
+        )}
+      </StackItem>
+      <IconButton size="sm" variant="ghost" label={t("agents.expiry.change", { name: agent.name })} icon={<Icon icon={Timer} />} onClick={onChange} />
+    </HStack>
+  );
+}
+
+/** Extend, shorten or remove an active agent's time limit. */
+function TimeLimitDialog({ agent, onClose, onSaved }: { agent: Agent | null; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { t } = useTranslation();
+  const { lang } = usePrefs();
+  const toast = useToast();
+  const [limit, setLimit] = useState<DurationValue>(NO_LIMIT);
+  const id = agent?.id;
+  useEffect(() => {
+    if (id) setLimit(NO_LIMIT);
+  }, [id]);
+
+  const save = async (at: string | null) => {
+    if (!agent) return;
+    try {
+      await api.setAgentExpiry(agent.id, at);
+      toast({ body: at ? t("agents.expiry.saved", { when: formatDateTime(at, lang) }) : t("agents.expiry.removed"), type: "info" });
+      await onSaved();
+      onClose();
+    } catch (e) {
+      toast({ body: errorText(e, t), type: "error" });
+    }
+  };
+  const close = (o: boolean) => !o && onClose();
+  return (
+    <Dialog isOpen={agent !== null} onOpenChange={close} purpose="form" width={460}>
+      {agent && (
+        <VStack gap={4}>
+          <DialogHeader title={t("agents.expiry.title", { name: agent.name })} onOpenChange={close} />
+          <Text type="supporting" color="secondary">
+            {agent.expires_at ? t("agents.expiry.current", { when: formatDateTime(agent.expires_at, lang) }) : t("agents.expiry.currentNone")}
+          </Text>
+          <DurationPicker value={limit} onChange={setLimit} label={t("agents.expiry.newLabel")} />
+          <HStack gap={2} wrap="wrap">
+            {agent.expires_at && (
+              <Button
+                size="sm"
+                variant="secondary"
+                label={t("agents.expiry.plusDay")}
+                icon={<Icon icon={Plus} />}
+                clickAction={() => save(extendByDay(agent.expires_at as string, new Date()).toISOString())}
+              />
+            )}
+            {agent.expires_at && (
+              <Button size="sm" variant="secondary" label={t("agents.expiry.remove")} icon={<Icon icon={TimerOff} />} clickAction={() => save(null)} />
+            )}
+            <StackItem size="fill">{null}</StackItem>
+            <Button variant="ghost" label={t("common.cancel")} onClick={onClose} />
+            <Button
+              variant="primary"
+              label={t("common.save")}
+              isDisabled={!durationOK(limit) || (limit.duration === "none" && !agent.expires_at)}
+              clickAction={() => save(durationToISO(limit))}
+            />
+          </HStack>
+        </VStack>
+      )}
     </Dialog>
   );
 }

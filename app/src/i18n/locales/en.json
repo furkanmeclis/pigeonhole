@@ -220,6 +220,37 @@
       "manual": "Manual token",
       "oauth": "Approval",
       "device": "Desktop bridge"
+    },
+    "expiry": {
+      "label": "Access lasts",
+      "hint": "When the time is up, the agent is disconnected and its access is revoked.",
+      "choice": {
+        "none": "No limit",
+        "1h": "1 hour",
+        "8h": "8 hours",
+        "today": "Until the end of today",
+        "7d": "7 days",
+        "custom": "Until a date and time…"
+      },
+      "until": "Until",
+      "problem": {
+        "missing": "Pick a date and time.",
+        "past": "Pick a time in the future.",
+        "tooFar": "At most one year ahead."
+      },
+      "column": "Expires",
+      "in": "Expires {{when}}",
+      "expired": "Expired",
+      "none": "No limit",
+      "change": "Change the time limit of {{name}}",
+      "title": "Time limit for {{name}}",
+      "current": "Access currently ends {{when}}.",
+      "currentNone": "Access currently has no time limit.",
+      "newLabel": "New limit, from now",
+      "plusDay": "One more day",
+      "remove": "Remove the limit",
+      "saved": "Access now ends {{when}}.",
+      "removed": "The time limit was removed."
     }
   },
   "audit": {
@@ -297,7 +328,9 @@
       "queue.sent": "Sent a queued send",
       "queue.cancel": "Cancelled a queued send",
       "queue.expire": "Queued send expired",
-      "queue.fail": "Queued send dropped"
+      "queue.fail": "Queued send dropped",
+      "agent.expiry": "Changed an agent's time limit",
+      "agent.expire": "Agent access expired"
     },
     "notSent": "not necessarily sent",
     "transcriptBadge": "Transcript"
