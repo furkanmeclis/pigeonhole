@@ -220,6 +220,13 @@
       "httpTitle": "Streamable HTTP",
       "done": "I saved the token"
     },
+    "editProjects": {
+      "action": "Edit {{name}}'s projects",
+      "title": "{{name}}'s projects",
+      "hint": "From its next call the agent sees only the projects you pick. Its monitors on projects you remove close right away.",
+      "saved": "Updated {{name}}'s projects",
+      "needOne": "Pick at least one project."
+    },
     "auth": {
       "manual": "Manual token",
       "oauth": "Approval",
@@ -337,6 +344,7 @@
       "queue.fail": "Queued send dropped",
       "agent.expiry": "Changed an agent's time limit",
       "agent.expire": "Agent access expired",
+      "agent.projects": "Changed an agent's projects",
       "settings.report": "Changed the end-of-day summary"
     },
     "notSent": "not necessarily sent",
