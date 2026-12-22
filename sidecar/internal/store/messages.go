@@ -303,17 +303,40 @@ func scanEvent(s scanner) (model.Event, error) {
 	return e, nil
 }
 
-// MessageByID returns the stored message with id. Message IDs are only unique per chat; if
-// several chats hold the id, the most recent one is returned. ErrNotFound if absent.
-// SECURITY: this is not scoped to any chat. Callers MUST gate-check the returned Chat
-// (and the agent's projects) before exposing or acting on the message.
-func (d *DB) MessageByID(ctx context.Context, id string) (model.Event, error) {
-	row := d.R.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id=? ORDER BY ts DESC, rowid DESC LIMIT 1`, id)
+// MessageInChat returns the stored message (chat, id). ErrNotFound if absent.
+// SECURITY: callers MUST gate-check chat (and the agent's projects) first.
+func (d *DB) MessageInChat(ctx context.Context, chat, id string) (model.Event, error) {
+	row := d.R.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE chat_jid=? AND id=?`, chat, id)
 	e, err := scanEvent(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Event{}, ErrNotFound
 	}
 	return e, err
+}
+
+// maxSameID bounds MessagesByID: an id stored in more chats than this is reported as
+// ambiguous anyway.
+const maxSameID = 16
+
+// MessagesByID returns the stored messages with id in any chat, newest first (message IDs
+// are only unique per chat). An empty result is not an error.
+// SECURITY: this is not scoped to any chat. Callers MUST gate-check each returned Chat
+// (and the agent's projects) before exposing or acting on a message.
+func (d *DB) MessagesByID(ctx context.Context, id string) ([]model.Event, error) {
+	rows, err := d.R.QueryContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id=? ORDER BY ts DESC, rowid DESC LIMIT ?`, id, maxSameID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Event
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 // SetMediaPath records the local path of a downloaded media file for (chat, id).
