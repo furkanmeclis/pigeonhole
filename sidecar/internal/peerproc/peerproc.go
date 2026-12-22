@@ -3,6 +3,13 @@
 // result is untrusted display information for the owner's approval dialog, never an
 // authorization decision: the kernel names the process, but it can be any program the user
 // runs, and a trusted program can be driven by an untrusted one.
+//
+// Known limitation: the result names the process that holds the connection's socket when it
+// is looked up, not the one that opened it. A program can hand a connected socket to another
+// (fork/exec with an inherited descriptor, or descriptor passing over a Unix socket) and close
+// its own copy, so a signed app can be made to hold a connection some other program set up.
+// The lookup refuses sockets held by several processes and is repeated after the signature
+// checks, which narrows but does not close this.
 package peerproc
 
 import (

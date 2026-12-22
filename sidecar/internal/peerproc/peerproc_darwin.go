@@ -162,7 +162,9 @@ func ip16(ip net.IP) (*C.uchar, bool) {
 //
 // The signature is looked up by pid, not audit token: macOS has no public API that gives
 // another process's audit token without its task port. To narrow the pid-reuse race the
-// process start time is read before and after the checks; a change gives ErrUnknown.
+// process start time is read before and after the checks, and the socket's owner is looked
+// up again afterwards; a change of either gives ErrUnknown. (See the package doc for
+// descriptors handed from one process to another.)
 func identify(clientIP net.IP, clientPort int, serverIP net.IP, serverPort int) (Info, error) {
 	la, v4 := ip16(clientIP)
 	fa, v4b := ip16(serverIP)
@@ -213,6 +215,9 @@ func identify(clientIP net.IP, clientPort int, serverIP net.IP, serverPort int) 
 	info.Trust, info.Signer, info.TeamID = classify(c)
 	if C.start_time(C.int(pid), &s2, &u2) != 0 || s1 != s2 || u1 != u2 {
 		return Info{}, ErrUnknown // the pid now names another process
+	}
+	if int(C.find_pid(la, C.int(clientPort), fa, C.int(serverPort), cv4)) != pid {
+		return Info{}, ErrUnknown // the socket changed hands (or is now shared) meanwhile
 	}
 	return info, nil
 }

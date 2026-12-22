@@ -409,7 +409,7 @@
         "unknown": "signature could not be checked"
       },
       "genericTool": "runs any script it is given",
-      "processHint": "This only names the program that asked. It is not a reason to approve: any program you run can ask, and a trusted app can be driven by another one.",
+      "processHint": "This names the program holding the connection, which another program could have handed it to. It is not a reason to approve: any program you run can ask, and a trusted app can be driven by another one.",
       "unknownProcess": "Unknown process"
     }
   }

@@ -409,7 +409,7 @@
         "unknown": "imza denetlenemedi"
       },
       "genericTool": "kendisine verilen her betiği çalıştırır",
-      "processHint": "Bu yalnızca isteği gönderen programı gösterir, onay için bir gerekçe değildir: çalıştırdığın her program istekte bulunabilir ve güvenilir bir uygulama başka bir program tarafından yönetilebilir.",
+      "processHint": "Bu, bağlantıyı tutan programı gösterir; bağlantıyı ona başka bir program vermiş olabilir. Onay için bir gerekçe değildir: çalıştırdığın her program istekte bulunabilir ve güvenilir bir uygulama başka bir program tarafından yönetilebilir.",
       "unknownProcess": "Bilinmeyen işlem"
     }
   }
