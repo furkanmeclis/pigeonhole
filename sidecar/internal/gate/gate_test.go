@@ -480,3 +480,75 @@ func TestGate_Concurrent(t *testing.T) {
 		t.Fatalf("HeldCount = %d after final release", n)
 	}
 }
+
+func TestGate_HoldGroupEventWithSenderLIDNotReleased(t *testing.T) {
+	// Group is NOT allowed; sender LID resolves to an allowed DM contact. Must never leak.
+	f := newFixture(t, map[string][]string{pnA: {"p1"}})
+	ctx := context.Background()
+	f.g.Hold(model.Event{ID: "g1", Chat: grp, Sender: lidA}, jid(t, lidA))
+	if n := f.g.HeldCount(); n != 0 {
+		t.Fatalf("HeldCount = %d, want 0 (group event must not be held by sender LID)", n)
+	}
+	if out := f.g.Release(ctx); len(out) != 0 {
+		t.Fatalf("group event leaked via sender LID: %+v", out)
+	}
+}
+
+func TestGate_HoldMismatchedLIDRejected(t *testing.T) {
+	f := newFixture(t, map[string][]string{pnA: {"p1"}, pnB: {"p1"}})
+	ctx := context.Background()
+	// Chat is lidB, but held under lidA.
+	f.g.Hold(model.Event{ID: "x1", Chat: lidB, Sender: lidB}, jid(t, lidA))
+	// Held under a non-LID JID.
+	f.g.Hold(model.Event{ID: "x2", Chat: pnA, Sender: pnA}, jid(t, pnA))
+	// Unparseable chat.
+	f.g.Hold(model.Event{ID: "x3", Chat: "garbage", Sender: lidA}, jid(t, lidA))
+	if n := f.g.HeldCount(); n != 0 {
+		t.Fatalf("HeldCount = %d, want 0", n)
+	}
+	f.res.put(lidB, pnB)
+	if out := f.g.Release(ctx); len(out) != 0 {
+		t.Fatalf("mismatched hold released: %+v", out)
+	}
+	// Device-suffixed chat LID matching the held LID is accepted.
+	f.g.Hold(model.Event{ID: "ok", Chat: "123456789012345:4@lid", Sender: lidA}, jid(t, lidA))
+	out := f.g.Release(ctx)
+	if len(out) != 1 || out[0].Chat != pnA || out[0].Sender != pnA {
+		t.Fatalf("Release = %+v, want ok rewritten to PN", out)
+	}
+}
+
+func TestGate_ResolvedAfterTTLStillDropped(t *testing.T) {
+	f := newFixture(t, map[string][]string{pnB: {"p1"}})
+	ctx := context.Background()
+	f.g.Hold(model.Event{ID: "m1", Chat: lidB, Sender: lidB}, jid(t, lidB))
+	f.clk.add(30 * time.Minute)
+	f.res.put(lidB, pnB)
+	if out := f.g.Release(ctx); len(out) != 0 {
+		t.Fatalf("expired event released after resolve: %+v", out)
+	}
+	if n := f.g.HeldCount(); n != 0 {
+		t.Fatalf("HeldCount = %d, want 0", n)
+	}
+}
+
+func TestGate_HoldPrunesExpired(t *testing.T) {
+	f := newFixture(t, map[string][]string{pnB: {"p1"}})
+	lb := jid(t, lidB)
+	f.g.Hold(model.Event{ID: "old", Chat: lidB}, lb)
+	f.clk.add(HoldTTL)
+	f.g.Hold(model.Event{ID: "new", Chat: lidB}, lb)
+	if n := f.g.HeldCount(); n != 1 {
+		t.Fatalf("HeldCount = %d, want 1 (expired pruned on Hold)", n)
+	}
+}
+
+func TestGate_ReleaseRewritesQuotedSender(t *testing.T) {
+	f := newFixture(t, map[string][]string{pnB: {"p1"}})
+	f.g.Hold(model.Event{ID: "q", Chat: lidB, Sender: lidB, Quoted: &model.Quoted{ID: "z", Sender: lidB}}, jid(t, lidB))
+	f.res.put(lidB, pnB)
+	out := f.g.Release(context.Background())
+	if len(out) != 1 || out[0].Quoted == nil || out[0].Quoted.Sender != pnB {
+		t.Fatalf("Quoted.Sender not rewritten: %+v", out)
+	}
+}

@@ -194,15 +194,39 @@ func (g *Gate) CanSend(agentProjects []string, chat types.JID) bool {
 }
 
 // Hold buffers an event whose chat is the unresolved LID lid (memory only, never disk).
-// When HoldCap is exceeded the oldest held event is dropped.
+// The event is bound to its chat: it is buffered only if lid is a LID JID and ev.Chat is that
+// same LID (device suffix ignored); otherwise it is dropped. Expired entries are pruned and,
+// when HoldCap is exceeded, the oldest held event is dropped.
 func (g *Gate) Hold(ev model.Event, lid types.JID) {
-	h := held{ev: ev, lid: lid.ToNonAD(), at: g.now()}
+	l := lid.ToNonAD()
+	if l.Server != types.HiddenUserServer || l.User == "" {
+		return
+	}
+	chat, err := types.ParseJID(ev.Chat)
+	if err != nil || chat.ToNonAD() != l {
+		return
+	}
+	now := g.now()
+	h := held{ev: ev, lid: l, at: now}
 	g.hmu.Lock()
 	defer g.hmu.Unlock()
-	g.held = append(g.held, h)
+	g.held = append(pruneExpired(g.held, now), h)
 	if over := len(g.held) - HoldCap; over > 0 {
 		g.held = append([]held(nil), g.held[over:]...)
 	}
+}
+
+// pruneExpired drops entries at least HoldTTL old (in place).
+func pruneExpired(hs []held, now time.Time) []held {
+	w := 0
+	for _, h := range hs {
+		if now.Sub(h.at) < HoldTTL {
+			hs[w] = h
+			w++
+		}
+	}
+	clear(hs[w:])
+	return hs[:w]
 }
 
 // HeldCount returns the number of currently held events.
@@ -213,10 +237,12 @@ func (g *Gate) HeldCount() int {
 }
 
 // Release re-resolves held events, in arrival order:
+//   - at least HoldTTL old: dropped, whether or not the LID now resolves (absolute TTL);
 //   - resolved and allowed: returned, with Chat/Sender rewritten from the LID to the PN;
 //   - resolved but not allowed: dropped;
-//   - still unresolved and at least HoldTTL old: dropped;
-//   - still unresolved and younger: kept.
+//   - still unresolved: kept.
+//
+// An event is returned only if its rewritten Chat equals the resolved PN chat.
 func (g *Gate) Release(ctx context.Context) []model.Event {
 	g.hmu.Lock()
 	batch := g.held
@@ -232,6 +258,9 @@ func (g *Gate) Release(ctx context.Context) []model.Event {
 	cache := map[types.JID]types.JID{}
 	unresolved := map[types.JID]bool{}
 	for _, h := range batch {
+		if now.Sub(h.at) >= HoldTTL {
+			continue
+		}
 		pn, ok := cache[h.lid]
 		if !ok && !unresolved[h.lid] {
 			pn, ok = g.Canonical(ctx, h.lid)
@@ -243,9 +272,7 @@ func (g *Gate) Release(ctx context.Context) []model.Event {
 			}
 		}
 		if !ok {
-			if now.Sub(h.at) < HoldTTL {
-				keep = append(keep, h)
-			}
+			keep = append(keep, h)
 			continue
 		}
 		if len(g.projectsCanonical(pn)) == 0 {
@@ -255,12 +282,20 @@ func (g *Gate) Release(ctx context.Context) []model.Event {
 		lidStr, pnStr := h.lid.String(), pn.String()
 		ev.Chat = rewrite(ev.Chat, lidStr, pnStr)
 		ev.Sender = rewrite(ev.Sender, lidStr, pnStr)
+		if ev.Chat != pnStr {
+			continue // defense in depth: the event must belong to the resolved chat
+		}
+		if ev.Quoted != nil {
+			q := *ev.Quoted // copy: never mutate the caller's struct
+			q.Sender = rewrite(q.Sender, lidStr, pnStr)
+			ev.Quoted = &q
+		}
 		out = append(out, ev)
 	}
 
 	if len(keep) > 0 {
 		g.hmu.Lock()
-		g.held = append(keep, g.held...)
+		g.held = append(keep, pruneExpired(g.held, now)...)
 		if over := len(g.held) - HoldCap; over > 0 {
 			g.held = append([]held(nil), g.held[over:]...)
 		}
