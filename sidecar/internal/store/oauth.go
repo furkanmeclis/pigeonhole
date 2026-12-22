@@ -54,6 +54,17 @@ func (d *DB) OAuthClient(ctx context.Context, id string) (OAuthClient, error) {
 	return c, nil
 }
 
+// RefreshReuseError: a refresh token that was already rotated away was presented again. The
+// token leaked (or the client replayed it); every token of its family was revoked. It matches
+// ErrNotFound for callers that only care that the grant failed.
+type RefreshReuseError struct {
+	AgentID  string
+	FamilyID string
+}
+
+func (e *RefreshReuseError) Error() string   { return "refresh token reuse: token family revoked" }
+func (e *RefreshReuseError) Is(t error) bool { return t == ErrNotFound }
+
 // TokenPair is a freshly issued access + refresh token (plain values: hand them to the client
 // once; only their hashes are stored).
 type TokenPair struct {
@@ -72,7 +83,11 @@ func (d *DB) IssueTokens(ctx context.Context, agentID, clientID string, now time
 		return TokenPair{}, err
 	}
 	defer tx.Rollback()
-	tp, err := issueTx(ctx, tx, agentID, clientID, now, accessTTL, refreshTTL)
+	family, err := newID()
+	if err != nil {
+		return TokenPair{}, err
+	}
+	tp, err := issueTx(ctx, tx, agentID, clientID, family, now, accessTTL, refreshTTL)
 	if err != nil {
 		return TokenPair{}, err
 	}
@@ -82,7 +97,7 @@ func (d *DB) IssueTokens(ctx context.Context, agentID, clientID string, now time
 	return tp, nil
 }
 
-func issueTx(ctx context.Context, tx *sql.Tx, agentID, clientID string, now time.Time, accessTTL, refreshTTL time.Duration) (TokenPair, error) {
+func issueTx(ctx context.Context, tx *sql.Tx, agentID, clientID, family string, now time.Time, accessTTL, refreshTTL time.Duration) (TokenPair, error) {
 	access, err := newSecret("pha_")
 	if err != nil {
 		return TokenPair{}, err
@@ -94,13 +109,16 @@ func issueTx(ctx context.Context, tx *sql.Tx, agentID, clientID string, now time
 	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE expires_at<=?`, ms(time.Now())); err != nil {
 		return TokenPair{}, err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_used_refresh WHERE expires_at<=?`, ms(time.Now())); err != nil {
+		return TokenPair{}, err
+	}
 	aexp := now.Add(accessTTL)
 	for _, r := range []struct {
 		tok, kind string
 		exp       time.Time
 	}{{access, "access", aexp}, {refresh, "refresh", now.Add(refreshTTL)}} {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_tokens(hash,kind,agent_id,client_id,expires_at,created_at) VALUES (?,?,?,?,?,?)`,
-			hashToken(r.tok), r.kind, agentID, clientID, ms(r.exp), ms(now)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_tokens(hash,kind,agent_id,client_id,family_id,expires_at,created_at) VALUES (?,?,?,?,?,?,?)`,
+			hashToken(r.tok), r.kind, agentID, clientID, family, ms(r.exp), ms(now)); err != nil {
 			return TokenPair{}, err
 		}
 	}
@@ -109,7 +127,9 @@ func issueTx(ctx context.Context, tx *sql.Tx, agentID, clientID string, now time
 
 // RotateRefresh exchanges a refresh token for a new access + refresh pair. The old refresh
 // token is deleted (single use). ErrNotFound if the token is unknown, expired, bound to another
-// client or its agent is revoked; a token presented by the wrong client is left intact.
+// client or its agent is revoked; a token presented by the wrong client is left intact. A
+// refresh token that was already rotated away (a tombstone, kept until its original expiry)
+// revokes its whole family and returns *RefreshReuseError.
 func (d *DB) RotateRefresh(ctx context.Context, refresh, clientID string, now time.Time, accessTTL, refreshTTL time.Duration) (TokenPair, error) {
 	h := hashToken(refresh)
 	tx, err := d.W.BeginTx(ctx, nil)
@@ -117,12 +137,12 @@ func (d *DB) RotateRefresh(ctx context.Context, refresh, clientID string, now ti
 		return TokenPair{}, err
 	}
 	defer tx.Rollback()
-	var agentID, cid string
+	var agentID, cid, family string
 	var exp int64
-	err = tx.QueryRowContext(ctx, `SELECT agent_id,client_id,expires_at FROM oauth_tokens WHERE hash=? AND kind='refresh'`, h).
-		Scan(&agentID, &cid, &exp)
+	err = tx.QueryRowContext(ctx, `SELECT agent_id,client_id,family_id,expires_at FROM oauth_tokens WHERE hash=? AND kind='refresh'`, h).
+		Scan(&agentID, &cid, &family, &exp)
 	if errors.Is(err, sql.ErrNoRows) {
-		return TokenPair{}, ErrNotFound
+		return TokenPair{}, reuseCheck(ctx, tx, h, now)
 	}
 	if err != nil {
 		return TokenPair{}, err
@@ -148,7 +168,16 @@ func (d *DB) RotateRefresh(ctx context.Context, refresh, clientID string, now ti
 	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE hash=?`, h); err != nil {
 		return TokenPair{}, err
 	}
-	tp, err := issueTx(ctx, tx, agentID, clientID, now, accessTTL, refreshTTL)
+	if family == "" { // issued before reuse detection: start a family now
+		if family, err = newID(); err != nil {
+			return TokenPair{}, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO oauth_used_refresh(hash,agent_id,family_id,expires_at) VALUES (?,?,?,?)`,
+		h, agentID, family, exp); err != nil {
+		return TokenPair{}, err
+	}
+	tp, err := issueTx(ctx, tx, agentID, clientID, family, now, accessTTL, refreshTTL)
 	if err != nil {
 		return TokenPair{}, err
 	}
@@ -157,4 +186,29 @@ func (d *DB) RotateRefresh(ctx context.Context, refresh, clientID string, now ti
 	}
 	tp.Agent = ag
 	return tp, nil
+}
+
+// reuseCheck handles a refresh token that is not live: a tombstone hit revokes the family
+// (committing tx) and returns *RefreshReuseError; anything else is ErrNotFound.
+func reuseCheck(ctx context.Context, tx *sql.Tx, h string, now time.Time) error {
+	var agentID, family string
+	var exp int64
+	err := tx.QueryRowContext(ctx, `SELECT agent_id,family_id,expires_at FROM oauth_used_refresh WHERE hash=?`, h).
+		Scan(&agentID, &family, &exp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if exp <= ms(now) {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE family_id=?`, family); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return &RefreshReuseError{AgentID: agentID, FamilyID: family}
 }

@@ -414,6 +414,13 @@ func (b *Broker) agentLive(ctx context.Context, id string) (store.Agent, error) 
 func (b *Broker) refreshGrant(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	tp, err := b.d.Store.RotateRefresh(r.Context(), f.Get("refresh_token"), f.Get("client_id"), b.d.Clock(), AccessTTL, RefreshTTL)
+	var reuse *store.RefreshReuseError
+	if errors.As(err, &reuse) {
+		b.audit(store.Entry{Actor: AuditActor, Action: "oauth.refresh", Target: reuse.AgentID, Result: "reuse",
+			Detail: "a used refresh token was presented again; all tokens of this connection were revoked"})
+		oauthErr(w, http.StatusBadRequest, "invalid_grant", "invalid refresh token")
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		b.audit(store.Entry{Actor: AuditActor, Action: "oauth.refresh", Result: "denied", Detail: "invalid refresh token"})
 		oauthErr(w, http.StatusBadRequest, "invalid_grant", "invalid refresh token")

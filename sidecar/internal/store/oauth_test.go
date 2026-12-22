@@ -65,9 +65,7 @@ func TestLinkedAgent_TokensAndRevoke(t *testing.T) {
 	if rot.Agent.ID != ag.ID || rot.Refresh == tok.Refresh || rot.Access == tok.Access {
 		t.Fatalf("rot=%+v", rot)
 	}
-	if _, err := db.RotateRefresh(ctx, tok.Refresh, "client-1", now, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("replayed refresh: %v", err)
-	}
+	// (Presenting the old refresh token again is reuse: see TestRefreshReuse.)
 	// Wrong client cannot use the refresh token (and does not burn it).
 	if _, err := db.RotateRefresh(ctx, rot.Refresh, "client-2", now, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("wrong client: %v", err)
@@ -124,5 +122,57 @@ func TestManualAgent_AuthKind(t *testing.T) {
 	got, err := db.AgentByToken(ctx, tok)
 	if err != nil || got.Auth != AuthToken {
 		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}
+
+// A rotated-away refresh token presented again means it leaked: the whole family (every
+// access and refresh token descended from that approval) dies, and the caller learns the agent.
+func TestRefreshReuse(t *testing.T) {
+	db, _ := openTemp(t)
+	pr := mkProject(t, db, "A")
+	ag, _ := db.CreateLinkedAgent(ctx, "c", false, []string{pr.ID}, AuthOAuth, "C")
+	other, _ := db.CreateLinkedAgent(ctx, "d", false, []string{pr.ID}, AuthOAuth, "D")
+	now := time.Now()
+	t0, _ := db.IssueTokens(ctx, ag.ID, "cl", now, time.Hour, 24*time.Hour)
+	o0, _ := db.IssueTokens(ctx, other.ID, "cl2", now, time.Hour, 24*time.Hour)
+	t1, err := db.RotateRefresh(ctx, t0.Refresh, "cl", now, time.Hour, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Legitimate rotation keeps working along the chain.
+	t2, err := db.RotateRefresh(ctx, t1.Refresh, "cl", now, time.Hour, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AgentByToken(ctx, t2.Access); err != nil {
+		t.Fatal(err)
+	}
+	// Replay of t0 (already rotated): reuse, family revoked.
+	_, err = db.RotateRefresh(ctx, t0.Refresh, "cl", now, time.Hour, 24*time.Hour)
+	var re *RefreshReuseError
+	if !errors.As(err, &re) || re.AgentID != ag.ID {
+		t.Fatalf("want reuse error, got %v", err)
+	}
+	if _, err := db.AgentByToken(ctx, t2.Access); err == nil {
+		t.Fatal("family access token survived reuse")
+	}
+	if _, err := db.RotateRefresh(ctx, t2.Refresh, "cl", now, time.Hour, 24*time.Hour); err == nil {
+		t.Fatal("family refresh token survived reuse")
+	}
+	// Other families are untouched.
+	if _, err := db.AgentByToken(ctx, o0.Access); err != nil {
+		t.Fatalf("other agent hit: %v", err)
+	}
+	if _, err := db.RotateRefresh(ctx, o0.Refresh, "cl2", now, time.Hour, 24*time.Hour); err != nil {
+		t.Fatalf("other family: %v", err)
+	}
+	// Tombstones last until the original expiry, then a replay is just unknown.
+	_, err = db.RotateRefresh(ctx, t1.Refresh, "cl", now.Add(25*time.Hour), time.Hour, 24*time.Hour)
+	if !errors.Is(err, ErrNotFound) || errors.As(err, &re) {
+		t.Fatalf("expired tombstone: %v", err)
+	}
+	// Unknown token: plain not found.
+	if _, err := db.RotateRefresh(ctx, "phr_nope", "cl", now, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) || errors.As(err, &re) {
+		t.Fatalf("unknown: %v", err)
 	}
 }

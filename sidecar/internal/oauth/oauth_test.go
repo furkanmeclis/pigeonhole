@@ -608,3 +608,35 @@ func TestUnclaimedApprovalRevokesAgent(t *testing.T) {
 	}
 	assertAudit(t, e.db, "connect.expire")
 }
+
+func TestRefreshReuseRevokesFamily(t *testing.T) {
+	e := newEnv(t)
+	f := e.startAuthorize("c")
+	e.approve(f.requestID)
+	q := codeFrom(t, e.status(f)["redirect"])
+	_, tok := e.exchange(f, q.Get("code"), nil)
+	refresh := func(rt string) (int, map[string]any) {
+		return e.postForm(PathToken, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt}, "client_id": {f.clientID}})
+	}
+	code, rot := refresh(tok["refresh_token"].(string))
+	if code != 200 {
+		t.Fatalf("rotate %d %v", code, rot)
+	}
+	if code, m := refresh(tok["refresh_token"].(string)); code != 400 || m["error"] != "invalid_grant" {
+		t.Fatalf("reuse %d %v", code, m)
+	}
+	if _, err := e.db.AgentByToken(ctx, rot["access_token"].(string)); err == nil {
+		t.Fatal("rotated access token survived reuse")
+	}
+	if code, _ := refresh(rot["refresh_token"].(string)); code == 200 {
+		t.Fatal("rotated refresh token survived reuse")
+	}
+	es, _ := e.db.ListAudit(ctx, store.AuditFilter{Action: "oauth.refresh", Limit: 10})
+	found := false
+	for _, x := range es {
+		found = found || x.Result == "reuse"
+	}
+	if !found {
+		t.Fatalf("no reuse audit row: %+v", es)
+	}
+}
