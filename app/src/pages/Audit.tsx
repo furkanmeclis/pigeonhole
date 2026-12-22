@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
+import { Section } from "@astryxdesign/core/Section";
+import { Text } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
+import { Table, pixel } from "@astryxdesign/core/Table";
+import { Selector } from "@astryxdesign/core/Selector";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { useToast } from "@astryxdesign/core/Toast";
+
+import { api, USER_ACTOR, type Agent, type AuditEntry, type Project } from "../api";
+import { payload, subscribe } from "../events";
+import { usePrefs } from "../prefs";
+import { errorText, formatTime } from "../util";
+import { ACTIONS } from "./Audit.actions";
+
+const PAGE = 100;
+const ALL = "__all";
+
+
+function resultVariant(r: string): "success" | "error" | "warning" | "neutral" | "info" {
+  switch (r) {
+    case "ok":
+      return "success";
+    case "denied":
+      return "warning";
+    case "error":
+      return "error";
+    case "attempt":
+      return "info";
+    default:
+      return "neutral";
+  }
+}
+
+export default function Audit() {
+  const { t, i18n } = useTranslation();
+  const { lang } = usePrefs();
+  const toast = useToast();
+  const [rows, setRows] = useState<AuditEntry[] | null>(null);
+  const [actor, setActor] = useState(ALL);
+  const [action, setAction] = useState(ALL);
+  const [more, setMore] = useState(false);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const filter = useRef({ actor, action });
+  filter.current = { actor, action };
+
+  const load = useCallback(async () => {
+    try {
+      const f = { actor: actor === ALL ? "" : actor, action: action === ALL ? "" : action, limit: PAGE };
+      const [rs, as, ps] = await Promise.all([api.audit(f), api.agents(), api.projects()]);
+      setRows(rs);
+      setMore(rs.length === PAGE);
+      setAgents(as);
+      setProjects(ps);
+    } catch (e) {
+      toast({ body: errorText(e, t), type: "error" });
+    }
+  }, [actor, action, t, toast]);
+
+  useEffect(() => {
+    void load();
+    return subscribe((ev) => {
+      if (ev.event === "open") void load();
+      if (ev.event !== "audit") return;
+      const e = payload<AuditEntry>(ev);
+      if (!e) return;
+      const f = filter.current;
+      if ((f.actor !== ALL && e.actor !== f.actor) || (f.action !== ALL && e.action !== f.action)) return;
+      setRows((rs) => (rs && !rs.some((r) => r.id === e.id) ? [e, ...rs] : rs));
+    });
+  }, [load]);
+
+  const loadOlder = async () => {
+    if (!rows?.length) return;
+    try {
+      const rs = await api.audit({
+        actor: actor === ALL ? "" : actor,
+        action: action === ALL ? "" : action,
+        before: rows[rows.length - 1].ts,
+        limit: PAGE,
+      });
+      setRows([...rows, ...rs.filter((r) => !rows.some((x) => x.id === r.id))]);
+      setMore(rs.length === PAGE);
+    } catch (e) {
+      toast({ body: errorText(e, t), type: "error" });
+    }
+  };
+
+  // Readable targets: member JIDs, agent and project ids become names.
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of projects) {
+      m.set(p.id, p.name);
+      for (const x of p.members) if (x.display_name) m.set(x.jid, x.display_name);
+    }
+    for (const a of agents) m.set(a.id, a.name);
+    return m;
+  }, [projects, agents]);
+
+  const actorLabel = (a: string) => (a === USER_ACTOR ? t("audit.you") : a === "anonymous" ? t("audit.anonymous") : a);
+  const actionLabel = (a: string) => (i18n.exists(`audit.actions.${a}`) ? t(`audit.actions.${a}`) : a);
+
+  const actorOptions = [
+    { value: ALL, label: t("audit.allActors") },
+    { value: USER_ACTOR, label: t("audit.you") },
+    ...agents.map((a) => ({ value: a.name, label: a.name })),
+  ];
+  const actionOptions = [{ value: ALL, label: t("audit.allActions") }, ...ACTIONS.map((a) => ({ value: a, label: actionLabel(a) }))];
+
+  return (
+    <VStack gap={3}>
+      <HStack gap={2} vAlign="end" wrap="wrap">
+        <Selector label={t("audit.actor")} options={actorOptions} value={actor} onChange={(v) => setActor(v ?? ALL)} width={220} hasSearch />
+        <Selector label={t("audit.action")} options={actionOptions} value={action} onChange={(v) => setAction(v ?? ALL)} width={240} hasSearch />
+        <StackItem size="fill">{null}</StackItem>
+        <HStack gap={1.5} vAlign="center">
+          <StatusDot variant="success" label={t("audit.live")} isPulsing />
+          <Text type="supporting" color="secondary">
+            {t("audit.live")}
+          </Text>
+        </HStack>
+      </HStack>
+      <Section padding={0}>
+        <Table
+          data={rows ?? []}
+          idKey="id"
+          density="compact"
+          verticalAlign="top"
+          columns={[
+            {
+              key: "ts",
+              header: t("audit.time"),
+              width: pixel(130),
+              renderCell: (e: AuditEntry) => (
+                <Text type="supporting" hasTabularNumbers>
+                  {formatTime(e.ts, lang)}
+                </Text>
+              ),
+            },
+            { key: "actor", header: t("audit.actor"), width: pixel(130), renderCell: (e: AuditEntry) => <Text weight="medium">{actorLabel(e.actor)}</Text> },
+            { key: "action", header: t("audit.action"), width: pixel(170), renderCell: (e: AuditEntry) => <Text>{actionLabel(e.action)}</Text> },
+            {
+              key: "target",
+              header: t("audit.target"),
+              width: pixel(170),
+              renderCell: (e: AuditEntry) => (
+                <Text type="supporting" wordBreak="break-all">
+                  {names.get(e.target) ?? e.target}
+                </Text>
+              ),
+            },
+            {
+              key: "result",
+              header: t("audit.result"),
+              width: pixel(150),
+              renderCell: (e: AuditEntry) =>
+                e.result === "attempt" ? (
+                  <Tooltip content={t("audit.attemptHint")}>
+                    <Badge label={t("audit.results.attempt")} variant="info" />
+                  </Tooltip>
+                ) : (
+                  <Badge label={i18n.exists(`audit.results.${e.result}`) ? t(`audit.results.${e.result}`) : e.result} variant={resultVariant(e.result)} />
+                ),
+            },
+            {
+              key: "detail",
+              header: t("audit.detail"),
+              // Agent-provided text (hello client/purpose) is rendered as plain text, never HTML.
+              renderCell: (e: AuditEntry) => (
+                <Text type="supporting" color="secondary" wordBreak="break-word">
+                  {e.detail}
+                </Text>
+              ),
+            },
+          ]}
+          emptyState={<EmptyState title={rows ? t("audit.emptyTitle") : t("common.loading")} description={rows ? t("audit.emptyBody") : undefined} isCompact />}
+        />
+      </Section>
+      {more && (
+        <HStack hAlign="center">
+          <Button label={t("audit.older")} clickAction={loadOlder} />
+        </HStack>
+      )}
+    </VStack>
+  );
+}
