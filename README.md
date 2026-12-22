@@ -67,6 +67,9 @@ lets through only what you allow.
 - **Time-limited access.** Give an agent access for 1 hour, 8 hours, until the end of the day,
   7 days or until a date you pick; it is disconnected and revoked when the time is up. See
   [Time-limited agent access](#time-limited-agent-access).
+- **Activity report.** Today, yesterday, the last 7 days or any range: what agents read and
+  sent, alerts, refusals, by hour or day, per agent and per chat. Counts only. See
+  [Activity report](#activity-report).
 - **Quiet hours.** A weekly schedule of when agents may send, with an optional queue that
   sends held messages when sending opens. Off by default. See [Quiet hours](#quiet-hours).
 - **Extensions (optional).** Voice and video transcription on your Mac, with tools you install.
@@ -283,6 +286,25 @@ Settings → Alerts. Words or phrases you want to know about, such as "urgent" o
   never the message, at most one per chat per minute. Messages from a history sync are marked
   but do not notify.
 - **Audit.** Each live match writes a `keyword.alert` row with the keyword ids only.
+
+## Activity report
+
+The Report page and a line in the tray popover ("Today: 3 agents · 41 read · 6 sent · 1 alert")
+summarise what agents did. They are built only from the activity log and stored counts on this
+computer: no AI, never message content.
+
+- **Periods:** today, yesterday, the last 7 days, or a custom range of up to 92 days.
+- **Summary:** agents active, messages read and sent, reactions, keyword alerts, denied attempts,
+  quiet hours refusals and queued sends, transcriptions and masked values.
+- **Chart:** by hour for one day, by day for longer periods (read, sent, reactions, alerts or
+  denied).
+- **Per agent and per chat:** calls, messages read and sent, reactions, alerts and the last
+  activity. Each row and card opens the Activity log already filtered.
+- **Copy as CSV** puts the counts on the clipboard.
+- **End-of-day summary** (off by default): a notification at the time you choose with today's
+  counts.
+- For scripts, `GET /api/report?range=today|yesterday|7d|custom&from=YYYY-MM-DD&to=YYYY-MM-DD`
+  on the control API returns the same aggregates.
 
 ## Time-limited agent access
 

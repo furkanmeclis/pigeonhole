@@ -10,8 +10,10 @@ import { Table, pixel } from "@astryxdesign/core/Table";
 import { Selector } from "@astryxdesign/core/Selector";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { Token } from "@astryxdesign/core/Token";
 import { useToast } from "@astryxdesign/core/Toast";
 
+import { takeAuditPrefilter } from "../auditFilter";
 import { api, USER_ACTOR, type Agent, type AuditEntry, type Project } from "../api";
 import { payload, subscribe } from "../events";
 import { usePrefs } from "../prefs";
@@ -26,17 +28,19 @@ export default function Audit() {
   const { lang } = usePrefs();
   const toast = useToast();
   const [rows, setRows] = useState<AuditEntry[] | null>(null);
-  const [actor, setActor] = useState(ALL);
-  const [action, setAction] = useState(ALL);
+  const [initial] = useState(takeAuditPrefilter);
+  const [actor, setActor] = useState(initial.actor || ALL);
+  const [action, setAction] = useState(initial.action || ALL);
+  const [target, setTarget] = useState(initial.target ?? "");
   const [more, setMore] = useState(false);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const filter = useRef({ actor, action });
-  filter.current = { actor, action };
+  const filter = useRef({ actor, action, target });
+  filter.current = { actor, action, target };
 
   const load = useCallback(async () => {
     try {
-      const f = { actor: actor === ALL ? "" : actor, action: action === ALL ? "" : action, limit: PAGE };
+      const f = { actor: actor === ALL ? "" : actor, action: action === ALL ? "" : action, target, limit: PAGE };
       const [rs, as, ps] = await Promise.all([api.audit(f), api.agents(), api.projects()]);
       setRows(rs);
       setMore(rs.length === PAGE);
@@ -45,7 +49,7 @@ export default function Audit() {
     } catch (e) {
       toast({ body: errorText(e, t), type: "error" });
     }
-  }, [actor, action, t, toast]);
+  }, [actor, action, target, t, toast]);
 
   useEffect(() => {
     void load();
@@ -55,7 +59,7 @@ export default function Audit() {
       const e = payload<AuditEntry>(ev);
       if (!e) return;
       const f = filter.current;
-      if ((f.actor !== ALL && e.actor !== f.actor) || (f.action !== ALL && e.action !== f.action)) return;
+      if ((f.actor !== ALL && e.actor !== f.actor) || (f.action !== ALL && e.action !== f.action) || (f.target && e.target !== f.target)) return;
       setRows((rs) => (rs && !rs.some((r) => r.id === e.id) ? [e, ...rs] : rs));
     });
   }, [load]);
@@ -66,6 +70,7 @@ export default function Audit() {
       const rs = await api.audit({
         actor: actor === ALL ? "" : actor,
         action: action === ALL ? "" : action,
+        target,
         before: rows[rows.length - 1].ts,
         limit: PAGE,
       });
@@ -102,6 +107,7 @@ export default function Audit() {
       <HStack gap={2} vAlign="end" wrap="wrap">
         <Selector label={t("audit.actor")} options={actorOptions} value={actor} onChange={(v) => setActor(v ?? ALL)} width={220} hasSearch />
         <Selector label={t("audit.action")} options={actionOptions} value={action} onChange={(v) => setAction(v ?? ALL)} width={240} hasSearch />
+        {target && <Token label={t("audit.targetFilter", { target: names.get(target) ?? target })} onRemove={() => setTarget("")} />}
         <StackItem size="fill">{null}</StackItem>
         <HStack gap={1.5} vAlign="center">
           <StatusDot variant="success" label={t("audit.live")} isPulsing />

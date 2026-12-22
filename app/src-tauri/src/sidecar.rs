@@ -130,6 +130,15 @@ impl Shared {
         std::mem::take(&mut self.tray.lock().unwrap_or_else(|e| e.into_inner()).alerts)
     }
 
+    /// Takes the end-of-day summary waiting to be posted.
+    pub fn take_daily(&self) -> Option<crate::control::DailyReport> {
+        self.tray
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .daily
+            .take()
+    }
+
     /// Copy of the tray model; the lock is released before this returns.
     pub fn tray_snapshot(&self) -> TrayModel {
         self.tray.lock().unwrap_or_else(|e| e.into_inner()).clone()

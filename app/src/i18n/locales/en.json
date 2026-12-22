@@ -13,7 +13,8 @@
     "audit": "Activity",
     "monitors": "Monitors",
     "settings": "Settings",
-    "extensions": "Extensions"
+    "extensions": "Extensions",
+    "report": "Report"
   },
   "pageHint": {
     "connection": "The WhatsApp account this Mac is linked to",
@@ -22,7 +23,8 @@
     "audit": "Everything agents and you did, newest first",
     "monitors": "Agents listening for new messages right now",
     "settings": "Limits, data retention and preferences",
-    "extensions": "Optional features that run on this Mac"
+    "extensions": "Optional features that run on this Mac",
+    "report": "What agents did, in numbers: never message content"
   },
   "state": {
     "connected": "Connected",
@@ -330,10 +332,12 @@
       "queue.expire": "Queued send expired",
       "queue.fail": "Queued send dropped",
       "agent.expiry": "Changed an agent's time limit",
-      "agent.expire": "Agent access expired"
+      "agent.expire": "Agent access expired",
+      "settings.report": "Changed the end-of-day summary"
     },
     "notSent": "not necessarily sent",
-    "transcriptBadge": "Transcript"
+    "transcriptBadge": "Transcript",
+    "targetFilter": "Chat: {{target}}"
   },
   "monitors": {
     "lead": "A monitor is an agent waiting for new messages in one project. Monitors close after 10 minutes without a call, and when you change the project or revoke the agent.",
@@ -672,6 +676,84 @@
         "cancelled": "It was cancelled.",
         "busy": "Too many jobs are waiting."
       }
+    }
+  },
+  "report": {
+    "range": {
+      "label": "Period",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "7d": "Last 7 days",
+      "custom": "Custom"
+    },
+    "copyCSV": "Copy as CSV",
+    "copied": "The report was copied as CSV.",
+    "showActivity": "Show activity",
+    "card": {
+      "agents": "Agents active",
+      "read": "Messages read",
+      "sent": "Messages sent",
+      "reactions": "Reactions",
+      "alerts": "Keyword alerts",
+      "denied": "Denied attempts",
+      "quiet": "Quiet hours",
+      "quietSplit": "{{refused}} refused · {{queued}} queued",
+      "transcriptions": "Transcriptions",
+      "masked": "Values masked"
+    },
+    "emptyTitle": "No activity in this period",
+    "emptyBody": "When agents read or send messages, the counts show up here.",
+    "chart": {
+      "hourly": "By hour",
+      "daily": "By day",
+      "metric": "Show",
+      "label": "{{metric}} over time",
+      "barTitle": "{{when}}: {{count}} · {{metric}}"
+    },
+    "metric": {
+      "read": "Read",
+      "sent": "Sent",
+      "reactions": "Reactions",
+      "alerts": "Alerts",
+      "denied": "Denied"
+    },
+    "agents": {
+      "title": "By agent",
+      "name": "Agent",
+      "empty": "No agent activity"
+    },
+    "chats": {
+      "title": "By chat",
+      "chat": "Chat",
+      "empty": "No chat activity"
+    },
+    "col": {
+      "calls": "Calls",
+      "read": "Read",
+      "sent": "Sent",
+      "reactions": "Reactions",
+      "denied": "Denied",
+      "masked": "Masked",
+      "alerts": "Alerts"
+    },
+    "last": "Last",
+    "privacy": "Built from the activity log on this computer: counts only, never message content.",
+    "notify": {
+      "title": "End-of-day summary",
+      "hint": "A notification with today's counts (agents, read, sent, alerts) at the time you choose. Never message content.",
+      "enabled": "Send a summary every day",
+      "time": "At"
+    },
+    "tray": {
+      "line": "Today: {{parts}}",
+      "agents_one": "{{count}} agent",
+      "agents_other": "{{count}} agents",
+      "read_one": "{{count}} read",
+      "read_other": "{{count}} read",
+      "sent_one": "{{count}} sent",
+      "sent_other": "{{count}} sent",
+      "alerts_one": "{{count}} alert",
+      "alerts_other": "{{count}} alerts"
     }
   }
 }

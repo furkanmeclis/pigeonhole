@@ -69,6 +69,19 @@ pub struct KeywordAlert {
     pub keyword: String,
 }
 
+/// The end-of-day summary (SSE `daily_report`): counts only, never message content.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct DailyReport {
+    #[serde(default)]
+    pub agents: u64,
+    #[serde(default)]
+    pub read: u64,
+    #[serde(default)]
+    pub sent: u64,
+    #[serde(default)]
+    pub alerts: u64,
+}
+
 /// Alerts waiting to be posted; more are dropped until the tray renderer catches up.
 pub const MAX_PENDING_ALERTS: usize = 8;
 
@@ -298,6 +311,11 @@ fn apply(m: &mut crate::tray::TrayModel, ev: &SseEvent) {
                 }
             }
         }
+        "daily_report" => {
+            if let Ok(r) = serde_json::from_str::<DailyReport>(&ev.data) {
+                m.daily = Some(r);
+            }
+        }
         "audit" => {
             if let Ok(e) = serde_json::from_str::<AuditEntry>(&ev.data) {
                 if e.action == "kill_switch" && e.result == "ok" {
@@ -437,6 +455,27 @@ mod tests {
             },
         );
         assert_eq!(m.alerts.len(), MAX_PENDING_ALERTS);
+    }
+
+    #[test]
+    fn apply_daily_report() {
+        let mut m = crate::tray::TrayModel::default();
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "daily_report".into(),
+                data: r#"{"agents":3,"read":41,"sent":6,"alerts":1,"denied":0}"#.into(),
+            },
+        );
+        assert_eq!(
+            m.daily,
+            Some(DailyReport {
+                agents: 3,
+                read: 41,
+                sent: 6,
+                alerts: 1
+            })
+        );
     }
 
     #[test]

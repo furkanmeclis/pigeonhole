@@ -57,7 +57,31 @@ Branch to work on: `wip/task18-oauth` (based on `feat/ui`, which is based on `fe
   - a real voice note and video end to end, with the tray line
   - the right-click menu and title-bar double-click from Task 17
 - After that, per the owner: final approval, then merge into main, tag v0.0.1 and run the release workflow.
-- Added later (owner request): the "sensitive-data masking" extension (`redact`, off by default). It masks IBAN, TCKN
-  and card numbers (optionally phone and email) in what agents receive; storage keeps the originals. It went through a
-  leak review and the bypasses it found were fixed. Owner check on the Mac: the Extensions page card, then a test
-  message with an IBAN in an enabled project.
+- Added later (owner request): sensitive-data masking (off by default). It masks IBAN, TCKN and card numbers
+  (optionally phone and email) in what agents receive; storage keeps the originals. It went through a leak review and
+  the bypasses it found were fixed. Masking and keyword alerts are CORE features, not extensions: they live in
+  Settings → Privacy and Settings → Alerts. Owner check on the Mac: Settings → Privacy, then a test message with an
+  IBAN in an enabled project.
+
+## Update: quiet hours, time-limited access, activity report (22.12.2026, night)
+
+Three more core features (not extensions), all in 0.0.1 on `feat/extensions`. Code and wording are
+platform-neutral ("tray"); nothing uses a macOS-only API.
+
+- C. Quiet hours (Settings → Quiet hours, off by default): weekly schedule in local time, allow/block mode,
+  refusal with the reopening time or an optional send queue (re-checked at send time, kept across restarts, 72 h
+  expiry, 20 per agent / 100 in all, cancellable, audited without content). `hello` reports `quiet_hours`; the tray
+  shows "Quiet hours until …". Migration 006.
+- D. Time-limited agent access: duration picker in the approve dialog (window and tray popover) and the manual token
+  dialog; Agents page shows the time left and changes it. Expired credentials are refused at once; a timer and a
+  startup check revoke the agent, close its monitors, drop its queued sends and audit `agent.expire`. Migration 007.
+- E. Activity report (Report page, tray line, optional end-of-day notification): counts from the audit log only.
+  `GET /api/report`; audit `ts` index (migration 008); Activity log can be opened filtered by actor, action or chat.
+  The UI components (cards, SVG `BarChart`, `ph-chart*` / `ph-report-cards` CSS) are ready for the design pass.
+- Owner checks on a real machine:
+  - Quiet hours: set a block range that covers now, ask an agent to send (refused with the time), turn on the queue,
+    send again, wait for the range to end and see it delivered; cancel one from Settings; the tray line.
+  - Time limit: approve a client with "1 hour" or a custom time a few minutes ahead, watch it disconnect and show
+    "Expired" on time; restart the app with an agent whose limit passed while it was closed.
+  - Report: the numbers against the Activity log for a day of real use; the chart; "Show activity" links; Copy as
+    CSV; the end-of-day notification (enable it for a time a minute ahead).
