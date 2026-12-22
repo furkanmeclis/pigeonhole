@@ -1,0 +1,355 @@
+// Package app wires the sidecar together for `wagated serve`: data directory, databases,
+// WhatsApp client, gate, monitor hub, limiter, MCP server, control API, listeners,
+// background jobs and graceful shutdown.
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog"
+
+	"wagate/internal/control"
+	"wagate/internal/gate"
+	"wagate/internal/limits"
+	"wagate/internal/mcpserver"
+	"wagate/internal/monitor"
+	"wagate/internal/paths"
+	"wagate/internal/store"
+	"wagate/internal/wa"
+)
+
+// Default preferred ports.
+const (
+	DefaultMCPPort     = 47821
+	DefaultControlPort = 47822
+	portSpan           = 20 // try preferred .. preferred+portSpan
+	keepBackups        = 5
+	minTokenLen        = 32
+)
+
+// Config configures Run.
+type Config struct {
+	// ControlToken authenticates the control API (>= 32 chars).
+	ControlToken string
+	Version      string
+	Log          zerolog.Logger
+	// Ready receives exactly one line {"ready":true,"mcp_port":N,"control_port":M} once
+	// both servers listen (stdout in production).
+	Ready io.Writer
+	// MCPPort / ControlPort are the preferred ports when settings have none (0 = defaults).
+	MCPPort, ControlPort int
+}
+
+// TokenFromEnv reads the control token from env var name, requires >= 32 chars and removes
+// the variable from the process environment.
+func TokenFromEnv(name string) (string, error) {
+	tok, ok := os.LookupEnv(name)
+	_ = os.Unsetenv(name)
+	if !ok || tok == "" {
+		return "", fmt.Errorf("control token env %s is not set", name)
+	}
+	if len(tok) < minTokenLen {
+		return "", fmt.Errorf("control token in %s is too short (need >= %d chars)", name, minTokenLen)
+	}
+	return tok, nil
+}
+
+// ListenPreferred listens on 127.0.0.1 at the port stored in settings[key] (else def); if it
+// is busy it tries the next ports up to +20. The chosen port is persisted to settings[key].
+func ListenPreferred(ctx context.Context, db *store.DB, key string, def int) (net.Listener, int, error) {
+	pref := def
+	if v, ok, err := db.GetSetting(ctx, key); err == nil && ok {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 65535 {
+			pref = n
+		}
+	}
+	var lastErr error
+	for p := pref; p <= pref+portSpan && p <= 65535; p++ {
+		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if err := db.SetSetting(ctx, key, strconv.Itoa(p)); err != nil {
+			l.Close()
+			return nil, 0, err
+		}
+		return l, p, nil
+	}
+	return nil, 0, fmt.Errorf("no free port in %d-%d for %s: %w", pref, pref+portSpan, key, lastErr)
+}
+
+// RotateBackups keeps the newest keep app-*.db files in dir (by modification time) and
+// deletes the rest. A missing dir is not an error.
+func RotateBackups(dir string, keep int) error {
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	type bf struct {
+		name string
+		mt   time.Time
+	}
+	var bs []bf
+	for _, e := range ents {
+		n := e.Name()
+		if e.IsDir() || !strings.HasPrefix(n, "app-") || !strings.HasSuffix(n, ".db") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		bs = append(bs, bf{n, info.ModTime()})
+	}
+	if len(bs) <= keep {
+		return nil
+	}
+	sort.Slice(bs, func(i, j int) bool {
+		if !bs[i].mt.Equal(bs[j].mt) {
+			return bs[i].mt.After(bs[j].mt)
+		}
+		return bs[i].name > bs[j].name
+	})
+	var errs []error
+	for _, b := range bs[keep:] {
+		if err := os.Remove(filepath.Join(dir, b.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+const limiterKey = "limiter_day"
+
+// restoreLimiter reloads the account/day window; future timestamps are clamped to now.
+func restoreLimiter(ctx context.Context, db *store.DB, lim *limits.Limiter, log zerolog.Logger) {
+	v, ok, err := db.GetSetting(ctx, limiterKey)
+	if err != nil || !ok || v == "" {
+		return
+	}
+	var ts []time.Time
+	if err := json.Unmarshal([]byte(v), &ts); err != nil {
+		log.Warn().Err(err).Msg("limiter snapshot unreadable; starting empty")
+		return
+	}
+	now := time.Now()
+	for i := range ts {
+		if ts[i].After(now) {
+			ts[i] = now
+		}
+	}
+	lim.Restore(ts)
+}
+
+func snapshotLimiter(ctx context.Context, db *store.DB, lim *limits.Limiter, log zerolog.Logger) {
+	b, err := json.Marshal(lim.Snapshot())
+	if err == nil {
+		err = db.SetSetting(ctx, limiterKey, string(b))
+	}
+	if err != nil {
+		log.Error().Err(err).Msg("limiter snapshot failed")
+	}
+}
+
+// Run serves until ctx is done, then shuts down gracefully. The data directory is
+// paths.Home() ($WAGATE_HOME in tests).
+func Run(ctx context.Context, cfg Config) (err error) {
+	log := cfg.Log
+	if len(cfg.ControlToken) < minTokenLen {
+		return errors.New("control token too short")
+	}
+	if cfg.MCPPort == 0 {
+		cfg.MCPPort = DefaultMCPPort
+	}
+	if cfg.ControlPort == 0 {
+		cfg.ControlPort = DefaultControlPort
+	}
+	if cfg.Ready == nil {
+		cfg.Ready = io.Discard
+	}
+	if err := paths.Ensure(); err != nil {
+		return fmt.Errorf("data dir: %w", err)
+	}
+	home, err := paths.Home()
+	if err != nil {
+		return err
+	}
+
+	db, err := store.Open(ctx, filepath.Join(home, "app.db"))
+	if err != nil {
+		return fmt.Errorf("app.db: %w", err)
+	}
+	defer db.Close()
+	if err := RotateBackups(filepath.Join(home, "backups"), keepBackups); err != nil {
+		log.Warn().Err(err).Msg("backup rotation failed")
+	}
+
+	client, err := wa.Open(ctx, filepath.Join(home, "wa.db"), db, log)
+	if err != nil {
+		return fmt.Errorf("wa.db: %w", err)
+	}
+	defer client.Close()
+
+	g := gate.New(db.MembershipIndex, client.Resolver())
+	if err := g.Reload(ctx); err != nil {
+		return fmt.Errorf("gate: %w", err)
+	}
+	hub := monitor.New(nil)
+	lim := limits.New(control.LoadLimits(ctx, db), nil)
+	restoreLimiter(ctx, db, lim, log)
+	if v, _, _ := db.GetSetting(ctx, "kill_switch"); v == "1" {
+		lim.SetKill(true)
+		log.Warn().Msg("kill switch is on")
+	}
+	pipe := &wa.Pipeline{Gate: g, Store: db, Hub: hub, Log: log}
+	client.SetPipeline(pipe) // fills Namer and LIDMap
+
+	mcpH := mcpserver.New(mcpserver.Deps{
+		Store: db, Gate: g, Hub: hub, Limiter: lim, Sender: client, Media: client,
+		MediaDir: filepath.Join(home, "media"), OutboxDir: filepath.Join(home, "outbox"), Log: log,
+		Limits: func() limits.Config { return control.LoadLimits(context.Background(), db) },
+	})
+	api := control.New(control.Deps{
+		Store: db, WA: client, Gate: g, Hub: hub, Limiter: lim,
+		Dropped: pipe.Dropped, Token: cfg.ControlToken, Version: cfg.Version, Log: log, Ctx: ctx,
+	})
+	defer api.Close()
+
+	mcpL, mcpPort, err := ListenPreferred(ctx, db, "mcp_port", cfg.MCPPort)
+	if err != nil {
+		return err
+	}
+	ctlL, ctlPort, err := ListenPreferred(ctx, db, "control_port", cfg.ControlPort)
+	if err != nil {
+		mcpL.Close()
+		return err
+	}
+	base := func(net.Listener) context.Context { return ctx }
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", mcpH)
+	mcpSrv := &http.Server{
+		Handler:           control.GuardHost(mux),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second, // WriteTimeout 0: long-poll up to 55s + SSE
+		BaseContext:       base,
+	}
+	ctlSrv := &http.Server{
+		Handler:           api,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second, // WriteTimeout 0: SSE
+		BaseContext:       base,
+	}
+	errc := make(chan error, 2)
+	go func() { errc <- serve(mcpSrv, mcpL) }()
+	go func() { errc <- serve(ctlSrv, ctlL) }()
+
+	if err := control.WriteRuntime(home, control.Runtime{MCPPort: mcpPort, ControlPort: ctlPort, PID: os.Getpid(), Version: cfg.Version}); err != nil {
+		mcpSrv.Close()
+		ctlSrv.Close()
+		return fmt.Errorf("runtime.json: %w", err)
+	}
+	defer control.RemoveRuntime(home)
+
+	ready, _ := json.Marshal(struct {
+		Ready       bool `json:"ready"`
+		MCPPort     int  `json:"mcp_port"`
+		ControlPort int  `json:"control_port"`
+	}{true, mcpPort, ctlPort})
+	if _, err := fmt.Fprintf(cfg.Ready, "%s\n", ready); err != nil {
+		log.Warn().Err(err).Msg("ready line write failed")
+	}
+	log.Info().Int("mcp_port", mcpPort).Int("control_port", ctlPort).Msg("wagated serving")
+
+	if client.Paired() {
+		go func() {
+			if err := client.Start(ctx); err != nil {
+				log.Error().Err(err).Msg("whatsapp start failed")
+			}
+		}()
+	}
+
+	var bg sync.WaitGroup
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
+		background(ctx, db, hub, pipe, lim, filepath.Join(home, "backups"), log)
+	}()
+
+	select {
+	case <-ctx.Done():
+	case err = <-errc:
+		log.Error().Err(err).Msg("server failed; shutting down")
+	}
+
+	// Graceful shutdown: stop accepting, wake waiters/streams, snapshot, disconnect, close.
+	api.Close()
+	for _, m := range hub.Active() {
+		hub.Close(m.ID)
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, s := range []*http.Server{mcpSrv, ctlSrv} {
+		if serr := s.Shutdown(sctx); serr != nil {
+			s.Close()
+		}
+	}
+	bg.Wait()
+	snapshotLimiter(context.Background(), db, lim, log)
+	log.Info().Msg("wagated stopped")
+	return err // deferred: RemoveRuntime, api.Close, client.Close (disconnect), db.Close
+}
+
+func serve(s *http.Server, l net.Listener) error {
+	if err := s.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// background runs the periodic jobs until ctx is done: every minute monitor sweep, held-event
+// release and limiter GC; every hour retention, limiter snapshot and backup rotation.
+func background(ctx context.Context, db *store.DB, hub *monitor.Hub, pipe *wa.Pipeline, lim *limits.Limiter, backups string, log zerolog.Logger) {
+	hourly := func() {
+		if err := db.Retain(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Error().Err(err).Msg("retention failed")
+		}
+		snapshotLimiter(ctx, db, lim, log)
+		if err := RotateBackups(backups, keepBackups); err != nil {
+			log.Warn().Err(err).Msg("backup rotation failed")
+		}
+	}
+	hourly()
+	minute := time.NewTicker(time.Minute)
+	defer minute.Stop()
+	hour := time.NewTicker(time.Hour)
+	defer hour.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-minute.C:
+			hub.Sweep()
+			pipe.ReleaseHeld(ctx)
+			lim.Gc()
+		case <-hour.C:
+			hourly()
+		}
+	}
+}

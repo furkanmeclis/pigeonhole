@@ -1,0 +1,114 @@
+// Command wagated is the WA Gate sidecar.
+//
+//	wagated serve [--control-token-env NAME] [--log-level info]
+//	wagated mcp-stdio [--token wag_...]   (or env WAGATE_AGENT_TOKEN)
+//	wagated version
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rs/zerolog"
+
+	"wagate/internal/app"
+	"wagate/internal/control"
+	"wagate/internal/paths"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "1.0.0"
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var code int
+	switch os.Args[1] {
+	case "serve":
+		code = serve(ctx, os.Args[2:])
+	case "mcp-stdio":
+		code = mcpStdio(ctx, os.Args[2:])
+	case "version", "--version", "-v":
+		fmt.Println(version)
+	default:
+		usage()
+		code = 2
+	}
+	stop()
+	os.Exit(code)
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: wagated serve [--control-token-env NAME] [--log-level LEVEL] | wagated mcp-stdio [--token TOKEN] | wagated version")
+}
+
+func serve(ctx context.Context, args []string) int {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	tokenEnv := fs.String("control-token-env", "WAGATE_CONTROL_TOKEN", "environment variable holding the control API token (>= 32 chars)")
+	level := fs.String("log-level", "info", "log level: trace|debug|info|warn|error")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	lvl, err := zerolog.ParseLevel(*level)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "invalid --log-level:", *level)
+		return 2
+	}
+	log := zerolog.New(os.Stderr).Level(lvl).With().Timestamp().Logger()
+	tok, err := app.TokenFromEnv(*tokenEnv)
+	if err != nil {
+		log.Error().Err(err).Msg("control token")
+		return 2
+	}
+	if err := app.Run(ctx, app.Config{ControlToken: tok, Version: version, Log: log, Ready: os.Stdout}); err != nil {
+		log.Error().Err(err).Msg("serve failed")
+		return 1
+	}
+	return 0
+}
+
+func mcpStdio(ctx context.Context, args []string) int {
+	fs := flag.NewFlagSet("mcp-stdio", flag.ContinueOnError)
+	token := fs.String("token", "", "agent token (wag_...); default from env WAGATE_AGENT_TOKEN")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	tok := *token
+	if tok == "" {
+		tok = os.Getenv("WAGATE_AGENT_TOKEN")
+	}
+	_ = os.Unsetenv("WAGATE_AGENT_TOKEN")
+	if tok == "" {
+		fmt.Fprintln(os.Stderr, "missing agent token: pass --token or set WAGATE_AGENT_TOKEN")
+		return 2
+	}
+	home, err := paths.Home()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	rt, err := control.ReadRuntime(home)
+	if errors.Is(err, control.ErrNotRunning) {
+		fmt.Fprintln(os.Stderr, "WA Gate is not running")
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cannot read runtime.json:", err)
+		return 2
+	}
+	if err := control.Bridge(ctx, &mcp.StdioTransport{}, rt.MCPEndpoint(), tok); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
