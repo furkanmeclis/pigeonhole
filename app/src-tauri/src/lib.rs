@@ -1,16 +1,17 @@
 //! Pigeonhole menu-bar shell. All gateway logic lives in the Go sidecar `pigeonholed`; this crate
-//! manages its lifecycle (sidecar.rs), the tray icon and menu (tray.rs), the control API
-//! client and event stream (control.rs) and the main window.
+//! manages its lifecycle (sidecar.rs), the tray icon and menu (tray.rs), the menu-bar popover
+//! panel (popover.rs), the control API client and event stream (control.rs) and the main window.
 
 mod control;
 mod i18n;
+mod popover;
 mod sidecar;
 mod tray;
 
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 use crate::sidecar::Shared;
 
@@ -45,6 +46,59 @@ fn control_info(shared: tauri::State<'_, Arc<Shared>>) -> Result<ControlInfo, St
         }),
         None => Err("sidecar not ready".into()),
     }
+}
+
+/// What the popover shows before the control API is reachable.
+#[derive(Serialize)]
+struct ShellState {
+    /// The sidecar is up and `control_info` will succeed.
+    ready: bool,
+    /// Another Pigeonhole instance holds the data directory; `retry_sidecar` tries again.
+    already_running: bool,
+}
+
+#[tauri::command]
+fn shell_state(shared: tauri::State<'_, Arc<Shared>>) -> ShellState {
+    let m = shared.tray_snapshot();
+    ShellState {
+        ready: shared.ports().is_some(),
+        already_running: m.already_running,
+    }
+}
+
+#[tauri::command]
+fn retry_sidecar(shared: tauri::State<'_, Arc<Shared>>) {
+    shared.retry.notify_one();
+}
+
+/// Main window pages the popover may open (App.tsx `Page`).
+const PAGES: [&str; 6] = [
+    "connection",
+    "projects",
+    "agents",
+    "audit",
+    "monitors",
+    "settings",
+];
+
+/// Closes the popover and shows the main window, optionally on `page`.
+#[tauri::command]
+fn open_main(app: tauri::AppHandle, page: Option<String>) {
+    popover::hide(&app);
+    show_main_window(&app);
+    if let Some(p) = page.filter(|p| PAGES.contains(&p.as_str())) {
+        let _ = app.emit_to("main", "navigate", p);
+    }
+}
+
+#[tauri::command]
+fn hide_tray(app: tauri::AppHandle) {
+    popover::hide(&app);
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
 }
 
 /// Shows, unminimizes and focuses the main window (and activates the app on macOS, which
@@ -130,7 +184,14 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![control_info])
+        .invoke_handler(tauri::generate_handler![
+            control_info,
+            shell_state,
+            retry_sidecar,
+            open_main,
+            hide_tray,
+            quit_app
+        ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -150,14 +211,32 @@ pub fn run() {
             {
                 show_main_window(app.handle());
             }
+            // Debug builds only: PIGEONHOLE_DEV_SHOW_TRAY=1 opens the popover at start, at the
+            // top right of the screen (an accessory app's icon is hard to click from
+            // automation); =pin also keeps it open when it loses focus (screenshots).
+            if cfg!(debug_assertions)
+                && matches!(
+                    std::env::var("PIGEONHOLE_DEV_SHOW_TRAY").as_deref(),
+                    Ok("1" | "pin")
+                )
+            {
+                popover::toggle(app.handle(), None);
+            }
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(|window, event| match event {
             // Closing the window only hides it; the app keeps running in the menu bar.
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            // The popover behaves like a menu: clicking anywhere else closes it.
+            WindowEvent::Focused(false)
+                if window.label() == popover::LABEL && !popover::pinned() =>
+            {
+                popover::hide(window.app_handle());
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building Pigeonhole");
@@ -179,6 +258,7 @@ mod tests {
     fn navigation_allowlist() {
         let ok = |u: &str| allowed_navigation(&tauri::Url::parse(u).unwrap());
         assert!(ok("tauri://localhost/index.html"));
+        assert!(ok("tauri://localhost/tray.html"));
         assert!(ok("http://tauri.localhost/"));
         assert_eq!(ok("http://localhost:1420/"), cfg!(debug_assertions));
         assert!(!ok("https://example.com/"));

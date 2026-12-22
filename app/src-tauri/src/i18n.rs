@@ -46,14 +46,10 @@ pub struct Strings {
     pub waiting_qr: &'static str,
     pub logged_out: &'static str,
     pub disconnected: &'static str,
-    pub open_monitors: &'static str,
     pub retry: &'static str,
-    pub no_audit: &'static str,
     pub stop_sending: &'static str,
     pub open_window: &'static str,
     pub quit: &'static str,
-    /// Display name of the audit actor for actions taken by the owner in the app.
-    pub user_actor: &'static str,
 }
 
 pub static EN: Strings = Strings {
@@ -65,13 +61,10 @@ pub static EN: Strings = Strings {
     waiting_qr: "Waiting for QR scan",
     logged_out: "Logged out",
     disconnected: "Not connected",
-    open_monitors: "Active monitors",
     retry: "Try again",
-    no_audit: "No activity yet",
     stop_sending: "Stop all sending",
     open_window: "Open window",
     quit: "Quit Pigeonhole",
-    user_actor: "you",
 };
 
 pub static TR: Strings = Strings {
@@ -83,13 +76,10 @@ pub static TR: Strings = Strings {
     waiting_qr: "QR bekliyor",
     logged_out: "Oturum kapalı",
     disconnected: "Bağlı değil",
-    open_monitors: "Aktif monitörler",
     retry: "Yeniden dene",
-    no_audit: "Kayıt yok",
     stop_sending: "Gönderimi durdur",
     open_window: "Pencereyi aç",
     quit: "Pigeonhole'dan çık",
-    user_actor: "siz",
 };
 
 #[cfg(test)]
@@ -121,13 +111,10 @@ mod tests {
                 s.waiting_qr,
                 s.logged_out,
                 s.disconnected,
-                s.open_monitors,
                 s.retry,
-                s.no_audit,
                 s.stop_sending,
                 s.open_window,
                 s.quit,
-                s.user_actor,
             ] {
                 assert!(!v.is_empty());
             }

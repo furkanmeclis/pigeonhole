@@ -1,5 +1,6 @@
 //! Control API client (http://127.0.0.1:<control_port>/api, `X-Control-Token`, no Origin
-//! header) and the `/api/events` SSE consumer that keeps the tray model live.
+//! header) and the `/api/events` SSE consumer that keeps the tray model live (state, kill
+//! switch, language). The popover panel reads everything else from the sidecar itself.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,20 +10,12 @@ use serde::Deserialize;
 
 use crate::i18n::Lang;
 use crate::sidecar::{Backoff, Ports, Shared};
-use crate::tray::AUDIT_LINES;
 
-/// Audit entry as returned by GET /api/audit and the SSE `audit` event.
+/// Audit entry as sent in the SSE `audit` event (the tray only watches kill_switch).
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct AuditEntry {
     #[serde(default)]
-    pub id: i64,
-    pub ts: String,
-    #[serde(default)]
-    pub actor: String,
-    #[serde(default)]
     pub action: String,
-    #[serde(default)]
-    pub target: String,
     #[serde(default)]
     pub result: String,
     #[serde(default)]
@@ -66,20 +59,6 @@ fn url(p: Ports, path: &str) -> String {
 pub async fn get_status(s: &Shared, p: Ports) -> Result<Status, String> {
     s.http
         .get(url(p, "/api/status"))
-        .header("X-Control-Token", s.token())
-        .timeout(REQUEST_TIMEOUT)
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| e.without_url().to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())
-}
-
-pub async fn get_audit(s: &Shared, p: Ports, limit: usize) -> Result<Vec<AuditEntry>, String> {
-    s.http
-        .get(url(p, &format!("/api/audit?limit={limit}")))
         .header("X-Control-Token", s.token())
         .timeout(REQUEST_TIMEOUT)
         .send()
@@ -181,7 +160,7 @@ impl SseParser {
 // event loop
 
 /// Keeps the tray model in sync with the sidecar: waits for ports, fills from
-/// /api/status + /api/audit, then follows /api/events; reconnects with backoff and restarts
+/// /api/status and /api/settings, then follows /api/events; reconnects with backoff and restarts
 /// whenever the sidecar (ports) changes.
 pub fn start_events(shared: Arc<Shared>) {
     tauri::async_runtime::spawn(async move {
@@ -228,15 +207,12 @@ async fn follow(s: &Shared, p: Ports, backoff: &mut Backoff) -> Result<(), Strin
 
     // Initial fill after subscribing so nothing between fill and stream is lost.
     let st = get_status(s, p).await?;
-    let mut audit = get_audit(s, p, AUDIT_LINES).await?;
-    audit.truncate(AUDIT_LINES);
     let lang = Lang::from_setting(&get_settings(s, p).await?.ui_locale);
     s.update_tray(|m| {
         m.lang = lang;
         m.state = st.state;
         m.monitors = st.monitors;
         m.kill = st.kill;
-        m.audit = audit.into();
     });
     backoff.reset();
     log::info!("control events connected");
@@ -284,8 +260,6 @@ fn apply(m: &mut crate::tray::TrayModel, ev: &SseEvent) {
                 if e.action == "kill_switch" && e.result == "ok" {
                     m.kill = e.detail == "on";
                 }
-                m.audit.push_front(e);
-                m.audit.truncate(AUDIT_LINES);
             }
         }
         _ => {}
@@ -345,7 +319,6 @@ mod tests {
         assert_eq!(m.state, "waiting_qr");
         assert_eq!(m.monitors, 3);
         assert!(m.kill);
-        assert_eq!(m.audit.len(), 1);
         for _ in 0..20 {
             apply(
                 &mut m,
@@ -356,7 +329,6 @@ mod tests {
             );
         }
         assert!(!m.kill);
-        assert_eq!(m.audit.len(), AUDIT_LINES);
         // A failed kill_switch attempt must not change the state.
         let failed = r#"{"id":2,"ts":"2026-12-22T10:00:00Z","actor":"user","action":"kill_switch","target":"","result":"error","detail":"on (not persisted)"}"#;
         apply(
