@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -84,6 +85,8 @@ type Manager struct {
 	started  bool
 	stopped  bool
 	wg       sync.WaitGroup
+
+	afterEngine func() // test seam: runs after the engine returns, before the result is handled
 }
 
 // NewManager returns a stopped manager holding the stored configuration.
@@ -420,8 +423,12 @@ func (m *Manager) run(ctx context.Context, j queuedJob, rs *runState) {
 	}
 	began := m.d.Now()
 	t, kfDir := m.transcribe(ctx, ev, j.kind, cfg)
+	if m.afterEngine != nil {
+		m.afterEngine()
+	}
 	if m.shuttingDown() {
-		return // stays pending; requeued on the next start
+		m.removeKeyframes(kfDir) // the requeued run writes them again
+		return                   // stays pending; requeued on the next start
 	}
 	if m.wasDisabled(rs) {
 		t = failed(CodeCancelled)
@@ -458,6 +465,25 @@ func (m *Manager) run(ctx context.Context, j queuedJob, rs *runState) {
 	}
 	m.d.Hub.Publish(out, projects)
 	m.audit(chat, id, j.kind, cfg, t, ms, result, reason)
+}
+
+// removeKeyframes deletes a keyframe dir, only if it lies strictly inside the media dir.
+func (m *Manager) removeKeyframes(dir string) {
+	if dir == "" || m.d.MediaDir == "" {
+		return
+	}
+	root, err1 := filepath.Abs(m.d.MediaDir)
+	abs, err2 := filepath.Abs(dir)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return
+	}
+	if err := os.RemoveAll(abs); err != nil {
+		m.d.Log.Warn().Err(err).Msg("transcribe: removing keyframes failed")
+	}
 }
 
 // projectsOf returns the projects the chat belongs to now (nil if none or unparsable).
@@ -517,13 +543,11 @@ func (m *Manager) transcribe(ctx context.Context, ev model.Event, kind string, c
 	}
 	t, err := eng.Transcribe(ctx, job)
 	if err != nil {
-		if kfDir != "" {
-			os.RemoveAll(kfDir)
-		}
+		m.removeKeyframes(kfDir)
 		return fail(err)
 	}
 	if len(t.Keyframes) == 0 && kfDir != "" {
-		os.RemoveAll(kfDir)
+		m.removeKeyframes(kfDir)
 		kfDir = ""
 	}
 	return t, kfDir

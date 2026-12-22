@@ -689,3 +689,49 @@ func TestManager_RequeueRechecksMembership(t *testing.T) {
 		t.Fatalf("download %d engine %d status %s", media.n.Load(), engines.Load(), e.status(t, "V1"))
 	}
 }
+
+func TestManager_ShutdownRemovesWrittenKeyframes(t *testing.T) {
+	c := onCfg()
+	c.Keyframes = true
+	e := newMEnv(t, c)
+	m := NewManager(e.deps)
+	cx, cancel := context.WithCancel(ctx)
+	kf := filepath.Join(e.media, sanitizeName(mchat), "VID.kf")
+	wrote := false
+	m.afterEngine = func() {
+		_, err := os.Stat(kf)
+		wrote = err == nil
+		cancel() // shutdown arrives just as the engine finished
+	}
+	m.Start(cx)
+	ev := model.Event{ID: "VID", Chat: mchat, Sender: mchat, TS: time.Now(), Type: "video", Media: &model.Media{Kind: "video", Raw: []byte("5")}}
+	e.db.SaveMessage(ctx, ev)
+	e.accept(t, m, ev)
+	m.Wait()
+	if !wrote {
+		t.Fatal("engine wrote no keyframes; the test proves nothing")
+	}
+	if _, err := os.Stat(kf); !os.IsNotExist(err) {
+		t.Fatal("keyframes left behind on shutdown")
+	}
+	if s := e.status(t, "VID"); s != "pending" {
+		t.Fatalf("status %s", s)
+	}
+}
+
+func TestManager_RemoveKeyframesOnlyInsideMedia(t *testing.T) {
+	e := newMEnv(t, onCfg())
+	m := NewManager(e.deps)
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o600)
+	os.MkdirAll(e.media, 0o700)
+	for _, d := range []string{outside, e.media, filepath.Join(e.media, "..")} {
+		m.removeKeyframes(d)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Fatal("removed a dir outside media")
+	}
+	if _, err := os.Stat(e.media); err != nil {
+		t.Fatal("removed the media dir itself")
+	}
+}
