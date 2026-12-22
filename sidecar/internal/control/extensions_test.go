@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,15 @@ func (f *fakeMgr) Reconfigure(c transcribe.Config) {
 	f.mu.Unlock()
 }
 func (f *fakeMgr) Jobs() (int, int) { return 0, 0 }
+
+// skipWithoutShellDoubles skips a test that runs the transcribe test doubles, which are shell
+// scripts and do not run on Windows.
+func skipWithoutShellDoubles(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the test doubles are shell scripts")
+	}
+}
 
 func fakeTool(t *testing.T, name string) string {
 	t.Helper()
@@ -215,6 +225,7 @@ func TestExt_PutValidation400(t *testing.T) {
 }
 
 func TestExt_EnableWithoutSetup409(t *testing.T) {
+	skipWithoutShellDoubles(t)
 	e := newExtEnv(t)
 	code, b := e.req("PUT", "/api/extensions/transcribe", map[string]any{"enabled": true}, nil)
 	var out struct {
@@ -236,6 +247,7 @@ func TestExt_EnableWithoutSetup409(t *testing.T) {
 }
 
 func TestExt_EnableWithFakesOK(t *testing.T) {
+	skipWithoutShellDoubles(t)
 	e := newExtEnv(t)
 	e.installModel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -348,6 +360,7 @@ func TestExt_DownloadCancel(t *testing.T) {
 }
 
 func TestExt_TestSampleWithFakes(t *testing.T) {
+	skipWithoutShellDoubles(t)
 	e := newExtEnv(t)
 	e.installModel()
 	e.ok("PUT", "/api/extensions/transcribe", map[string]any{"whisper_path": fakeTool(t, "fake-whisper-cli"), "ffmpeg_path": fakeTool(t, "fake-ffmpeg")}, nil)

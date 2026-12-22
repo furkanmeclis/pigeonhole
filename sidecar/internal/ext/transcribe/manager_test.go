@@ -88,6 +88,10 @@ type menv struct {
 
 func newMEnv(t *testing.T, cfg *Config) *menv {
 	t.Helper()
+	// The engine's test doubles are shell scripts; fake would skip from a worker goroutine.
+	if runtime.GOOS == "windows" {
+		t.Skip("the test doubles are shell scripts")
+	}
 	dir := t.TempDir()
 	db, err := store.Open(ctx, filepath.Join(dir, "app.db"))
 	if err != nil {
