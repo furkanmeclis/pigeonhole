@@ -68,7 +68,8 @@ func (c *Client) recordSent(ctx context.Context, cli *whatsmeow.Client, chat typ
 	if ev.TS.IsZero() {
 		ev.TS = time.Now()
 	}
-	p.Ingest(ctx, ev, chat)
+	// The message is already sent: record it even if the caller's request is cancelled.
+	p.Ingest(context.WithoutCancel(ctx), ev, chat)
 }
 
 // SendText sends a text message, optionally as a reply. See Sender for the security contract.

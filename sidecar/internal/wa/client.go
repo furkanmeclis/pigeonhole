@@ -114,8 +114,8 @@ func Open(ctx context.Context, dbPath string, db *store.DB, log zerolog.Logger) 
 	wastore.SetOSInfo("WA Gate", [3]uint32{1, 0, 0})
 
 	u := url.URL{Scheme: "file", Path: dbPath}
-	dsn := u.String() + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
-	container, err := sqlstore.New(ctx, "sqlite", dsn, waLog.Zerolog(log.With().Str("mod", "wa-store").Logger()))
+	dsn := u.String() + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	container, err := sqlstore.New(ctx, "sqlite", dsn, redactLogger(waLog.Zerolog(log.With().Str("mod", "wa-store").Logger())))
 	if err != nil {
 		return nil, fmt.Errorf("wa store: %w", err)
 	}
@@ -142,7 +142,7 @@ func Open(ctx context.Context, dbPath string, db *store.DB, log zerolog.Logger) 
 }
 
 func (c *Client) newWAClient(dev *wastore.Device) *whatsmeow.Client {
-	cli := whatsmeow.NewClient(dev, waLog.Zerolog(c.log.With().Str("mod", "whatsmeow").Logger()))
+	cli := whatsmeow.NewClient(dev, redactLogger(waLog.Zerolog(c.log.With().Str("mod", "whatsmeow").Logger())))
 	cli.AddEventHandler(c.handle)
 	return cli
 }
@@ -155,11 +155,15 @@ func (c *Client) Close() error {
 	return c.container.Close()
 }
 
-// SetPipeline sets the ingest pipeline. If p.Namer is nil it is set to the client's chat-name
-// resolver. Must be called before Start; with no pipeline every event is dropped.
+// SetPipeline sets the ingest pipeline. A nil p.Namer is set to the client's chat-name
+// resolver and a nil p.LIDMap to app.db. Must be called before Start; with no pipeline
+// every event is dropped.
 func (c *Client) SetPipeline(p *Pipeline) {
 	if p != nil && p.Namer == nil {
 		p.Namer = c.chatName
+	}
+	if p != nil && p.LIDMap == nil && c.db != nil {
+		p.LIDMap = c.db
 	}
 	c.mu.Lock()
 	c.pipe = p
@@ -187,7 +191,9 @@ func (c *Client) ctx() context.Context {
 // State returns the current connection state.
 func (c *Client) State() State { return State(c.state.Load()) }
 
-// OnState registers a callback invoked (synchronously, in order) on every state change.
+// OnState registers a callback invoked on every state change. Callbacks run synchronously, in
+// registration order, on whatsmeow's event-handler goroutine (or the caller of Start/Logout):
+// they MUST NOT block; dispatch slow work asynchronously.
 func (c *Client) OnState(fn func(State)) {
 	c.cbMu.Lock()
 	c.onState = append(c.onState, fn)
@@ -231,17 +237,19 @@ func (c *Client) Start(ctx context.Context) error {
 	c.mu.Lock()
 	c.base = ctx
 	cli := c.cli
+	var old *whatsmeow.Client
 	if cli == nil || cli.Store.Deleted || c.State() == LoggedOut {
-		if cli != nil {
-			cli.Disconnect()
-			if cli.Store.ID != nil && !cli.Store.Deleted {
-				_ = cli.Store.Delete(ctx)
-			}
-		}
+		old = cli
 		cli = c.newWAClient(c.container.NewDevice())
 		c.cli = cli
 	}
 	c.mu.Unlock()
+	if old != nil { // network/DB work outside c.mu
+		old.Disconnect()
+		if old.Store.ID != nil && !old.Store.Deleted {
+			_ = old.Store.Delete(ctx)
+		}
+	}
 
 	if cli.IsConnected() {
 		return nil

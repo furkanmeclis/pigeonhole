@@ -308,3 +308,31 @@ func TestPipeline_HistorySyncFiltered(t *testing.T) {
 }
 
 func ctx() context.Context { return context.Background() }
+
+type fakeLIDMap struct{ log *[]string }
+
+func (f fakeLIDMap) PutLIDMapping(_ context.Context, lid, pn string) error {
+	*f.log = append(*f.log, "map "+lid+"="+pn)
+	return nil
+}
+
+func TestPipeline_HistoryLIDMappingsStoredFirst(t *testing.T) {
+	p, _, _, _ := newPipe()
+	var order []string
+	p.LIDMap = fakeLIDMap{&order}
+	hs := &waHistorySync.HistorySync{
+		PhoneNumberToLidMappings: []*waHistorySync.PhoneNumberToLIDMapping{
+			{PnJID: proto.String("905557776655@s.whatsapp.net"), LidJID: proto.String("444555666:3@lid")},
+			{PnJID: proto.String("120363000@g.us"), LidJID: proto.String("1@lid")},               // not a PN: ignored
+			{PnJID: proto.String("905557776655@s.whatsapp.net"), LidJID: proto.String("x@g.us")}, // not a LID: ignored
+		},
+		Conversations: []*waHistorySync.Conversation{
+			{ID: proto.String(allowedPN), Messages: []*waHistorySync.HistorySyncMsg{webMsg("A1", "bir")}},
+		},
+	}
+	p.IngestHistory(ctx(), hs, parseFake(&order))
+	want := []string{"map 444555666@lid=905557776655@s.whatsapp.net", allowedPN}
+	if len(order) != 2 || order[0] != want[0] || order[1] != want[1] {
+		t.Fatalf("order %v want %v", order, want)
+	}
+}

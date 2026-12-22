@@ -202,7 +202,8 @@ func scanEvent(s scanner) (model.Event, error) {
 
 // MessageByID returns the stored message with id. Message IDs are only unique per chat; if
 // several chats hold the id, the most recent one is returned. ErrNotFound if absent.
-// Callers must still check the returned Chat against the permission gate.
+// SECURITY: this is not scoped to any chat. Callers MUST gate-check the returned Chat
+// (and the agent's projects) before exposing or acting on the message.
 func (d *DB) MessageByID(ctx context.Context, id string) (model.Event, error) {
 	row := d.R.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id=? ORDER BY ts DESC, rowid DESC LIMIT 1`, id)
 	e, err := scanEvent(row)

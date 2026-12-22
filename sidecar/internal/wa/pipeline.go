@@ -31,6 +31,11 @@ type Publisher interface {
 	Publish(ev model.Event, projectIDs []string)
 }
 
+// LIDWriter records LID -> phone-number mappings (*store.DB).
+type LIDWriter interface {
+	PutLIDMapping(ctx context.Context, lid, pn string) error
+}
+
 // ParseFunc turns a history-sync web message into a message event; in production it is
 // (*whatsmeow.Client).ParseWebMessage.
 type ParseFunc func(chat types.JID, msg *waWeb.WebMessageInfo) (*events.Message, error)
@@ -48,6 +53,8 @@ type Pipeline struct {
 	Log   zerolog.Logger
 	// Namer, if set, fills ChatName. It is called only for allowed (canonical) chats.
 	Namer func(ctx context.Context, chat types.JID) string
+	// LIDMap, if set, receives the LID mappings carried by history syncs.
+	LIDMap LIDWriter
 
 	dropped atomic.Uint64
 }
@@ -131,7 +138,11 @@ func (p *Pipeline) ReleaseHeld(ctx context.Context) {
 // IngestHistory filters a history-sync blob per conversation before parsing any message:
 // a conversation whose chat is not allowed (and is not an unresolved LID, which is held)
 // is skipped whole. Allowed messages go through parse -> Normalize -> Ingest.
+//
+// LID -> PN mappings in the blob are stored first (if LIDMap is set) so LID conversations
+// in the same blob can be resolved.
 func (p *Pipeline) IngestHistory(ctx context.Context, hs *waHistorySync.HistorySync, parse ParseFunc) {
+	p.storeHistoryLIDs(ctx, hs)
 	for _, conv := range hs.GetConversations() {
 		msgs := conv.GetMessages()
 		chat, err := types.ParseJID(conv.GetID())
@@ -165,5 +176,31 @@ func (p *Pipeline) IngestHistory(ctx context.Context, hs *waHistorySync.HistoryS
 			}
 			p.Ingest(ctx, ev, evt.Info.Chat)
 		}
+	}
+}
+
+func (p *Pipeline) storeHistoryLIDs(ctx context.Context, hs *waHistorySync.HistorySync) {
+	if p.LIDMap == nil {
+		return
+	}
+	n := 0
+	for _, m := range hs.GetPhoneNumberToLidMappings() {
+		lid, err1 := types.ParseJID(m.GetLidJID())
+		pn, err2 := types.ParseJID(m.GetPnJID())
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		lid, pn = lid.ToNonAD(), pn.ToNonAD()
+		if lid.Server != types.HiddenUserServer || lid.User == "" || pn.Server != types.DefaultUserServer || pn.User == "" {
+			continue
+		}
+		if err := p.LIDMap.PutLIDMapping(ctx, lid.String(), pn.String()); err != nil {
+			p.Log.Warn().Err(err).Msg("history lid mapping write failed")
+			continue
+		}
+		n++
+	}
+	if n > 0 {
+		p.Log.Debug().Int("n", n).Msg("history lid mappings stored")
 	}
 }
