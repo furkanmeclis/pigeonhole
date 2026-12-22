@@ -28,6 +28,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/quiet"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -78,6 +79,10 @@ type Deps struct {
 	// History asks the linked phone for older messages (*histfill.Filler); nil = fetch_history
 	// answers that it is unavailable.
 	History HistoryFiller
+	// Quiet returns the quiet hours configuration (quiet.Load); nil = sending always open.
+	Quiet func(ctx context.Context) quiet.Config
+	// OnQueue, if set, runs after the send queue changed (queued, sent, expired, failed).
+	OnQueue func()
 }
 
 // Keywords tags replayed events with keyword alerts and tells whether alerts are on.
@@ -153,6 +158,9 @@ type Server struct {
 
 	fhMu    sync.Mutex
 	fhCalls map[string][]time.Time // agent id -> fetch_history requests in the last hour
+
+	queueMu   sync.Mutex    // one queue pass at a time
+	queueWake chan struct{} // wakes RunQueue
 }
 
 // denyState coalesces auth-denial audit rows: at most one row per actor per minute.
@@ -165,6 +173,13 @@ const denyAuditEvery = time.Minute
 
 // New builds the MCP HTTP handler (streamable HTTP, stateful sessions).
 func New(d Deps) http.Handler {
+	h, _ := NewServer(d)
+	return h
+}
+
+// NewServer is New, also returning the server for its background work (RunQueue, WakeQueue,
+// QuietState).
+func NewServer(d Deps) (http.Handler, *Server) {
 	if d.Clock == nil {
 		d.Clock = time.Now
 	}
@@ -177,7 +192,7 @@ func New(d Deps) http.Handler {
 	if d.Limits == nil {
 		d.Limits = limits.DefaultConfig
 	}
-	s := &Server{d: d, sess: map[string]*sessState{}, denies: map[string]*denyState{}}
+	s := &Server{d: d, sess: map[string]*sessState{}, denies: map[string]*denyState{}, queueWake: make(chan struct{}, 1)}
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: serverVersion},
 		&mcp.ServerOptions{Instructions: instructions})
@@ -198,7 +213,7 @@ func New(d Deps) http.Handler {
 		tok, _ := ctx.Value(tokenCtxKey).(string)
 		return &auth.TokenInfo{UserID: ag.ID, Extra: map[string]any{"agent": ag, "token": tok}}, nil
 	}, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})
-	return &authHandler{s: s, next: bearer(h)}
+	return &authHandler{s: s, next: bearer(h)}, s
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

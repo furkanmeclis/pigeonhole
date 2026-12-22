@@ -27,6 +27,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/quiet"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -90,6 +91,11 @@ type Deps struct {
 	Transcribe *TranscribeDeps
 	// Keywords receives keyword configuration changes (nil: stored only).
 	Keywords KeywordsSink
+	// QuietChanged runs after the quiet hours configuration changed (the app wakes the send
+	// queue). nil: nothing.
+	QuietChanged func()
+	// Clock defaults to time.Now.
+	Clock func() time.Time
 }
 
 // API is the control HTTP handler. Use New; call Close on shutdown.
@@ -104,6 +110,7 @@ type API struct {
 	mu             sync.Mutex
 	connectedSince *time.Time
 	lastQR         string
+	lastQuietOpen  *bool // last published quiet hours state (TickQuiet)
 
 	mcpPort atomic.Int32
 
@@ -126,6 +133,9 @@ func New(d Deps) *API {
 	}
 	if d.Dropped == nil {
 		d.Dropped = func() uint64 { return 0 }
+	}
+	if d.Clock == nil {
+		d.Clock = time.Now
 	}
 	a := &API{d: d, bus: newBus(), qrb: newBus(), stateCh: make(chan wa.State, 1), stop: make(chan struct{})}
 	if d.WA.State() == wa.Connected {
@@ -374,6 +384,10 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/kill", a.kill)
 	m.HandleFunc("GET /api/events", a.events)
 	m.HandleFunc("POST /api/risk-ack", a.riskAck)
+	m.HandleFunc("GET /api/quiet-hours", a.getQuiet)
+	m.HandleFunc("PUT /api/quiet-hours", a.putQuiet)
+	m.HandleFunc("GET /api/send-queue", a.listQueue)
+	m.HandleFunc("POST /api/send-queue/{id}/cancel", a.cancelQueued)
 	a.extensionRoutes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 }
@@ -401,6 +415,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		"version":         a.d.Version,
 		"risk_ack":        ack != "",
 		"mcp_port":        int(a.mcpPort.Load()),
+		"quiet":           quiet.Load(r.Context(), a.d.Store).StateAt(a.now()),
 	})
 }
 
@@ -963,6 +978,7 @@ func (a *API) revokeAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	a.d.Hub.CloseAgent(id)
 	a.audit(r.Context(), "agent.revoke", id, "ok", "")
+	a.dropAgentSends(r.Context(), id, "agent revoked")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

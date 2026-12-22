@@ -26,6 +26,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/quiet"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
@@ -186,7 +187,21 @@ type env struct {
 	tx         *fakeTx
 	hf         *fakeFiller
 	kw         *alerts.Alerter
+	// quiet is the quiet hours configuration (nil = default, off); fixedNow, if set, is the
+	// server's clock.
+	quiet    atomic.Pointer[quiet.Config]
+	fixedNow atomic.Pointer[time.Time]
+	queued   atomic.Int32 // Deps.OnQueue calls
 }
+
+func (e *env) now() time.Time {
+	if t := e.fixedNow.Load(); t != nil {
+		return *t
+	}
+	return time.Now()
+}
+
+func (e *env) setNow(t time.Time) { e.fixedNow.Store(&t) }
 
 func (e *env) setSleepHook(f func()) {
 	e.hookMu.Lock()
@@ -268,6 +283,14 @@ func newEnv(t *testing.T) *env {
 		Redact:      func(ctx context.Context) privacy.Config { return privacy.Load(ctx, db) },
 		Keywords:    e.kw,
 		History:     e.hf,
+		Clock:       e.now,
+		Quiet: func(context.Context) quiet.Config {
+			if c := e.quiet.Load(); c != nil {
+				return *c
+			}
+			return quiet.Default()
+		},
+		OnQueue: func() { e.queued.Add(1) },
 	})
 	e.srv = httptest.NewServer(h)
 	e.srvInt = h.(*authHandler).s
