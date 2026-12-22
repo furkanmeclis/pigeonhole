@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
-import { Section } from "@astryxdesign/core/Section";
+import { Card } from "@astryxdesign/core/Card";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -23,7 +23,7 @@ import { Archive, ArchiveRestore, FolderKanban, Plus, Trash2, UserPlus, UsersRou
 import { api, type Agent, type CheckedNumber, type Group, type Member, type Project } from "../api";
 import { subscribe } from "../events";
 import { useApp } from "../App";
-import { errorText } from "../util";
+import { errorText, formatPhone } from "../util";
 
 export default function Projects() {
   const { t } = useTranslation();
@@ -59,7 +59,8 @@ export default function Projects() {
 
   return (
     <HStack gap={4} vAlign="start">
-      <Section width={280} padding={2}>
+      <StackItem>
+      <Card width={240} padding={2}>
         <VStack gap={2}>
           <Button variant="primary" label={t("projects.new")} icon={<Icon icon={Plus} />} onClick={() => setCreating(true)} width="100%" />
           {visible.length === 0 ? (
@@ -82,18 +83,19 @@ export default function Projects() {
           <Divider />
           <Switch size="sm" label={t("projects.showArchived")} value={showArchived} onChange={setShowArchived} />
         </VStack>
-      </Section>
+      </Card>
+      </StackItem>
       <StackItem size="fill">
         {project ? (
           <ProjectDetail key={project.id} project={project} projects={projects} agents={agents} reload={load} />
         ) : (
-          <Section>
+          <Card>
             <EmptyState
               title={t("projects.emptyTitle")}
               description={t("projects.emptyBody")}
               actions={<Button variant="primary" label={t("projects.new")} onClick={() => setCreating(true)} />}
             />
-          </Section>
+          </Card>
         )}
       </StackItem>
       <CreateProjectDialog
@@ -153,7 +155,7 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
 
   return (
     <VStack gap={4}>
-      <Section>
+      <Card>
         <VStack gap={3}>
           <HStack vAlign="center" gap={2} wrap="wrap">
             <StackItem size="fill">
@@ -194,11 +196,11 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
             )}
           </HStack>
         </VStack>
-      </Section>
+      </Card>
 
       {!project.archived && <AddContact project={project} onAdded={reload} />}
 
-      <Section>
+      <Card>
         <VStack gap={3}>
           <HStack vAlign="center" gap={2}>
             <StackItem size="fill">
@@ -218,10 +220,11 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
               },
               {
                 key: "pn",
+                width: pixel(180),
                 header: t("projects.memberId"),
                 renderCell: (m: Member) => (
-                  <Text type="supporting" hasTabularNumbers>
-                    {m.kind === "contact" ? m.pn : m.jid}
+                  <Text type="supporting" hasTabularNumbers maxLines={1}>
+                    {m.kind === "contact" ? formatPhone(m.pn) : m.jid}
                   </Text>
                 ),
               },
@@ -244,7 +247,7 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
             emptyState={<EmptyState title={t("projects.noMembersTitle")} description={t("projects.noMembersBody")} isCompact />}
           />
         </VStack>
-      </Section>
+      </Card>
 
       <GroupPicker isOpen={groupsOpen} onOpenChange={setGroupsOpen} project={project} onAdded={reload} />
 
@@ -295,7 +298,7 @@ function AddContact({ project, onAdded }: { project: Project; onAdded: () => Pro
   const already = checked && project.members.some((m) => m.jid === checked.jid);
 
   return (
-    <Section>
+    <Card>
       <VStack gap={3}>
         <Heading level={3}>{t("projects.addContact")}</Heading>
         <HStack gap={2} vAlign="end" wrap="wrap">
@@ -341,7 +344,7 @@ function AddContact({ project, onAdded }: { project: Project; onAdded: () => Pro
           </HStack>
         )}
       </VStack>
-    </Section>
+    </Card>
   );
 }
 

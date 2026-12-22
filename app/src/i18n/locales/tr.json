@@ -128,7 +128,7 @@
     "memberCount_one": "{{count}} sohbet",
     "memberCount_other": "{{count}} sohbet",
     "archived": "Arşivde",
-    "showArchived": "Arşivdekileri göster",
+    "showArchived": "Arşivi göster",
     "archive": "Arşivle",
     "archiveHint": "Agent'lar bu projenin sohbetlerine erişimi kaybeder. Daha sonra geri alabilirsiniz.",
     "unarchive": "Geri al",
@@ -228,7 +228,7 @@
       "ok": "Tamam",
       "error": "Hata",
       "denied": "Reddedildi",
-      "attempt": "Deneme — gönderilmemiş olabilir"
+      "attempt": "Deneme"
     },
     "actions": {
       "hello": "Oturum başladı",
@@ -256,7 +256,8 @@
       "agent.create": "Agent oluşturdu",
       "agent.revoke": "Agent'ı iptal etti",
       "settings.update": "Ayarları değiştirdi"
-    }
+    },
+    "notSent": "gönderilmemiş olabilir"
   },
   "monitors": {
     "lead": "Monitör, bir projedeki yeni mesajları bekleyen bir agent'tır. 10 dakika çağrılmayan monitörler, projeyi değiştirdiğinizde veya agent'ı iptal ettiğinizde kapanır.",

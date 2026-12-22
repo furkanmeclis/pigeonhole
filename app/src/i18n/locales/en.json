@@ -228,7 +228,7 @@
       "ok": "OK",
       "error": "Error",
       "denied": "Denied",
-      "attempt": "Attempt — not necessarily sent"
+      "attempt": "Attempt"
     },
     "actions": {
       "hello": "Session started",
@@ -256,7 +256,8 @@
       "agent.create": "Created agent",
       "agent.revoke": "Revoked agent",
       "settings.update": "Changed settings"
-    }
+    },
+    "notSent": "not necessarily sent"
   },
   "monitors": {
     "lead": "A monitor is an agent waiting for new messages in one project. Monitors close after 10 minutes without a call, and when you change the project or revoke the agent.",

@@ -131,7 +131,7 @@ export default function App() {
       <Layout
         height="fill"
         start={
-          <LayoutPanel hasDivider width={224} padding={2} label={t("app.navigation")}>
+          <LayoutPanel hasDivider width={200} padding={2} label={t("app.navigation")}>
             <VStack gap={4} height="100%">
               <HStack gap={2} vAlign="center" paddingInline={2} paddingBlockStart={1}>
                 <img src="/logo.png" width={28} height={28} alt="" />
@@ -164,50 +164,55 @@ export default function App() {
             </VStack>
           </LayoutPanel>
         }
-        header={
-          <LayoutHeader hasDivider padding={3}>
-            <HStack vAlign="center" gap={2}>
-              <StackItem size="fill">
-                <Heading level={1}>{t(`nav.${page}`)}</Heading>
-              </StackItem>
-              <Text type="supporting" color="secondary">
-                {t(`pageHint.${page}`)}
-              </Text>
-            </HStack>
-          </LayoutHeader>
-        }
         content={
-          <LayoutContent role="main" padding={4}>
-            <VStack gap={4}>
-              {status.kill && (
-                <Banner
-                  status="error"
-                  title={t("kill.bannerTitle")}
-                  description={t("kill.bannerBody")}
-                  collapsible={false}
-                  endContent={
-                    <Button
-                      label={t("kill.resume")}
-                      clickAction={async () => {
-                        await api.kill(false);
-                        await refreshStatus();
-                      }}
+          <Layout
+            height="fill"
+            header={
+              <LayoutHeader hasDivider padding={3}>
+                <HStack vAlign="center" gap={2}>
+                  <StackItem size="fill">
+                    <Heading level={1}>{t(`nav.${page}`)}</Heading>
+                  </StackItem>
+                  <Text type="supporting" color="secondary">
+                    {t(`pageHint.${page}`)}
+                  </Text>
+                </HStack>
+              </LayoutHeader>
+            }
+            content={
+              <LayoutContent role="main" padding={4}>
+                <VStack gap={4}>
+                  {status.kill && (
+                    <Banner
+                      status="error"
+                      title={t("kill.bannerTitle")}
+                      description={t("kill.bannerBody")}
+                      collapsible={false}
+                      endContent={
+                        <Button
+                          label={t("kill.resume")}
+                          clickAction={async () => {
+                            await api.kill(false);
+                            await refreshStatus();
+                          }}
+                        />
+                      }
                     />
-                  }
-                />
-              )}
-              {status.state !== "connected" && page !== "connection" && (
-                <Banner
-                  status="warning"
-                  title={t("app.notConnectedTitle")}
-                  description={t("app.notConnectedBody")}
-                  collapsible={false}
-                  endContent={<Button label={t("app.openConnection")} onClick={() => go("connection")} />}
-                />
-              )}
-              <PageComponent />
-            </VStack>
-          </LayoutContent>
+                  )}
+                  {status.state !== "connected" && page !== "connection" && (
+                    <Banner
+                      status="warning"
+                      title={t("app.notConnectedTitle")}
+                      description={t("app.notConnectedBody")}
+                      collapsible={false}
+                      endContent={<Button label={t("app.openConnection")} onClick={() => go("connection")} />}
+                    />
+                  )}
+                  <PageComponent />
+                </VStack>
+              </LayoutContent>
+            }
+          />
         }
       />
     </AppCtx.Provider>

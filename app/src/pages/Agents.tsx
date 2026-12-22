@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
-import { Section } from "@astryxdesign/core/Section";
+import { Card } from "@astryxdesign/core/Card";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Code } from "@astryxdesign/core/Code";
 import { Button } from "@astryxdesign/core/Button";
@@ -62,7 +62,7 @@ export default function Agents() {
 
   return (
     <VStack gap={4}>
-      <Section>
+      <Card>
         <HStack gap={3} vAlign="center" wrap="wrap">
           <StackItem size="fill">
             <VStack gap={1}>
@@ -76,8 +76,8 @@ export default function Agents() {
           {mcpUrl && <CopyButton text={mcpUrl} label={t("common.copy")} />}
           <Button variant="primary" label={t("agents.new")} icon={<Icon icon={Plus} />} onClick={() => setCreating(true)} />
         </HStack>
-      </Section>
-      <Section padding={0}>
+      </Card>
+      <Card padding={0}>
         <Table
           data={sorted}
           idKey="id"
@@ -108,13 +108,13 @@ export default function Agents() {
             {
               key: "access",
               header: t("agents.access"),
-              width: pixel(150),
+              width: pixel(190),
               renderCell: (a: Agent) => <Badge label={a.can_write ? t("agents.readWrite") : t("agents.readOnly")} variant={a.can_write ? "orange" : "neutral"} />,
             },
             {
               key: "created_at",
               header: t("agents.created"),
-              width: pixel(180),
+              width: pixel(160),
               renderCell: (a: Agent) => (
                 <Text type="supporting">{a.revoked_at ? t("agents.revokedAt", { when: formatDateTime(a.revoked_at, lang) }) : formatDateTime(a.created_at, lang)}</Text>
               ),
@@ -135,7 +135,7 @@ export default function Agents() {
             />
           }
         />
-      </Section>
+      </Card>
 
       <CreateAgentDialog
         isOpen={creating}
@@ -148,10 +148,13 @@ export default function Agents() {
         }}
       />
 
-      <Dialog isOpen={token !== null} onOpenChange={(o) => !o && setToken(null)} purpose="form" width={720}>
+      <Dialog isOpen={token !== null} onOpenChange={(o) => !o && setToken(null)} purpose="form" width={780}>
         <VStack gap={3}>
           <DialogHeader title={t("agents.token.title", { name: token?.name ?? "" })} onOpenChange={(o) => !o && setToken(null)} />
-          {token && <AgentToken token={token.token} />}
+          {/* The window can be short: the snippets scroll, the button stays in view. */}
+          <VStack isScrollable height="min(520px, calc(100vh - 330px))" aria-label={t("agents.token.label")}>
+            {token && <AgentToken token={token.token} />}
+          </VStack>
           <HStack hAlign="end">
             <Button variant="primary" label={t("agents.token.done")} onClick={() => setToken(null)} />
           </HStack>

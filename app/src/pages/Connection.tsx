@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
-import { Section } from "@astryxdesign/core/Section";
+import { Card } from "@astryxdesign/core/Card";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
@@ -27,7 +27,7 @@ export default function Connection() {
 
   return (
     <VStack gap={4}>
-      <Section>
+      <Card>
         <VStack gap={3}>
           <HStack vAlign="center" gap={2} wrap="wrap">
             <Heading level={2}>{t("connection.whatsapp")}</Heading>
@@ -70,11 +70,11 @@ export default function Connection() {
             )}
           </HStack>
         </VStack>
-      </Section>
+      </Card>
       {needsQr && (
-        <Section>
+        <Card>
           <QrPanel onConnected={onConnected} />
-        </Section>
+        </Card>
       )}
       <AlertDialog
         isOpen={confirmLogout}

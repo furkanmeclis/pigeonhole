@@ -197,7 +197,9 @@ export const api = {
   status: async () => {
     const s = await request<Status>("GET", "/api/status");
     // Screenshot builds show a linked account without pairing a real one.
-    return DEMO ? { ...s, state: "connected" as const, phone: "+90 555 000 00 00" } : s;
+    return DEMO
+      ? { ...s, state: "connected" as const, phone: "+90 555 000 00 00", connected_since: new Date(Date.now() - 5 * 3600_000).toISOString() }
+      : s;
   },
   connect: () => request<{ state: WaState }>("POST", "/api/connect"),
   logout: () => request<{ ok: boolean }>("POST", "/api/logout"),

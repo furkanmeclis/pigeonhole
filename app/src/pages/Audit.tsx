@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
-import { Section } from "@astryxdesign/core/Section";
+import { Card } from "@astryxdesign/core/Card";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -126,7 +126,7 @@ export default function Audit() {
           </Text>
         </HStack>
       </HStack>
-      <Section padding={0}>
+      <Card padding={0}>
         <Table
           data={rows ?? []}
           idKey="id"
@@ -136,15 +136,29 @@ export default function Audit() {
             {
               key: "ts",
               header: t("audit.time"),
-              width: pixel(130),
+              width: pixel(84),
               renderCell: (e: AuditEntry) => (
                 <Text type="supporting" hasTabularNumbers>
                   {formatTime(e.ts, lang)}
                 </Text>
               ),
             },
-            { key: "actor", header: t("audit.actor"), width: pixel(130), renderCell: (e: AuditEntry) => <Text weight="medium">{actorLabel(e.actor)}</Text> },
-            { key: "action", header: t("audit.action"), width: pixel(170), renderCell: (e: AuditEntry) => <Text>{actionLabel(e.action)}</Text> },
+            { key: "actor", header: t("audit.actor"), width: pixel(120), renderCell: (e: AuditEntry) => <Text weight="medium">{actorLabel(e.actor)}</Text> },
+            {
+              key: "action",
+              header: t("audit.action"),
+              // Agent-provided text (hello client/purpose) is rendered as plain text, never HTML.
+              renderCell: (e: AuditEntry) => (
+                <VStack gap={0.5}>
+                  <Text>{actionLabel(e.action)}</Text>
+                  {e.detail && (
+                    <Text type="supporting" color="secondary" wordBreak="break-word">
+                      {e.detail}
+                    </Text>
+                  )}
+                </VStack>
+              ),
+            },
             {
               key: "target",
               header: t("audit.target"),
@@ -158,30 +172,25 @@ export default function Audit() {
             {
               key: "result",
               header: t("audit.result"),
-              width: pixel(150),
+              width: pixel(170),
               renderCell: (e: AuditEntry) =>
                 e.result === "attempt" ? (
                   <Tooltip content={t("audit.attemptHint")}>
-                    <Badge label={t("audit.results.attempt")} variant="info" />
+                    <VStack gap={0.5} hAlign="start">
+                      <Badge label={t("audit.results.attempt")} variant="info" />
+                      <Text type="supporting" color="secondary">
+                        {t("audit.notSent")}
+                      </Text>
+                    </VStack>
                   </Tooltip>
                 ) : (
                   <Badge label={i18n.exists(`audit.results.${e.result}`) ? t(`audit.results.${e.result}`) : e.result} variant={resultVariant(e.result)} />
                 ),
             },
-            {
-              key: "detail",
-              header: t("audit.detail"),
-              // Agent-provided text (hello client/purpose) is rendered as plain text, never HTML.
-              renderCell: (e: AuditEntry) => (
-                <Text type="supporting" color="secondary" wordBreak="break-word">
-                  {e.detail}
-                </Text>
-              ),
-            },
           ]}
           emptyState={<EmptyState title={rows ? t("audit.emptyTitle") : t("common.loading")} description={rows ? t("audit.emptyBody") : undefined} isCompact />}
         />
-      </Section>
+      </Card>
       {more && (
         <HStack hAlign="center">
           <Button label={t("audit.older")} clickAction={loadOlder} />

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { VStack } from "@astryxdesign/core/Layout";
-import { Section } from "@astryxdesign/core/Section";
+import { Card } from "@astryxdesign/core/Card";
 import { Text } from "@astryxdesign/core/Text";
 import { Table, pixel } from "@astryxdesign/core/Table";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -51,7 +51,7 @@ export default function Monitors() {
       <Text type="supporting" color="secondary" display="block">
         {t("monitors.lead")}
       </Text>
-      <Section padding={0}>
+      <Card padding={0}>
         <Table
           data={mons ?? []}
           idKey="id"
@@ -64,7 +64,7 @@ export default function Monitors() {
           ]}
           emptyState={<EmptyState title={t("monitors.emptyTitle")} description={t("monitors.emptyBody")} isCompact />}
         />
-      </Section>
+      </Card>
     </VStack>
   );
 }

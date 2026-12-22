@@ -35,3 +35,9 @@ export function errorText(e: unknown, t: TFunction): string {
 export function digits(s: string): string {
   return s.replace(/[^\d]/g, "");
 }
+
+/** Groups a +90 number as +90 555 000 00 00 for display; other numbers are returned as is. */
+export function formatPhone(pn: string): string {
+  const m = /^\+90(\d{3})(\d{3})(\d{2})(\d{2})$/.exec(pn);
+  return m ? `+90 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : pn;
+}
