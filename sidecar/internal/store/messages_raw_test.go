@@ -92,10 +92,15 @@ func TestSaveMessage_MutationKeepsSender(t *testing.T) {
 	const admin = "999@s.whatsapp.net"
 	db.SaveMessage(ctx, model.Event{ID: "m1", Chat: group, Sender: author, TS: now, Type: "text", Text: "hi"})
 	db.SaveMessage(ctx, model.Event{ID: "m2", Chat: group, Sender: author, TS: now, Type: "text", Text: "yo"})
-	if err := db.SaveMessage(ctx, model.Event{ID: "m1", Chat: group, Sender: admin, TS: now, Type: "revoke", Revoked: true}); err != nil {
-		t.Fatal(err)
+	// Mutations by someone else (admin status is not known to the store) are ignored.
+	if err := db.SaveMessage(ctx, model.Event{ID: "m1", Chat: group, Sender: admin, TS: now, Type: "revoke", Revoked: true}); !errors.Is(err, ErrIgnored) {
+		t.Fatalf("err=%v", err)
 	}
-	if err := db.SaveMessage(ctx, model.Event{ID: "m2", Chat: group, Sender: admin, TS: now, Type: "edit", Text: "x", Edited: true}); err != nil {
+	if err := db.SaveMessage(ctx, model.Event{ID: "m2", Chat: group, Sender: admin, TS: now, Type: "edit", Text: "x", Edited: true}); !errors.Is(err, ErrIgnored) {
+		t.Fatalf("err=%v", err)
+	}
+	// The author's own edit keeps the sender too.
+	if err := db.SaveMessage(ctx, model.Event{ID: "m2", Chat: group, Sender: author, TS: now, Type: "edit", Text: "x", Edited: true}); err != nil {
 		t.Fatal(err)
 	}
 	h, _ := db.History(ctx, group, time.Time{}, 10)

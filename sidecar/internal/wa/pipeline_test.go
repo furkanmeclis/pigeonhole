@@ -3,6 +3,7 @@ package wa
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -334,5 +335,16 @@ func TestPipeline_HistoryLIDMappingsStoredFirst(t *testing.T) {
 	want := []string{"map 444555666@lid=905557776655@s.whatsapp.net", allowedPN}
 	if len(order) != 2 || order[0] != want[0] || order[1] != want[1] {
 		t.Fatalf("order %v want %v", order, want)
+	}
+}
+
+func TestPipeline_IgnoredMutationNotPublished(t *testing.T) {
+	p, _, s, h := newPipe()
+	s.err = fmt.Errorf("wrapped: %w", store.ErrIgnored)
+	ev := evIn(allowedPN, allowedPN, "x")
+	ev.Type, ev.Edited = "edit", true
+	p.Ingest(ctx(), ev, jid(allowedPN))
+	if len(h.pubs) != 0 {
+		t.Fatalf("ignored mutation published: %+v", h.pubs)
 	}
 }
