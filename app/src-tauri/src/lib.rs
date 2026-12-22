@@ -50,7 +50,10 @@ fn exit_on_signal(app: tauri::AppHandle) {
     #[cfg(unix)]
     tauri::async_runtime::spawn(async move {
         use tokio::signal::unix::{signal, SignalKind};
-        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
+        let (Ok(mut term), Ok(mut int)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::interrupt()),
+        ) else {
             log::error!("cannot install signal handlers");
             return;
         };
@@ -69,7 +72,10 @@ fn allowed_navigation(url: &tauri::Url) -> bool {
     matches!(
         (url.scheme(), url.host_str(), url.port()),
         ("tauri", Some("localhost"), None) | ("http" | "https", Some("tauri.localhost"), None)
-    ) || (dev && url.scheme() == "http" && url.host_str() == Some("localhost") && url.port() == Some(1420))
+    ) || (dev
+        && url.scheme() == "http"
+        && url.host_str() == Some("localhost")
+        && url.port() == Some(1420))
 }
 
 fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
@@ -77,7 +83,10 @@ fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .on_navigation(|_, url| {
             let ok = allowed_navigation(url);
             if !ok {
-                log::warn!("blocked navigation to {}", url.origin().ascii_serialization());
+                log::warn!(
+                    "blocked navigation to {}",
+                    url.origin().ascii_serialization()
+                );
             }
             ok
         })

@@ -113,7 +113,10 @@ where
 /// Truncates to at most `max` characters, ending with "…" when shortened. Control
 /// characters become spaces (menu items are single-line).
 pub fn truncate(s: &str, max: usize) -> String {
-    let s: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let s: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     if s.chars().count() <= max {
         return s;
     }
@@ -126,24 +129,77 @@ pub fn truncate(s: &str, max: usize) -> String {
 /// (see the locking rule in sidecar.rs).
 fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
-    menu.append(&MenuItem::with_id(app, "status", m.status_line(), false, None::<&str>)?)?;
-    let monitors = if m.sidecar_ready { m.monitors.to_string() } else { "–".into() };
-    menu.append(&MenuItem::with_id(app, "monitors", format!("Açık monitör: {monitors}"), false, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "status",
+        m.status_line(),
+        false,
+        None::<&str>,
+    )?)?;
+    let monitors = if m.sidecar_ready {
+        m.monitors.to_string()
+    } else {
+        "–".into()
+    };
+    menu.append(&MenuItem::with_id(
+        app,
+        "monitors",
+        format!("Açık monitör: {monitors}"),
+        false,
+        None::<&str>,
+    )?)?;
     if m.already_running {
-        menu.append(&MenuItem::with_id(app, ID_RETRY, "Yeniden dene", true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            ID_RETRY,
+            "Yeniden dene",
+            true,
+            None::<&str>,
+        )?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     if m.audit.is_empty() {
-        menu.append(&MenuItem::with_id(app, "audit-empty", "Kayıt yok", false, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            "audit-empty",
+            "Kayıt yok",
+            false,
+            None::<&str>,
+        )?)?;
     }
     for (i, e) in m.audit.iter().take(AUDIT_LINES).enumerate() {
         let line = format_audit_line(e, &chrono::Local);
-        menu.append(&MenuItem::with_id(app, format!("audit-{i}"), line, false, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            format!("audit-{i}"),
+            line,
+            false,
+            None::<&str>,
+        )?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&CheckMenuItem::with_id(app, ID_KILL, "Gönderimi durdur", m.sidecar_ready, m.kill, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, ID_OPEN, "Pencereyi aç", true, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, ID_QUIT, "Çıkış", true, None::<&str>)?)?;
+    menu.append(&CheckMenuItem::with_id(
+        app,
+        ID_KILL,
+        "Gönderimi durdur",
+        m.sidecar_ready,
+        m.kill,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        ID_OPEN,
+        "Pencereyi aç",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        ID_QUIT,
+        "Çıkış",
+        true,
+        None::<&str>,
+    )?)?;
     Ok(menu)
 }
 
@@ -177,9 +233,18 @@ pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
     Ok(())
 }
 
-fn render(app: &AppHandle, tray: &TrayIcon, shared: &Shared, last: &mut Option<IconState>) -> tauri::Result<()> {
+fn render(
+    app: &AppHandle,
+    tray: &TrayIcon,
+    shared: &Shared,
+    last: &mut Option<IconState>,
+) -> tauri::Result<()> {
     let snap = shared.tray_snapshot(); // lock released here, before any tauri call
-    let (menu, state, status) = (build_menu(app, &snap)?, snap.icon_state(), snap.status_line());
+    let (menu, state, status) = (
+        build_menu(app, &snap)?,
+        snap.icon_state(),
+        snap.status_line(),
+    );
     tray.set_menu(Some(menu))?;
     if *last != Some(state) {
         tray.set_icon_templated(Some(icon(state)?))?;
@@ -237,8 +302,16 @@ mod tests {
     #[test]
     fn audit_line_format() {
         let ist = FixedOffset::east_opt(3 * 3600).unwrap();
-        let e = entry("2026-12-22T10:05:09.123456Z", "claude-code", "send_text", "905551112233@s.whatsapp.net");
-        assert_eq!(format_audit_line(&e, &ist), "13:05 claude-code · send_text · 905551112233@s.whatsapp.net");
+        let e = entry(
+            "2026-12-22T10:05:09.123456Z",
+            "claude-code",
+            "send_text",
+            "905551112233@s.whatsapp.net",
+        );
+        assert_eq!(
+            format_audit_line(&e, &ist),
+            "13:05 claude-code · send_text · 905551112233@s.whatsapp.net"
+        );
         let e = entry("2026-12-22T23:59:00+03:00", "user", "kill_switch", "");
         assert_eq!(format_audit_line(&e, &ist), "23:59 user · kill_switch");
         let e = entry("bogus", "user", "x", "");
@@ -248,7 +321,12 @@ mod tests {
     #[test]
     fn audit_line_truncation() {
         let utc = FixedOffset::east_opt(0).unwrap();
-        let e = entry("2026-12-22T10:00:00Z", "ajan-çok-uzun-adlı", "send_media", &"ğ".repeat(80));
+        let e = entry(
+            "2026-12-22T10:00:00Z",
+            "ajan-çok-uzun-adlı",
+            "send_media",
+            &"ğ".repeat(80),
+        );
         let line = format_audit_line(&e, &utc);
         assert_eq!(line.chars().count(), 60);
         assert!(line.ends_with('…'));
@@ -269,8 +347,16 @@ mod tests {
             ("connected", IconState::Connected, "WhatsApp: Bağlı"),
             ("connecting", IconState::Connecting, "WhatsApp: Bağlanıyor…"),
             ("waiting_qr", IconState::Qr, "WhatsApp: QR bekliyor"),
-            ("disconnected", IconState::Disconnected, "WhatsApp: Bağlı değil"),
-            ("logged_out", IconState::Disconnected, "WhatsApp: Oturum kapalı"),
+            (
+                "disconnected",
+                IconState::Disconnected,
+                "WhatsApp: Bağlı değil",
+            ),
+            (
+                "logged_out",
+                IconState::Disconnected,
+                "WhatsApp: Oturum kapalı",
+            ),
         ] {
             m.state = s.into();
             assert_eq!(m.icon_state(), i, "{s}");
@@ -279,7 +365,12 @@ mod tests {
         m.already_running = true;
         assert_eq!(m.icon_state(), IconState::Disconnected);
         assert_eq!(m.status_line(), "Pigeonhole zaten çalışıyor");
-        for s in [IconState::Connected, IconState::Connecting, IconState::Qr, IconState::Disconnected] {
+        for s in [
+            IconState::Connected,
+            IconState::Connecting,
+            IconState::Qr,
+            IconState::Disconnected,
+        ] {
             assert!(icon(s).is_ok());
         }
     }

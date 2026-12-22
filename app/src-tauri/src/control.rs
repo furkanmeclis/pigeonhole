@@ -124,8 +124,15 @@ impl SseParser {
             let line = line.trim_end_matches(['\n', '\r']);
             if line.is_empty() {
                 if !self.data.is_empty() {
-                    let event = if self.event.is_empty() { "message".to_string() } else { std::mem::take(&mut self.event) };
-                    out.push(SseEvent { event, data: self.data.join("\n") });
+                    let event = if self.event.is_empty() {
+                        "message".to_string()
+                    } else {
+                        std::mem::take(&mut self.event)
+                    };
+                    out.push(SseEvent {
+                        event,
+                        data: self.data.join("\n"),
+                    });
                 }
                 self.event.clear();
                 self.data.clear();
@@ -263,13 +270,20 @@ mod tests {
     #[test]
     fn sse_parser_events_and_heartbeat() {
         let mut p = SseParser::default();
-        let mut got = p.push(b"event: state\ndata: {\"state\":\"connected\"}\n\n: heartbeat\n\nevent: moni");
+        let mut got =
+            p.push(b"event: state\ndata: {\"state\":\"connected\"}\n\n: heartbeat\n\nevent: moni");
         got.extend(p.push(b"tors\r\ndata: {\"count\":2}\r\n\r\n"));
         assert_eq!(
             got,
             vec![
-                SseEvent { event: "state".into(), data: "{\"state\":\"connected\"}".into() },
-                SseEvent { event: "monitors".into(), data: "{\"count\":2}".into() },
+                SseEvent {
+                    event: "state".into(),
+                    data: "{\"state\":\"connected\"}".into()
+                },
+                SseEvent {
+                    event: "monitors".into(),
+                    data: "{\"count\":2}".into()
+                },
             ]
         );
     }
@@ -277,25 +291,61 @@ mod tests {
     #[test]
     fn apply_updates_model() {
         let mut m = crate::tray::TrayModel::default();
-        apply(&mut m, &SseEvent { event: "state".into(), data: "{\"state\":\"waiting_qr\"}".into() });
-        apply(&mut m, &SseEvent { event: "monitors".into(), data: "{\"count\":3}".into() });
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "state".into(),
+                data: "{\"state\":\"waiting_qr\"}".into(),
+            },
+        );
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "monitors".into(),
+                data: "{\"count\":3}".into(),
+            },
+        );
         let a = r#"{"id":1,"ts":"2026-12-22T10:00:00Z","actor":"user","action":"kill_switch","target":"","result":"ok","detail":"on"}"#;
-        apply(&mut m, &SseEvent { event: "audit".into(), data: a.into() });
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "audit".into(),
+                data: a.into(),
+            },
+        );
         assert_eq!(m.state, "waiting_qr");
         assert_eq!(m.monitors, 3);
         assert!(m.kill);
         assert_eq!(m.audit.len(), 1);
         for _ in 0..20 {
-            apply(&mut m, &SseEvent { event: "audit".into(), data: a.replace("\"on\"", "\"off\"") });
+            apply(
+                &mut m,
+                &SseEvent {
+                    event: "audit".into(),
+                    data: a.replace("\"on\"", "\"off\""),
+                },
+            );
         }
         assert!(!m.kill);
         assert_eq!(m.audit.len(), AUDIT_LINES);
         // A failed kill_switch attempt must not change the state.
         let failed = r#"{"id":2,"ts":"2026-12-22T10:00:00Z","actor":"user","action":"kill_switch","target":"","result":"error","detail":"on (not persisted)"}"#;
-        apply(&mut m, &SseEvent { event: "audit".into(), data: failed.into() });
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "audit".into(),
+                data: failed.into(),
+            },
+        );
         assert!(!m.kill);
         let failed_on = failed.replace("on (not persisted)", "on");
-        apply(&mut m, &SseEvent { event: "audit".into(), data: failed_on });
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "audit".into(),
+                data: failed_on,
+            },
+        );
         assert!(!m.kill);
     }
 }

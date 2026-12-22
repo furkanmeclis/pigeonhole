@@ -27,7 +27,12 @@ pub const KEYCHAIN_ACCOUNT: &str = "control-token";
 const TOKEN_ENV: &str = "PIGEONHOLE_CONTROL_TOKEN";
 /// Exact sidecar arguments. `--exit-on-stdin-eof` makes the sidecar stop when our end of
 /// its stdin pipe closes, i.e. when this process dies for any reason.
-pub const SIDECAR_ARGS: [&str; 4] = ["serve", "--control-token-env", TOKEN_ENV, "--exit-on-stdin-eof"];
+pub const SIDECAR_ARGS: [&str; 4] = [
+    "serve",
+    "--control-token-env",
+    TOKEN_ENV,
+    "--exit-on-stdin-eof",
+];
 /// `pigeonholed serve` exit code: another instance holds the data directory lock.
 pub const EXIT_ALREADY_RUNNING: i32 = 3;
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -231,7 +236,8 @@ pub fn parse_runtime(s: &str) -> Option<(Ports, u32)> {
 fn data_home() -> Option<PathBuf> {
     match std::env::var_os("PIGEONHOLE_HOME") {
         Some(h) if !h.is_empty() => Some(PathBuf::from(h)),
-        _ => std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/Pigeonhole")),
+        _ => std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join("Library/Application Support/Pigeonhole")),
     }
 }
 
@@ -250,7 +256,11 @@ pub struct Backoff {
 
 impl Backoff {
     pub fn new(min: u64, max: u64) -> Self {
-        Backoff { next: min, min, max }
+        Backoff {
+            next: min,
+            min,
+            max,
+        }
     }
 
     pub fn next_delay(&mut self) -> Duration {
@@ -353,7 +363,10 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
             match tokio::time::timeout_at(deadline, rx.recv()).await {
                 Ok(ev) => ev,
                 Err(_) => {
-                    log::error!("sidecar sent no ready line within {}s; killing it", READY_TIMEOUT.as_secs());
+                    log::error!(
+                        "sidecar sent no ready line within {}s; killing it",
+                        READY_TIMEOUT.as_secs()
+                    );
                     let child = shared.child().take();
                     if let Some(c) = child {
                         let _ = c.kill();
@@ -371,7 +384,11 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
                 match parse_ready(&line) {
                     Some(p) if !ready => {
                         ready = true;
-                        log::info!("sidecar ready: mcp_port={} control_port={}", p.mcp_port, p.control_port);
+                        log::info!(
+                            "sidecar ready: mcp_port={} control_port={}",
+                            p.mcp_port,
+                            p.control_port
+                        );
                         shared.set_ports(Some(p));
                         let _ = app.emit("sidecar-state", serde_json::json!({ "ready": true }));
                     }
@@ -383,7 +400,11 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
             }
             CommandEvent::Error(e) => log::error!("sidecar error: {e}"),
             CommandEvent::Terminated(t) => {
-                log::warn!("sidecar terminated (code {:?}, signal {:?})", t.code, t.signal);
+                log::warn!(
+                    "sidecar terminated (code {:?}, signal {:?})",
+                    t.code,
+                    t.signal
+                );
                 if !ready && t.code == Some(EXIT_ALREADY_RUNNING) {
                     outcome = Outcome::AlreadyRunning;
                 }
@@ -402,7 +423,11 @@ async fn adopt(shared: &Shared) -> bool {
     let Some(path) = data_home().map(|h| h.join("runtime.json")) else {
         return false;
     };
-    let Some((ports, pid)) = std::fs::read_to_string(&path).ok().as_deref().and_then(parse_runtime) else {
+    let Some((ports, pid)) = std::fs::read_to_string(&path)
+        .ok()
+        .as_deref()
+        .and_then(parse_runtime)
+    else {
         log::warn!("adopt: no usable runtime.json");
         return false;
     };
@@ -421,7 +446,11 @@ async fn adopt(shared: &Shared) -> bool {
         }
         *a = Some(pid);
     }
-    log::info!("adopted running sidecar (pid {pid}): mcp_port={} control_port={}", ports.mcp_port, ports.control_port);
+    log::info!(
+        "adopted running sidecar (pid {pid}): mcp_port={} control_port={}",
+        ports.mcp_port,
+        ports.control_port
+    );
     shared.set_ports(Some(ports));
     true
 }
@@ -471,7 +500,10 @@ pub fn shutdown(shared: &Shared) {
         }
         let child = shared.child().take();
         if let Some(c) = child {
-            log::warn!("sidecar did not stop within {}s; killing it", STOP_GRACE.as_secs());
+            log::warn!(
+                "sidecar did not stop within {}s; killing it",
+                STOP_GRACE.as_secs()
+            );
             let _ = c.kill();
         }
     } else if let Some(pid) = adopted {
@@ -483,7 +515,10 @@ pub fn shutdown(shared: &Shared) {
         if wait_until(|| !pid_alive(pid)) {
             log::info!("adopted sidecar stopped");
         } else {
-            log::warn!("adopted sidecar did not stop within {}s; killing it", STOP_GRACE.as_secs());
+            log::warn!(
+                "adopted sidecar did not stop within {}s; killing it",
+                STOP_GRACE.as_secs()
+            );
             unsafe {
                 libc::kill(pid as libc::pid_t, libc::SIGKILL);
             }
@@ -519,11 +554,26 @@ mod tests {
     fn ready_line() {
         assert_eq!(
             parse_ready("{\"ready\":true,\"mcp_port\":47821,\"control_port\":47822}\n"),
-            Some(Ports { mcp_port: 47821, control_port: 47822 })
+            Some(Ports {
+                mcp_port: 47821,
+                control_port: 47822
+            })
         );
-        assert_eq!(parse_ready("  {\"control_port\":2,\"mcp_port\":1,\"ready\":true}"), Some(Ports { mcp_port: 1, control_port: 2 }));
-        assert_eq!(parse_ready("{\"ready\":false,\"mcp_port\":1,\"control_port\":2}"), None);
-        assert_eq!(parse_ready("{\"ready\":true,\"mcp_port\":0,\"control_port\":2}"), None);
+        assert_eq!(
+            parse_ready("  {\"control_port\":2,\"mcp_port\":1,\"ready\":true}"),
+            Some(Ports {
+                mcp_port: 1,
+                control_port: 2
+            })
+        );
+        assert_eq!(
+            parse_ready("{\"ready\":false,\"mcp_port\":1,\"control_port\":2}"),
+            None
+        );
+        assert_eq!(
+            parse_ready("{\"ready\":true,\"mcp_port\":0,\"control_port\":2}"),
+            None
+        );
         assert_eq!(parse_ready("{\"ready\":true}"), None);
         assert_eq!(parse_ready("{\"level\":\"info\",\"message\":\"hi\"}"), None);
         assert_eq!(parse_ready("ready"), None);
@@ -534,9 +584,18 @@ mod tests {
     fn runtime_file() {
         assert_eq!(
             parse_runtime(r#"{"mcp_port":47821,"control_port":47822,"pid":123,"version":"x"}"#),
-            Some((Ports { mcp_port: 47821, control_port: 47822 }, 123))
+            Some((
+                Ports {
+                    mcp_port: 47821,
+                    control_port: 47822
+                },
+                123
+            ))
         );
-        assert_eq!(parse_runtime(r#"{"mcp_port":47821,"control_port":47822}"#), None);
+        assert_eq!(
+            parse_runtime(r#"{"mcp_port":47821,"control_port":47822}"#),
+            None
+        );
         assert_eq!(parse_runtime("garbage"), None);
     }
 
@@ -544,13 +603,23 @@ mod tests {
     fn token_format() {
         let t = generate_token();
         assert_eq!(t.len(), 43);
-        assert!(t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        assert!(t
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
         assert_ne!(t, generate_token());
     }
 
     #[test]
     fn sidecar_args() {
-        assert_eq!(SIDECAR_ARGS, ["serve", "--control-token-env", "PIGEONHOLE_CONTROL_TOKEN", "--exit-on-stdin-eof"]);
+        assert_eq!(
+            SIDECAR_ARGS,
+            [
+                "serve",
+                "--control-token-env",
+                "PIGEONHOLE_CONTROL_TOKEN",
+                "--exit-on-stdin-eof"
+            ]
+        );
     }
 
     #[test]
