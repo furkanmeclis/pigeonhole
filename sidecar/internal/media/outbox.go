@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // MaxBytes is the maximum media size (file or decoded inline payload).
@@ -87,7 +86,7 @@ func checkInfo(st os.FileInfo) error {
 	if st.Size() > MaxBytes {
 		return ErrTooLarge
 	}
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok && uint64(sys.Nlink) > 1 {
+	if hardLinked(st) {
 		return ErrHardLink
 	}
 	return nil
@@ -106,10 +105,6 @@ func ReadAll(f *os.File, size int64) ([]byte, error) {
 		return nil, ErrTooLarge
 	}
 	return data, nil
-}
-
-func openNoFollow(p string) (*os.File, error) {
-	return os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 }
 
 // Open resolves path inside outboxDir and opens it read-only with O_NOFOLLOW,
