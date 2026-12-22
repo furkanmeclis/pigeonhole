@@ -238,6 +238,9 @@ pub fn start_events(shared: Arc<Shared>) {
                     if let Err(e) = r {
                         log::warn!("control events: {e}");
                     }
+                    // Without the stream the pending list cannot be kept current; drop it
+                    // rather than show a stale attention dot (the reconnect sends it again).
+                    shared.update_tray(|m| m.pending.clear());
                     let d = backoff.next_delay();
                     tokio::select! {
                         _ = tokio::time::sleep(d) => {}

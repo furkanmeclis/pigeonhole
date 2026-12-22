@@ -1,10 +1,11 @@
 //! Menu-bar (macOS) / notification-area (Windows) icon. Left click toggles the popover panel
 //! (the "tray" webview window, see popover.rs); right click opens a short native menu (open
 //! window, kill switch, quit). The menu and tooltip are rebuilt from `TrayModel` whenever it
-//! changes, at most twice per second. While an agent waits for approval the icon carries a dot
-//! and the menu and tooltip say so. System notifications (connection requests, keyword alerts,
-//! the end-of-day summary) are opt-in: the `system_notifications` setting, off by default.
-//! Clicking one opens the panel.
+//! changes, at most twice per second. The icon carries a dot only while something needs the
+//! owner (`TrayModel::attention`): an agent waiting for approval, the kill switch on, WhatsApp
+//! not connected (QR scan, logged out, disconnected) or another instance in the way. System
+//! notifications (connection requests, keyword alerts, the end-of-day summary) are opt-in: the
+//! `system_notifications` setting, off by default. Clicking one opens the panel.
 //!
 //! macOS draws the glyphs as template images in the menu bar's colour. Windows has no template
 //! images, so there the glyph is tinted for the taskbar (white on a dark taskbar, near-black on
@@ -94,9 +95,28 @@ impl TrayModel {
         self.lang.strings()
     }
 
-    /// A request is pending: the icon gets its attention dot.
-    pub fn attention(&self) -> bool {
+    /// Agents are waiting for the owner's approval.
+    pub fn has_pending(&self) -> bool {
         self.sidecar_ready && !self.pending.is_empty()
+    }
+
+    /// The icon gets its attention dot only while something needs the owner: a pending
+    /// connection request, the kill switch on, WhatsApp waiting for a QR scan, logged out or
+    /// disconnected, or another instance blocking ours. Not while the service starts or
+    /// WhatsApp (re)connects, and never just because the app runs.
+    pub fn attention(&self) -> bool {
+        if self.already_running {
+            return true;
+        }
+        if !self.sidecar_ready {
+            return false;
+        }
+        self.has_pending()
+            || self.kill
+            || matches!(
+                self.state.as_str(),
+                "waiting_qr" | "logged_out" | "disconnected"
+            )
     }
 
     pub fn status_line(&self) -> String {
@@ -269,7 +289,7 @@ fn wants(m: &TrayModel, r: &PendingRequest) -> String {
 fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>> {
     let t = m.t();
     let menu = Menu::new(app)?;
-    if m.attention() {
+    if m.has_pending() {
         // Newest first, like the panel; one item is enough: the panel lists them all.
         if let Some(r) = m.pending.last() {
             menu.append(&MenuItem::with_id(
@@ -321,7 +341,7 @@ fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>>
 /// "Pigeonhole — WhatsApp: Connected" (hover text of the menu-bar icon).
 fn tooltip(m: &TrayModel) -> String {
     let base = format!("Pigeonhole — {}", m.status_line());
-    if m.attention() {
+    if m.has_pending() {
         let n = m.pending.len().to_string();
         format!("{base}\n{}", m.t().connect_pending.replace("{n}", &n))
     } else {
@@ -672,6 +692,53 @@ mod tests {
         m.pending.push(req("r3", "x"));
         m.sidecar_ready = false;
         assert!(!m.attention());
+    }
+
+    #[test]
+    fn attention_dot_only_when_the_owner_is_needed() {
+        let mut m = TrayModel {
+            sidecar_ready: true,
+            state: "connected".into(),
+            ..Default::default()
+        };
+        // Connected, nothing pending, kill switch off: no dot, whatever else is set.
+        m.monitors = 3;
+        m.notifications = true;
+        m.alerts.push(KeywordAlert {
+            chat: "Ali".into(),
+            keyword: "acil".into(),
+        });
+        m.daily = Some(DailyReport::default());
+        assert!(!m.attention());
+        // Starting up or (re)connecting is not the owner's business.
+        for s in ["connecting", ""] {
+            m.state = s.into();
+            assert!(!m.attention(), "{s:?}");
+        }
+        m.sidecar_ready = false;
+        m.state = "disconnected".into();
+        assert!(!m.attention(), "service starting");
+        m.sidecar_ready = true;
+        // Each of these needs the owner.
+        for s in ["waiting_qr", "logged_out", "disconnected"] {
+            m.state = s.into();
+            assert!(m.attention(), "{s}");
+        }
+        m.state = "connected".into();
+        m.kill = true;
+        assert!(m.attention(), "kill switch on");
+        m.kill = false;
+        m.pending.push(req("r1", "Codex"));
+        assert!(m.attention(), "pending request");
+        assert!(m.has_pending());
+        m.pending.clear();
+        assert!(!m.attention());
+        m.already_running = true;
+        assert!(m.attention(), "another instance");
+        // The tooltip only counts agents when there are some.
+        m.already_running = false;
+        m.kill = true;
+        assert_eq!(tooltip(&m), "Pigeonhole — WhatsApp: Connected");
     }
 
     #[test]
