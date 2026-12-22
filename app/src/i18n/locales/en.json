@@ -338,5 +338,11 @@
     "attemptShort": "not necessarily sent",
     "resumeTitle": "Resume sending?",
     "resumeBody": "Agents with write access can send messages again, within the limits."
+  },
+  "contextMenu": {
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "selectAll": "Select All"
   }
 }

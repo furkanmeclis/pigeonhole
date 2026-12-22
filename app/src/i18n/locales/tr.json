@@ -338,5 +338,11 @@
     "attemptShort": "gönderildiği kesin değil",
     "resumeTitle": "Gönderim sürdürülsün mü?",
     "resumeBody": "Yazma izni olan agent'lar limitler içinde yeniden mesaj gönderebilir."
+  },
+  "contextMenu": {
+    "cut": "Kes",
+    "copy": "Kopyala",
+    "paste": "Yapıştır",
+    "selectAll": "Tümünü Seç"
   }
 }
