@@ -48,6 +48,8 @@ type mon struct {
 	opened, last       time.Time
 	buf                []model.Event
 	dropped            int
+	excludeOwn         bool   // drop from_me events (Options.ExcludeOwn)
+	cursor             string // last event id handed to the agent (SetCursor)
 	waiting            bool
 	closed             bool
 	notify             chan struct{} // cap 1, signalled on publish
@@ -78,10 +80,21 @@ func newID() string {
 	return "mon_" + hex.EncodeToString(b)
 }
 
-// Open creates a monitor. An agent may hold at most MaxPerAgent monitors; when
+// Options configure a monitor.
+type Options struct {
+	// ExcludeOwn drops events with FromMe set (they are still stored and audited elsewhere).
+	ExcludeOwn bool
+}
+
+// Open creates a monitor with default options (own messages included). See OpenWith.
+func (h *Hub) Open(agentID, projectID string) string {
+	return h.OpenWith(agentID, projectID, Options{})
+}
+
+// OpenWith creates a monitor. An agent may hold at most MaxPerAgent monitors; when
 // exceeded, that agent's least-recently-used monitor is closed (its waiter, if
 // any, gets ErrClosed).
-func (h *Hub) Open(agentID, projectID string) string {
+func (h *Hub) OpenWith(agentID, projectID string, o Options) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var mine []*mon
@@ -103,7 +116,7 @@ func (h *Hub) Open(agentID, projectID string) string {
 	}
 	now := h.clock()
 	h.seq++
-	m := &mon{id: newID(), agent: agentID, project: projectID, seq: h.seq, opened: now, last: now,
+	m := &mon{id: newID(), agent: agentID, project: projectID, seq: h.seq, opened: now, last: now, excludeOwn: o.ExcludeOwn,
 		notify: make(chan struct{}, 1), done: make(chan struct{})}
 	h.mons[m.id] = m
 	return m.id
@@ -124,6 +137,9 @@ func (h *Hub) Publish(ev model.Event, projectIDs []string) {
 		if _, ok := set[m.project]; !ok {
 			continue
 		}
+		if m.excludeOwn && ev.FromMe {
+			continue
+		}
 		if len(m.buf) >= BufferSize {
 			// Drop the oldest by re-slicing (O(1)); the dropped slots are zeroed so their
 			// events can be collected, and append reallocates only occasionally (amortized
@@ -139,6 +155,66 @@ func (h *Hub) Publish(ev model.Event, projectIDs []string) {
 		default:
 		}
 	}
+}
+
+// Prepend queues evs (oldest first) ahead of the monitor's buffered live events, e.g. events
+// replayed from storage on open. Own events are filtered like Publish does, and an event
+// already buffered (same chat, id and type) is skipped. Returns how many were queued; 0 if
+// the monitor does not exist. The buffer may exceed BufferSize until the next Publish.
+func (h *Hub) Prepend(monitorID string, evs []model.Event) int {
+	type key struct{ chat, id, typ string }
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m, ok := h.mons[monitorID]
+	if !ok {
+		return 0
+	}
+	have := make(map[key]struct{}, len(m.buf))
+	for _, e := range m.buf {
+		have[key{e.Chat, e.ID, e.Type}] = struct{}{}
+	}
+	add := make([]model.Event, 0, len(evs)+len(m.buf))
+	for _, e := range evs {
+		if m.excludeOwn && e.FromMe {
+			continue
+		}
+		if _, dup := have[key{e.Chat, e.ID, e.Type}]; dup {
+			continue
+		}
+		add = append(add, e)
+	}
+	n := len(add)
+	if n == 0 {
+		return 0
+	}
+	m.buf = append(add, m.buf...)
+	select {
+	case m.notify <- struct{}{}:
+	default:
+	}
+	return n
+}
+
+// SetCursor records the id of the last event handed to the agent; "" keeps the current one.
+func (h *Hub) SetCursor(monitorID, id string) {
+	if id == "" {
+		return
+	}
+	h.mu.Lock()
+	if m, ok := h.mons[monitorID]; ok {
+		m.cursor = id
+	}
+	h.mu.Unlock()
+}
+
+// Cursor returns the id of the last event handed to the agent ("" if none yet or unknown).
+func (h *Hub) Cursor(monitorID string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if m, ok := h.mons[monitorID]; ok {
+		return m.cursor
+	}
+	return ""
 }
 
 func clampWait(d time.Duration) time.Duration {

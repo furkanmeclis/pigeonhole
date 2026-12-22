@@ -75,14 +75,16 @@ const (
 
 const instructions = `Pigeonhole: scoped access to the user's WhatsApp chats.
 1) Call hello(client, purpose) first in every session.
-2) list_projects shows the projects and chats you may use.
+2) list_projects shows the projects and chats you may use. Use the ` + "`chat`" + ` value from list_projects as is.
 3) To follow new messages: open_monitor(project_id), then loop wait_for_messages(monitor_id); close_monitor when done.
+   Keep the cursor of the last wait_for_messages: if the monitor expired (10 minutes idle), call open_monitor with since=<cursor> so no message is lost.
 You can only see and write to chats of your granted projects; sends are rate limited and audited.
 ---
 Pigeonhole: kullanıcının WhatsApp sohbetlerine kapsamlı erişim.
 1) Her oturumda önce hello(client, purpose) çağırın.
-2) list_projects kullanabileceğiniz proje ve sohbetleri gösterir.
+2) list_projects kullanabileceğiniz proje ve sohbetleri gösterir. list_projects içindeki ` + "`chat`" + ` değerini olduğu gibi kullanın.
 3) Yeni mesajları izlemek için: open_monitor(project_id), ardından döngüde wait_for_messages(monitor_id); bitince close_monitor.
+   Son wait_for_messages yanıtındaki cursor değerini saklayın: monitör süresi dolduysa (10 dakika boşta) open_monitor'u since=<cursor> ile çağırın, mesaj kaçmaz.
 Yalnız yetkili projelerinizin sohbetlerini görür ve yazabilirsiniz; gönderimler sınırlı ve kayıt altındadır.`
 
 type ctxKey int

@@ -190,16 +190,20 @@ MCP server configuration lives.
 | Tool                | What it does                                                                    |
 |---------------------|---------------------------------------------------------------------------------|
 | `hello`             | Introduce the session (required first call). Returns projects, write permission and limits. |
-| `list_projects`     | List the agent's projects and their member chats.                               |
-| `open_monitor`      | Open a monitor on a project and return a `monitor_id`.                          |
-| `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s).                    |
-| `close_monitor`     | Close a monitor. Monitors idle for 10 minutes close on their own.               |
+| `list_projects`     | List the agent's projects and their member chats. Each member has a `chat` value that every other tool accepts as is. |
+| `open_monitor`      | Open a monitor on a project and return a `monitor_id`. Optional `since` (a message id or an RFC 3339 time) first replays stored messages after that point, up to 500; optional `include_own: false` hides messages sent from the linked account. |
+| `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s). Returns a `cursor` (the last delivered event id). |
+| `close_monitor`     | Close a monitor. Monitors idle for 10 minutes close on their own; reopen with `since` set to the last `cursor` to miss nothing. |
 | `get_history`       | Stored message history of a chat in one of the agent's projects.                |
 | `get_media`         | Download a message's media. Images up to 5 MB inline, otherwise a local path.   |
-| `send_message`      | Send text, optionally as a reply. Rate limited.                                 |
-| `send_reaction`     | React to a message with an emoji (empty emoji removes it). Rate limited.        |
-| `send_media`        | Send an image, video, audio or document from base64 data or the outbox folder. Rate limited. |
-| `mark_read`         | Send a read receipt. Only when explicitly called.                               |
+| `send_message`      | Send text, optionally as a reply. Returns the `chat` and the new `message_id`. Rate limited. |
+| `send_reaction`     | React to a message with an emoji (empty emoji removes it). Optional `chat` must match the message's chat. Rate limited. |
+| `send_media`        | Send an image, video, audio or document from base64 data or the outbox folder. Returns the `chat` and the new `message_id`. Rate limited. |
+| `mark_read`         | Send a read receipt. Only when explicitly called. Optional `chat` must match the message's chat. |
+
+A chat can be written as `+905321234567`, `905321234567`, `…@s.whatsapp.net`, `…@g.us` or `…@lid`.
+Replay with `since` covers stored messages and reactions; an edited or deleted message is replayed
+in its current state, not as a separate edit or delete event.
 
 ## Safety model
 

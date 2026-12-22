@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
@@ -278,4 +280,81 @@ func (d *DB) Retain(ctx context.Context, now time.Time) error {
 		return err
 	}
 	return d.removeFiles(files)
+}
+
+// AfterAllRows as MessagesAfter's afterRow means "strictly after the instant" (no message at
+// exactly afterTS is included).
+const AfterAllRows = int64(math.MaxInt64)
+
+func chatPlaceholders(chats []string) (string, []any) {
+	ph := strings.TrimSuffix(strings.Repeat("?,", len(chats)), ",")
+	args := make([]any, len(chats))
+	for i, c := range chats {
+		args[i] = c
+	}
+	return ph, args
+}
+
+// MessagePosition returns the (ts, rowid) position of message id within chats (the most
+// recent one if several chats hold the id). ErrNotFound if it is not stored in any of chats.
+func (d *DB) MessagePosition(ctx context.Context, id string, chats []string) (time.Time, int64, error) {
+	if len(chats) == 0 {
+		return time.Time{}, 0, ErrNotFound
+	}
+	ph, args := chatPlaceholders(chats)
+	var ts, row int64
+	err := d.R.QueryRowContext(ctx, `SELECT ts, rowid FROM messages WHERE id=? AND chat_jid IN (`+ph+`)
+		ORDER BY ts DESC, rowid DESC LIMIT 1`, append([]any{id}, args...)...).Scan(&ts, &row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, 0, ErrNotFound
+	}
+	if err != nil {
+		return time.Time{}, 0, err
+	}
+	return fromMS(ts), row, nil
+}
+
+// MessagesAfter returns stored messages of chats positioned after (afterTS, afterRow) in
+// (ts, rowid) order: the newest `limit` of them, oldest first. more reports that older
+// matching messages were left out. A zero afterTS with afterRow 0 means "from the start".
+func (d *DB) MessagesAfter(ctx context.Context, chats []string, afterTS time.Time, afterRow int64, limit int) ([]model.Event, bool, error) {
+	if len(chats) == 0 || limit <= 0 {
+		return nil, false, nil
+	}
+	ph, args := chatPlaceholders(chats)
+	t := ms(afterTS)
+	if afterTS.IsZero() {
+		t = math.MinInt64
+	}
+	q := `SELECT ` + messageCols + ` FROM messages WHERE chat_jid IN (` + ph + `) AND (ts>? OR (ts=? AND rowid>?))
+		ORDER BY ts DESC, rowid DESC LIMIT ?`
+	rows, err := d.R.QueryContext(ctx, q, append(args, t, t, afterRow, limit+1)...)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	var out []model.Event
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, false, err
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	more := len(out) > limit
+	if more {
+		out = out[:limit]
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, more, nil
+}
+
+// MessageRetention is how long messages are kept (setting retention_messages_days, default 30).
+func (d *DB) MessageRetention(ctx context.Context) time.Duration {
+	return time.Duration(d.daysSetting(ctx, "retention_messages_days", defaultMsgDays)) * 24 * time.Hour
 }

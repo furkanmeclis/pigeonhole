@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -331,5 +332,66 @@ func TestHub_NoGoroutineLeakOnTimeout(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if after := runtime.NumGoroutine(); after > before {
 		t.Fatalf("goroutines %d -> %d", before, after)
+	}
+}
+
+func TestHub_ExcludeOwn(t *testing.T) {
+	h := New(nil)
+	all := h.Open("a", "p")
+	notOwn := h.OpenWith("a", "p", Options{ExcludeOwn: true})
+	h.Publish(model.Event{ID: "own", FromMe: true}, []string{"p"})
+	h.Publish(model.Event{ID: "theirs"}, []string{"p"})
+	b, err := h.Wait(context.Background(), "a", all, time.Millisecond)
+	if err != nil || len(b.Events) != 2 {
+		t.Fatalf("all: %+v %v", b, err)
+	}
+	b, err = h.Wait(context.Background(), "a", notOwn, time.Millisecond)
+	if err != nil || len(b.Events) != 1 || b.Events[0].ID != "theirs" {
+		t.Fatalf("exclude own: %+v %v", b, err)
+	}
+}
+
+func TestHub_PrependQueuesBeforeLiveAndDedups(t *testing.T) {
+	h := New(nil)
+	id := h.OpenWith("a", "p", Options{ExcludeOwn: true})
+	h.Publish(model.Event{ID: "L1", Chat: "c", Type: "text"}, []string{"p"})
+	h.Publish(model.Event{ID: "R2", Chat: "c", Type: "text"}, []string{"p"}) // also in replay
+	n := h.Prepend(id, []model.Event{
+		{ID: "R1", Chat: "c", Type: "text"},
+		{ID: "own", Chat: "c", Type: "text", FromMe: true},
+		{ID: "R2", Chat: "c", Type: "text"},
+	})
+	if n != 1 {
+		t.Fatalf("prepended %d, want 1 (own filtered, R2 already queued)", n)
+	}
+	b, err := h.Wait(context.Background(), "a", id, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range b.Events {
+		got = append(got, ev.ID)
+	}
+	if strings.Join(got, ",") != "R1,L1,R2" {
+		t.Fatalf("order %v", got)
+	}
+	if h.Prepend("missing", []model.Event{{ID: "x"}}) != 0 {
+		t.Fatal("prepend to a missing monitor")
+	}
+}
+
+func TestHub_Cursor(t *testing.T) {
+	h := New(nil)
+	id := h.Open("a", "p")
+	if c := h.Cursor(id); c != "" {
+		t.Fatalf("initial cursor %q", c)
+	}
+	h.SetCursor(id, "E9")
+	if c := h.Cursor(id); c != "E9" {
+		t.Fatalf("cursor %q", c)
+	}
+	h.SetCursor(id, "") // empty never clears a known cursor
+	if c := h.Cursor(id); c != "E9" {
+		t.Fatalf("cursor after empty set %q", c)
 	}
 }

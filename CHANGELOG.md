@@ -24,7 +24,11 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   clients.
 - MCP tools: `hello` (required first call), `list_projects`, `open_monitor`,
   `wait_for_messages`, `close_monitor`, `get_history`, `get_media`, `send_message`,
-  `send_reaction`, `send_media`, `mark_read`.
+  `send_reaction`, `send_media`, `mark_read`. Every tool that targets a chat takes `chat`, the
+  same value `list_projects` returns; send and message actions report the `chat` and `message_id`
+  they acted on.
+- `open_monitor` can replay stored messages after a message id or time (`since`) and hide the
+  account's own messages (`include_own: false`); `wait_for_messages` returns a resume `cursor`.
 - Mandatory rate limits (defaults: 6/min and 60/h per agent, 20/h per chat, 200/24 h per
   account), 1–3 s random delay with typing indicator, and a persisted kill switch.
 - Append-only audit log of every MCP call, send, monitor, project, member, agent and connection

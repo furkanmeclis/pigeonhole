@@ -492,7 +492,7 @@ func TestMCP_ListProjectsOnlyGranted(t *testing.T) {
 			ID      string `json:"id"`
 			Name    string `json:"name"`
 			Members []struct {
-				JID         string `json:"jid"`
+				JID         string `json:"chat"`
 				Kind        string `json:"kind"`
 				DisplayName string `json:"display_name"`
 			} `json:"members"`

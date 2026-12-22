@@ -35,6 +35,8 @@ const (
 	maxInlineImage = 5 << 20
 	historyDefault = 50
 	historyMax     = 100
+	// replayCap bounds how many stored events open_monitor(since) replays.
+	replayCap = 500
 )
 
 // Error messages shown to agents. They never contain message content.
@@ -42,7 +44,9 @@ const (
 	msgNotPermitted = "not permitted"
 	msgReadOnly     = "read-only agent"
 	msgNotFound     = "message not found"
-	msgMonNotFound  = "monitor not found"
+	msgMonNotFound  = "monitor not found (closed, or expired after 10 minutes idle); call open_monitor again with since=<cursor from your last wait_for_messages> to resume without losing messages"
+	msgNotInChat    = "message_not_in_chat: message_id is not in that chat"
+	msgUnknownSince = "unknown_since: since must be a message id from this project or an RFC 3339 time"
 	msgKillSwitch   = "sending is paused (kill switch)"
 )
 
@@ -235,6 +239,25 @@ func (s *Server) resolveMessage(c *call, agentProjects []string, id string) (mod
 	return ev, chat, nil
 }
 
+// checkMessageChat enforces an optional chat argument on tools that act on a message: the
+// chat must be one of the agent's and the message must be in it.
+func (s *Server) checkMessageChat(c *call, agentProjects []string, raw string, msgChat types.JID) error {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	chat, err := s.parseChat(c.ctx, raw)
+	if err != nil {
+		return err
+	}
+	if !s.chatAllowed(c.ctx, agentProjects, chat) {
+		return denied(msgNotPermitted)
+	}
+	if chat != msgChat {
+		return denied(msgNotInChat)
+	}
+	return nil
+}
+
 // ---------------------------------------------------------------------------
 // Tool I/O types
 
@@ -267,7 +290,7 @@ type helloOut struct {
 type emptyIn struct{}
 
 type memberOut struct {
-	JID         string `json:"jid"`
+	Chat        string `json:"chat"`
 	Kind        string `json:"kind"`
 	DisplayName string `json:"display_name"`
 }
@@ -282,12 +305,20 @@ type listProjectsOut struct {
 	Projects []projectOut `json:"projects"`
 }
 
-type projectIn struct {
-	ProjectID string `json:"project_id" jsonschema:"project id from list_projects"`
+type openMonitorIn struct {
+	ProjectID  string `json:"project_id" jsonschema:"project id from list_projects"`
+	Since      string `json:"since,omitempty" jsonschema:"optional: replay stored messages after this point first: a message id you saw (e.g. the cursor of your last wait_for_messages) or an RFC 3339 time"`
+	IncludeOwn *bool  `json:"include_own,omitempty" jsonschema:"optional: deliver messages sent from this account (from_me: true); default true"`
 }
 
 type monitorOut struct {
 	MonitorID string `json:"monitor_id"`
+	// Replayed is how many stored events (since) were queued ahead of live events.
+	Replayed int `json:"replayed"`
+	// Truncated: older events after since were not replayed (cap, or since older than the
+	// retention period); fetch them with get_history before OldestReplayedID.
+	Truncated        bool   `json:"truncated"`
+	OldestReplayedID string `json:"oldest_replayed_id,omitempty"`
 }
 
 type waitIn struct {
@@ -298,6 +329,9 @@ type waitIn struct {
 type eventsOut struct {
 	Events  []model.Event `json:"events"`
 	Dropped int           `json:"dropped"`
+	// Cursor is the id of the last event this monitor delivered; pass it as open_monitor
+	// since to resume after the monitor expired.
+	Cursor string `json:"cursor"`
 }
 
 type monitorIn struct {
@@ -321,9 +355,11 @@ type historyOut struct {
 
 type messageIn struct {
 	MessageID string `json:"message_id" jsonschema:"message id from an event"`
+	Chat      string `json:"chat,omitempty" jsonschema:"optional: the chat the message is in; if given it must match"`
 }
 
 type mediaOut struct {
+	Chat      string `json:"chat"`
 	MessageID string `json:"message_id"`
 	Kind      string `json:"kind"`
 	Mime      string `json:"mime"`
@@ -338,11 +374,20 @@ type sendMessageIn struct {
 }
 
 type sentOut struct {
+	Chat      string `json:"chat"`
+	MessageID string `json:"message_id"`
+}
+
+// actOut is the result of an action on an existing message.
+type actOut struct {
+	OK        bool   `json:"ok"`
+	Chat      string `json:"chat"`
 	MessageID string `json:"message_id"`
 }
 
 type reactionIn struct {
 	MessageID string `json:"message_id" jsonschema:"message to react to"`
+	Chat      string `json:"chat,omitempty" jsonschema:"optional: the chat the message is in; if given it must match"`
 	Emoji     string `json:"emoji" jsonschema:"emoji; empty string removes your reaction"`
 }
 
@@ -360,17 +405,31 @@ type sendMediaIn struct {
 
 func (s *Server) registerTools(ms *mcp.Server) {
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
-	mcp.AddTool(ms, &mcp.Tool{Name: "hello", Description: "Introduce this session (required first call). Returns your projects, write permission and limits.", Annotations: ro}, tool(s, "hello", s.hello))
-	mcp.AddTool(ms, &mcp.Tool{Name: "list_projects", Description: "List your projects and their member chats.", Annotations: ro}, tool(s, "list_projects", s.listProjects))
-	mcp.AddTool(ms, &mcp.Tool{Name: "open_monitor", Description: "Open a monitor on a project; then loop wait_for_messages."}, tool(s, "open_monitor", s.openMonitor))
-	mcp.AddTool(ms, &mcp.Tool{Name: "wait_for_messages", Description: "Long-poll a monitor for new events (default 25 s, max 55 s). Monitors idle for 10 minutes are closed.", Annotations: ro}, tool(s, "wait_for_messages", s.waitForMessages))
-	mcp.AddTool(ms, &mcp.Tool{Name: "close_monitor", Description: "Close a monitor."}, tool(s, "close_monitor", s.closeMonitor))
-	mcp.AddTool(ms, &mcp.Tool{Name: "get_history", Description: "Stored message history of a chat in one of your projects.", Annotations: ro}, tool(s, "get_history", s.getHistory))
-	mcp.AddTool(ms, &mcp.Tool{Name: "get_media", Description: "Download a message's media. Images up to 5 MB are returned inline; otherwise a local file path with metadata.", Annotations: ro}, tool(s, "get_media", s.getMedia))
-	mcp.AddTool(ms, &mcp.Tool{Name: "send_message", Description: "Send a text message (optionally as a reply). Rate limited."}, tool(s, "send_message", s.sendMessage))
-	mcp.AddTool(ms, &mcp.Tool{Name: "send_reaction", Description: "React to a message with an emoji (empty emoji removes). Rate limited."}, tool(s, "send_reaction", s.sendReaction))
-	mcp.AddTool(ms, &mcp.Tool{Name: "send_media", Description: "Send an image, video, audio or document from base64 data or a file in the outbox. Rate limited."}, tool(s, "send_media", s.sendMedia))
-	mcp.AddTool(ms, &mcp.Tool{Name: "mark_read", Description: "Send a read receipt for a message. Only when explicitly appropriate."}, tool(s, "mark_read", s.markRead))
+	add := func(name, desc, example string, ann *mcp.ToolAnnotations) *mcp.Tool {
+		return &mcp.Tool{Name: name, Description: desc + "\nExample: " + name + " " + example, Annotations: ann}
+	}
+	mcp.AddTool(ms, add("hello", "Introduce this session (required first call). Returns your projects, write permission and limits.",
+		`{"client":"claude-code","purpose":"answer customer questions in the Acme project"}`, ro), tool(s, "hello", s.hello))
+	mcp.AddTool(ms, add("list_projects", "List your projects and their member chats. Use a member's chat value as is wherever a tool takes chat.",
+		`{}`, ro), tool(s, "list_projects", s.listProjects))
+	mcp.AddTool(ms, add("open_monitor", "Open a monitor on a project; then loop wait_for_messages. since replays stored messages after a message id or RFC 3339 time first (messages and reactions; edits and deletions show as the current state of their message), capped at 500. include_own=false hides messages sent from this account.",
+		`{"project_id":"prj_…","since":"3EB0…","include_own":false}`, nil), tool(s, "open_monitor", s.openMonitor))
+	mcp.AddTool(ms, add("wait_for_messages", "Long-poll a monitor for new events (default 25 s, max 55 s). Returns cursor, the last delivered event id. Monitors idle for 10 minutes are closed: reopen with open_monitor since=<cursor>.",
+		`{"monitor_id":"mon_…","timeout_s":25}`, ro), tool(s, "wait_for_messages", s.waitForMessages))
+	mcp.AddTool(ms, add("close_monitor", "Close a monitor.",
+		`{"monitor_id":"mon_…"}`, nil), tool(s, "close_monitor", s.closeMonitor))
+	mcp.AddTool(ms, add("get_history", "Stored message history of a chat in one of your projects.",
+		`{"project_id":"prj_…","chat":"+905321234567","limit":50}`, ro), tool(s, "get_history", s.getHistory))
+	mcp.AddTool(ms, add("get_media", "Download a message's media. Images up to 5 MB are returned inline; otherwise a local file path with metadata.",
+		`{"message_id":"3EB0…"}`, ro), tool(s, "get_media", s.getMedia))
+	mcp.AddTool(ms, add("send_message", "Send a text message (optionally as a reply). Returns the chat and the new message id. Rate limited.",
+		`{"chat":"+905321234567","text":"Hi","reply_to":"3EB0…"}`, nil), tool(s, "send_message", s.sendMessage))
+	mcp.AddTool(ms, add("send_reaction", "React to a message with an emoji (empty emoji removes). chat is optional; if given it must be the message's chat. Rate limited.",
+		`{"chat":"+905321234567","message_id":"3EB0…","emoji":"👍"}`, nil), tool(s, "send_reaction", s.sendReaction))
+	mcp.AddTool(ms, add("send_media", "Send an image, video, audio or document from base64 data or a file in the outbox. Returns the chat and the new message id. Rate limited.",
+		`{"chat":"120363000000000001@g.us","path":"report.pdf","caption":"Weekly report"}`, nil), tool(s, "send_media", s.sendMedia))
+	mcp.AddTool(ms, add("mark_read", "Send a read receipt for a message. Only when explicitly appropriate. chat is optional; if given it must be the message's chat.",
+		`{"chat":"+905321234567","message_id":"3EB0…"}`, nil), tool(s, "mark_read", s.markRead))
 }
 
 // ---------------------------------------------------------------------------
@@ -429,7 +488,7 @@ func (s *Server) listProjects(c *call, _ emptyIn) (*mcp.CallToolResult, listProj
 		}
 		po := projectOut{ID: p.ID, Name: p.Name, Members: []memberOut{}}
 		for _, m := range ms {
-			po.Members = append(po.Members, memberOut{JID: m.JID, Kind: m.Kind, DisplayName: m.DisplayName})
+			po.Members = append(po.Members, memberOut{Chat: m.JID, Kind: m.Kind, DisplayName: m.DisplayName})
 		}
 		out.Projects = append(out.Projects, po)
 	}
@@ -451,14 +510,88 @@ func (s *Server) ownProject(c *call, projectID string) (string, error) {
 	return projectID, nil
 }
 
-func (s *Server) openMonitor(c *call, in projectIn) (*mcp.CallToolResult, monitorOut, error) {
+func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, monitorOut, error) {
 	pid, err := s.ownProject(c, in.ProjectID)
 	if err != nil {
 		return nil, monitorOut{}, err
 	}
-	id := s.d.Hub.Open(c.agent.ID, pid)
+	includeOwn := in.IncludeOwn == nil || *in.IncludeOwn
+	since := strings.TrimSpace(in.Since)
+	var chats []string
+	var afterTS time.Time
+	var afterRow int64
+	out := monitorOut{}
+	if since != "" {
+		chats, err = s.projectChats(c.ctx, pid)
+		if err != nil {
+			return nil, monitorOut{}, err
+		}
+		if t, perr := time.Parse(time.RFC3339Nano, since); perr == nil {
+			afterTS, afterRow = t, store.AfterAllRows
+			if t.Before(s.d.Clock().Add(-s.d.Store.MessageRetention(c.ctx))) {
+				out.Truncated = true // older messages may already be gone
+			}
+		} else {
+			if len(since) > maxIDLen {
+				return nil, monitorOut{}, failed(msgUnknownSince)
+			}
+			afterTS, afterRow, err = s.d.Store.MessagePosition(c.ctx, since, chats)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, monitorOut{}, failed(msgUnknownSince)
+			}
+			if err != nil {
+				return nil, monitorOut{}, err
+			}
+		}
+	}
+	id := s.d.Hub.OpenWith(c.agent.ID, pid, monitor.Options{ExcludeOwn: !includeOwn})
+	out.MonitorID = id
 	c.note("monitor=%s", id)
-	return nil, monitorOut{MonitorID: id}, nil
+	if !includeOwn {
+		c.note("include_own=false")
+	}
+	if since != "" {
+		// Opened first, then read: a message arriving meanwhile is buffered live and the
+		// replayed copy of it is skipped by Prepend, so nothing falls in between.
+		evs, more, err := s.d.Store.MessagesAfter(c.ctx, chats, afterTS, afterRow, replayCap)
+		if err != nil {
+			s.d.Hub.Close(id)
+			return nil, monitorOut{}, err
+		}
+		inScope := evs[:0]
+		for _, ev := range evs {
+			if s.eventInProject(c.ctx, ev, pid) { // the same gate as live events
+				inScope = append(inScope, ev)
+			}
+		}
+		if len(inScope) > 0 {
+			out.OldestReplayedID = inScope[0].ID
+		}
+		out.Replayed = s.d.Hub.Prepend(id, inScope)
+		out.Truncated = out.Truncated || more
+		c.note("replayed=%d", out.Replayed)
+		c.note("truncated=%t", out.Truncated)
+	}
+	return nil, out, nil
+}
+
+// projectChats lists the project's member chats that the gate currently maps to it.
+func (s *Server) projectChats(ctx context.Context, projectID string) ([]string, error) {
+	ms, err := s.d.Store.ListMembers(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range ms {
+		j, err := types.ParseJID(m.JID)
+		if err != nil {
+			continue
+		}
+		if cj, ok := s.d.Gate.Canonical(ctx, j); ok && slices.Contains(s.d.Gate.Projects(ctx, cj), projectID) {
+			out = append(out, cj.String())
+		}
+	}
+	return out, nil
 }
 
 // ownMonitor returns the agent's monitor info; another agent's monitor looks absent.
@@ -525,7 +658,7 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 	for {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return nil, eventsOut{Events: []model.Event{}}, nil
+			return nil, eventsOut{Events: []model.Event{}, Cursor: s.d.Hub.Cursor(info.ID)}, nil
 		}
 		b, err := s.d.Hub.Wait(c.ctx, c.agent.ID, info.ID, min(remaining, s.d.RevokePoll))
 		switch {
@@ -553,6 +686,10 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 					out.Events = append(out.Events, ev)
 				}
 			}
+			if n := len(out.Events); n > 0 {
+				s.d.Hub.SetCursor(info.ID, out.Events[n-1].ID)
+			}
+			out.Cursor = s.d.Hub.Cursor(info.ID)
 			c.note("events=%d", len(out.Events))
 			c.note("dropped=%d", out.Dropped)
 			return nil, out, nil
@@ -644,6 +781,9 @@ func (s *Server) getMedia(c *call, in messageIn) (*mcp.CallToolResult, mediaOut,
 	}
 	c.target = chat.String()
 	c.note("message=%s", ev.ID)
+	if err := s.checkMessageChat(c, ids, in.Chat, chat); err != nil {
+		return nil, mediaOut{}, err
+	}
 	if ev.Media == nil || ev.Revoked || ev.Media.Kind == "" {
 		return nil, mediaOut{}, failed("message has no media")
 	}
@@ -665,7 +805,7 @@ func (s *Server) getMedia(c *call, in messageIn) (*mcp.CallToolResult, mediaOut,
 	if err != nil || !st.Mode().IsRegular() {
 		return nil, mediaOut{}, failed("media unavailable")
 	}
-	out := mediaOut{MessageID: ev.ID, Kind: ev.Media.Kind, Mime: ev.Media.Mime, Size: st.Size(), Path: path}
+	out := mediaOut{Chat: chat.String(), MessageID: ev.ID, Kind: ev.Media.Kind, Mime: ev.Media.Mime, Size: st.Size(), Path: path}
 	c.note("kind=%s", out.Kind)
 	c.note("size=%d", out.Size)
 	if strings.HasPrefix(out.Mime, "image/") && out.Size <= maxInlineImage {
@@ -876,7 +1016,7 @@ func (s *Server) sendMessage(c *call, in sendMessageIn) (*mcp.CallToolResult, se
 		return nil, sentOut{}, err
 	}
 	c.note("sent=%s", id)
-	return nil, sentOut{MessageID: id}, nil
+	return nil, sentOut{Chat: chat.String(), MessageID: id}, nil
 }
 
 // validEmoji accepts "" (remove) or a short non-ASCII-letter sequence.
@@ -895,26 +1035,29 @@ func validEmoji(e string) bool {
 	return true
 }
 
-func (s *Server) sendReaction(c *call, in reactionIn) (*mcp.CallToolResult, okOut, error) {
+func (s *Server) sendReaction(c *call, in reactionIn) (*mcp.CallToolResult, actOut, error) {
 	c.target = clip(strings.TrimSpace(in.MessageID), maxIDLen)
 	if err := s.requireWrite(c); err != nil {
-		return nil, okOut{}, err
+		return nil, actOut{}, err
 	}
 	ids, err := s.agentProjectIDs(c)
 	if err != nil {
-		return nil, okOut{}, err
+		return nil, actOut{}, err
 	}
 	ev, chat, err := s.resolveMessage(c, ids, in.MessageID)
 	if err != nil {
-		return nil, okOut{}, err
+		return nil, actOut{}, err
 	}
 	c.target = chat.String()
 	c.note("message=%s", ev.ID)
+	if err := s.checkMessageChat(c, ids, in.Chat, chat); err != nil {
+		return nil, actOut{}, err
+	}
 	if !s.d.Gate.CanSend(ids, chat) {
-		return nil, okOut{}, denied(msgNotPermitted)
+		return nil, actOut{}, denied(msgNotPermitted)
 	}
 	if !validEmoji(in.Emoji) {
-		return nil, okOut{}, failed("invalid emoji")
+		return nil, actOut{}, failed("invalid emoji")
 	}
 	c.note("remove=%t", in.Emoji == "")
 	err = s.paced(c, "send_reaction", chat, &ev, false, func() error {
@@ -924,9 +1067,9 @@ func (s *Server) sendReaction(c *call, in reactionIn) (*mcp.CallToolResult, okOu
 		return nil
 	})
 	if err != nil {
-		return nil, okOut{}, err
+		return nil, actOut{}, err
 	}
-	return nil, okOut{OK: true}, nil
+	return nil, actOut{OK: true, Chat: chat.String(), MessageID: ev.ID}, nil
 }
 
 func mediaErr(err error) error {
@@ -1019,36 +1162,39 @@ func (s *Server) sendMedia(c *call, in sendMediaIn) (*mcp.CallToolResult, sentOu
 		return nil, sentOut{}, err
 	}
 	c.note("sent=%s", id)
-	return nil, sentOut{MessageID: id}, nil
+	return nil, sentOut{Chat: chat.String(), MessageID: id}, nil
 }
 
-func (s *Server) markRead(c *call, in messageIn) (*mcp.CallToolResult, okOut, error) {
+func (s *Server) markRead(c *call, in messageIn) (*mcp.CallToolResult, actOut, error) {
 	c.target = clip(strings.TrimSpace(in.MessageID), maxIDLen)
 	if err := s.requireWrite(c); err != nil {
-		return nil, okOut{}, err
+		return nil, actOut{}, err
 	}
 	ids, err := s.agentProjectIDs(c)
 	if err != nil {
-		return nil, okOut{}, err
+		return nil, actOut{}, err
 	}
 	ev, chat, err := s.resolveMessage(c, ids, in.MessageID)
 	if err != nil {
-		return nil, okOut{}, err
+		return nil, actOut{}, err
 	}
 	c.target = chat.String()
 	c.note("message=%s", ev.ID)
+	if err := s.checkMessageChat(c, ids, in.Chat, chat); err != nil {
+		return nil, actOut{}, err
+	}
 	if !s.d.Gate.CanSend(ids, chat) {
-		return nil, okOut{}, denied(msgNotPermitted)
+		return nil, actOut{}, denied(msgNotPermitted)
 	}
 	// Read receipts are not rate limited, but the kill switch stops every outbound action.
 	if s.d.Limiter.Killed() {
-		return nil, okOut{}, denied(msgKillSwitch)
+		return nil, actOut{}, denied(msgKillSwitch)
 	}
 	if err := s.finalChecks(c, "mark_read", chat, &ev); err != nil {
-		return nil, okOut{}, err
+		return nil, actOut{}, err
 	}
 	if err := s.d.Sender.MarkRead(c.ctx, ev); err != nil {
-		return nil, okOut{}, sendErr(err)
+		return nil, actOut{}, sendErr(err)
 	}
-	return nil, okOut{OK: true}, nil
+	return nil, actOut{OK: true, Chat: chat.String(), MessageID: ev.ID}, nil
 }
