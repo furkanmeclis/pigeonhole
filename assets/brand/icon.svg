@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Pigeonhole</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E3F73"/>
+      <stop offset="1" stop-color="#151C38"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="hub" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FBF6EC"/>
+      <stop offset="1" stop-color="#E6DCC8"/>
+    </linearGradient>
+    <linearGradient id="slot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0E1430"/>
+      <stop offset="1" stop-color="#1E2A55"/>
+    </linearGradient>
+    <filter id="drop" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#060A1C" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+
+  <!-- squircle base -->
+  <g filter="url(#drop)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  </g>
+  <g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sheen)"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="none" stroke="#000000" stroke-opacity="0.18" stroke-width="16"/>
+  </g>
+
+  <!-- connections: every agent goes through the one door -->
+  <g stroke="#9FB2E8" stroke-opacity="0.55" stroke-width="12" stroke-linecap="round" fill="none">
+    <path d="M292 300 L452 470"/>
+    <path d="M732 300 L572 470"/>
+    <path d="M292 732 L452 610"/>
+    <path d="M732 732 L572 610"/>
+  </g>
+
+  <!-- agent nodes: four distinct, abstract shapes -->
+  <g filter="url(#soft)">
+    <circle cx="292" cy="300" r="68" fill="#FF7A59"/>
+    <rect x="666" y="234" width="132" height="132" rx="34" fill="#3DD6A3"/>
+    <path d="M292 662 L362 732 L292 802 L222 732 Z" fill="#5AB8FF" stroke="#5AB8FF" stroke-width="14" stroke-linejoin="round"/>
+    <path d="M732 660 L794 696 L794 768 L732 804 L670 768 L670 696 Z" fill="#FFC94A" stroke="#FFC94A" stroke-width="14" stroke-linejoin="round"/>
+  </g>
+
+  <!-- the pigeonhole: a cubby with a single arched opening -->
+  <g filter="url(#soft)">
+    <rect x="362" y="372" width="300" height="316" rx="68" fill="url(#hub)"/>
+  </g>
+  <path d="M446 644 L446 532 A66 66 0 0 1 578 532 L578 644 Z" fill="url(#slot)"/>
+  <rect x="420" y="640" width="184" height="20" rx="10" fill="#C9BCA2"/>
+  <circle cx="512" cy="566" r="24" fill="#FFC94A"/>
+</svg>

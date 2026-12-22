@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="190 200 644 640" width="644" height="640">
+  <title>Pigeonhole mark</title>
+  <g stroke="#7F93CC" stroke-width="12" stroke-linecap="round" fill="none">
+    <path d="M292 300 L452 470"/>
+    <path d="M732 300 L572 470"/>
+    <path d="M292 732 L452 610"/>
+    <path d="M732 732 L572 610"/>
+  </g>
+  <circle cx="292" cy="300" r="68" fill="#FF7A59"/>
+  <rect x="666" y="234" width="132" height="132" rx="34" fill="#3DD6A3"/>
+  <path d="M292 662 L362 732 L292 802 L222 732 Z" fill="#5AB8FF" stroke="#5AB8FF" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M732 660 L794 696 L794 768 L732 804 L670 768 L670 696 Z" fill="#FFC94A" stroke="#FFC94A" stroke-width="14" stroke-linejoin="round"/>
+  <rect x="362" y="372" width="300" height="316" rx="68" fill="#F4EDE1" stroke="#1E2A55" stroke-width="14"/>
+  <path d="M446 644 L446 532 A66 66 0 0 1 578 532 L578 644 Z" fill="#1E2A55"/>
+  <rect x="420" y="640" width="184" height="20" rx="10" fill="#C9BCA2"/>
+  <circle cx="512" cy="566" r="24" fill="#FFC94A"/>
+</svg>
