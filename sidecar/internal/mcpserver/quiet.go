@@ -108,7 +108,7 @@ func (s *Server) holdForQuiet(c *call, tool string, chat types.JID, p queuedPayl
 	q, err := s.d.Store.QueueSend(context.WithoutCancel(c.ctx), store.QueuedSend{AgentID: c.agent.ID, Tool: tool, Chat: chat.String(),
 		Payload: b, CreatedAt: now, ExpiresAt: now.Add(QueueTTL)}, QueuePerAgent, QueueTotal)
 	if errors.Is(err, store.ErrQueueFull) {
-		return nil, deniedAudit(quiet.ClosedMessage(st)+"; the send queue is full", "quiet_hours queue_full")
+		return nil, deniedAudit(quiet.ClosedMessage(st)+" The send queue is full.", "quiet_hours queue_full")
 	}
 	if err != nil {
 		return nil, err

@@ -51,7 +51,7 @@ const (
 	msgReplyOtherChat = "reply_to must be in the same chat"
 	msgAmbiguousID    = "message_id_ambiguous: this message_id exists in more than one of your chats; pass chat as well"
 	msgUnknownSince   = "unknown_since: since must be a message id from this project or an RFC 3339 time"
-	msgKillSwitch     = "sending is paused (kill switch)"
+	msgKillSwitch     = "Sending is paused by the owner (kill switch). Do not retry; it stays paused until the owner turns the kill switch off."
 	msgAccessPaused   = "Agent access is paused by the owner."
 )
 

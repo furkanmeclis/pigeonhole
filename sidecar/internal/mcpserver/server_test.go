@@ -913,10 +913,10 @@ func TestMCP_KillSwitch(t *testing.T) {
 	e.saveMsg("K1", chatA1, "x", nil)
 	cs := e.session(e.tokA, true)
 	e.lim.SetKill(true)
-	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "sending is paused (kill switch)")
-	wantErr(t, e.call(cs, "send_reaction", map[string]any{"message_id": "K1", "emoji": "👍"}), "sending is paused (kill switch)")
-	wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": base64.StdEncoding.EncodeToString(pngBytes)}), "sending is paused (kill switch)")
-	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "K1"}), "sending is paused (kill switch)")
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), msgKillSwitch)
+	wantErr(t, e.call(cs, "send_reaction", map[string]any{"message_id": "K1", "emoji": "👍"}), msgKillSwitch)
+	wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": base64.StdEncoding.EncodeToString(pngBytes)}), msgKillSwitch)
+	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "K1"}), msgKillSwitch)
 	if e.snd.count() != 0 {
 		t.Fatalf("sender called %+v", e.snd.all())
 	}
@@ -1054,7 +1054,7 @@ func TestMCP_KillSwitchDuringJitter(t *testing.T) {
 	e := newEnv(t)
 	cs := e.session(e.tokA, true)
 	e.setSleepHook(func() { e.lim.SetKill(true) })
-	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "sending is paused (kill switch)")
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), msgKillSwitch)
 	e.assertNoSends(t)
 	if a := e.lastAudit("agent-a", "send_message"); a.Result != "denied" {
 		t.Fatalf("audit %+v", a)
@@ -1292,9 +1292,9 @@ func TestMCP_KillDuringAuditAttempt(t *testing.T) {
 	cs := e.session(e.tokA, true)
 	hook := func() { e.lim.SetKill(true) }
 	e.srvInt.afterAttempt.Store(&hook)
-	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "sending is paused (kill switch)")
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), msgKillSwitch)
 	e.lim.SetKill(false)
-	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "K1"}), "sending is paused (kill switch)")
+	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "K1"}), msgKillSwitch)
 	e.assertNoSends(t)
 	var attempts int
 	for _, a := range e.audit("agent-a") {
