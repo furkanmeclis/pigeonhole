@@ -204,6 +204,11 @@ func applyKillSwitch(ctx context.Context, db *store.DB, lim *limits.Limiter, log
 		lim.SetKill(true)
 		log.Warn().Msg("kill switch is on")
 	}
+	blockReads, err := control.ReadBool(ctx, db, control.KillBlocksReadingKey, false)
+	if err != nil {
+		log.Error().Err(err).Msg("kill switch reading setting unreadable; reading blocked while the kill switch is on (fail closed)")
+	}
+	lim.SetBlockReads(blockReads)
 }
 
 // Run serves until ctx is done, then shuts down gracefully. The data directory is

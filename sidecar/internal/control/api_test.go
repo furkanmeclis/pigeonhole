@@ -776,3 +776,33 @@ func TestReservedAgentNames(t *testing.T) {
 		t.Fatalf("reserved name accepted: %d", code)
 	}
 }
+
+func TestAPI_KillBlocksReadingSetting(t *testing.T) {
+	e := newAPIEnv(t)
+	var s map[string]any
+	e.ok("GET", "/api/settings", nil, &s)
+	if s[KillBlocksReadingKey] != false {
+		t.Fatalf("default %v", s[KillBlocksReadingKey])
+	}
+	if code, _ := e.req("PUT", "/api/settings", map[string]any{KillBlocksReadingKey: "yes"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("non-bool accepted: %d", code)
+	}
+	e.ok("PUT", "/api/settings", map[string]any{KillBlocksReadingKey: true}, &s)
+	if s[KillBlocksReadingKey] != true {
+		t.Fatalf("after put %v", s)
+	}
+	if e.lim.ReadsBlocked() {
+		t.Fatal("reads blocked with the kill switch off")
+	}
+	e.ok("POST", "/api/kill", map[string]any{"on": true}, nil)
+	if !e.lim.ReadsBlocked() {
+		t.Fatal("reads not blocked: kill on + setting on")
+	}
+	if a := e.lastAudit("settings.update"); !strings.Contains(a.Detail, KillBlocksReadingKey+"=1") {
+		t.Fatalf("audit %+v", a)
+	}
+	e.ok("PUT", "/api/settings", map[string]any{KillBlocksReadingKey: false}, nil)
+	if e.lim.ReadsBlocked() {
+		t.Fatal("reads still blocked after turning the setting off")
+	}
+}

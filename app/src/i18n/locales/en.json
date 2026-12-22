@@ -55,10 +55,12 @@
   },
   "kill": {
     "label": "Stop all sending",
-    "hint": "Agents can still read allowed chats, but every send, reaction and media upload is refused until you turn this off.",
+    "hint": "Every send, reaction, media upload and read receipt is refused until you turn this off. Agents can still read allowed chats unless “Also block reading” is on.",
     "bannerTitle": "Sending is stopped",
     "bannerBody": "The kill switch is on: no agent can send anything.",
-    "resume": "Resume sending"
+    "resume": "Resume sending",
+    "blocksReading": "Also block reading",
+    "blocksReadingHint": "While sending is stopped, agents cannot read either: every tool except hello is refused and open monitors get no new messages. Off: reading continues."
   },
   "qr": {
     "alt": "QR code for linking WhatsApp",

@@ -48,6 +48,7 @@ const (
 	msgAmbiguousID    = "message_id_ambiguous: this message_id exists in more than one of your chats; pass chat as well"
 	msgUnknownSince   = "unknown_since: since must be a message id from this project or an RFC 3339 time"
 	msgKillSwitch     = "sending is paused (kill switch)"
+	msgAccessPaused   = "Agent access is paused by the owner."
 )
 
 // toolErr is a tool failure. denied marks policy refusals (audit result "denied").
@@ -100,7 +101,14 @@ func tool[In, Out any](s *Server, name string, fn func(c *call, in In) (*mcp.Cal
 		if req.Session != nil {
 			c.sid = req.Session.ID()
 		}
-		res, out, err := fn(c, in)
+		var res *mcp.CallToolResult
+		var out Out
+		var err error
+		if name != "hello" && s.readsBlocked() {
+			err = denied(msgAccessPaused)
+		} else {
+			res, out, err = fn(c, in)
+		}
 		e := store.Entry{Actor: ag.Name, Action: name, Target: c.target, Result: "ok"}
 		detail := c.detail
 		if err != nil {
@@ -128,6 +136,12 @@ func tool[In, Out any](s *Server, name string, fn func(c *call, in In) (*mcp.Cal
 		}
 		return res, out, nil
 	}
+}
+
+// readsBlocked reports whether the owner paused all agent access (kill switch on with
+// "also block reading"): every tool but hello is refused.
+func (s *Server) readsBlocked() bool {
+	return s.d.Limiter != nil && s.d.Limiter.ReadsBlocked()
 }
 
 // ---------------------------------------------------------------------------
@@ -718,6 +732,9 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 		if remaining <= 0 {
 			return nil, eventsOut{Events: []model.Event{}, Cursor: s.d.Hub.Cursor(info.ID)}, nil
 		}
+		if s.readsBlocked() { // paused while this wait was pending
+			return nil, eventsOut{}, denied(msgAccessPaused)
+		}
 		b, err := s.d.Hub.Wait(c.ctx, c.agent.ID, info.ID, min(remaining, s.d.RevokePoll))
 		switch {
 		case errors.Is(err, monitor.ErrNotFound):
@@ -736,6 +753,9 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 		// Re-check grants every slice, and once more before handing out any events.
 		if err := s.monitorStillGranted(c, info); err != nil {
 			return nil, eventsOut{}, err
+		}
+		if s.readsBlocked() { // events taken meanwhile stay in the store (get_history)
+			return nil, eventsOut{}, denied(msgAccessPaused)
 		}
 		if len(b.Events) > 0 || b.Dropped > 0 {
 			out := eventsOut{Events: []model.Event{}, Dropped: b.Dropped}

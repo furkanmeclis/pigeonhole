@@ -20,7 +20,7 @@ import { useApp } from "../App";
 import { usePrefs } from "../prefs";
 import { errorText } from "../util";
 
-type NumKey = Exclude<keyof S, "ui_locale" | "ui_theme">;
+type NumKey = Exclude<keyof S, "ui_locale" | "ui_theme" | "kill_blocks_reading">;
 
 /** Bounds enforced by the sidecar (limits: 1 … 2 × default; retention as below). */
 export const BOUNDS: Record<NumKey, { min: number; max: number; def: number }> = {
@@ -157,6 +157,20 @@ export default function Settings() {
             try {
               await api.kill(on);
               await refreshStatus();
+            } catch (e) {
+              fail(e);
+            }
+          }}
+        />
+        <Switch
+          label={t("kill.blocksReading")}
+          description={t("kill.blocksReadingHint")}
+          value={saved.kill_blocks_reading}
+          changeAction={async (on) => {
+            try {
+              const s = await api.putSettings({ kill_blocks_reading: on });
+              setSaved(s);
+              setDraft({ ...draft, kill_blocks_reading: s.kill_blocks_reading });
             } catch (e) {
               fail(e);
             }

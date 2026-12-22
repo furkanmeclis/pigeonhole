@@ -1121,8 +1121,44 @@ func readEnum(ctx context.Context, db *store.DB, s enumSetting) string {
 	return v
 }
 
+// boolSetting is an on/off setting stored as "1"/"0" (missing or other = def).
+type boolSetting struct {
+	key string
+	def bool
+}
+
+// KillBlocksReadingKey: while the kill switch is on, agents may not read either (every tool
+// but hello is refused, monitors get no events). Off by default: the kill switch then stops
+// only outbound actions.
+const KillBlocksReadingKey = "kill_blocks_reading"
+
+// BoolKeys are the on/off settings.
+var BoolKeys = []boolSetting{{KillBlocksReadingKey, false}}
+
+// ReadBool reads an on/off setting; an unreadable setting gives fail-closed true for
+// KillBlocksReadingKey and def otherwise, with the error.
+func ReadBool(ctx context.Context, db *store.DB, key string, def bool) (bool, error) {
+	v, ok, err := db.GetSetting(ctx, key)
+	if err != nil {
+		return key == KillBlocksReadingKey || def, err
+	}
+	if !ok {
+		return def, nil
+	}
+	switch v {
+	case "1":
+		return true, nil
+	case "0":
+		return false, nil
+	}
+	return def, nil
+}
+
 func (a *API) settingsMap(ctx context.Context) map[string]any {
 	out := map[string]any{}
+	for _, s := range BoolKeys {
+		out[s.key], _ = ReadBool(ctx, a.d.Store, s.key, s.def)
+	}
 	for _, s := range allSettings() {
 		out[s.key] = readInt(ctx, a.d.Store, s)
 	}
@@ -1154,8 +1190,24 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	for _, s := range UIKeys {
 		enums[s.key] = s
 	}
+	bools := map[string]bool{}
+	for _, s := range BoolKeys {
+		bools[s.key] = true
+	}
 	vals := map[string]string{}
 	for k, raw := range in { // validate everything before writing anything
+		if bools[k] {
+			var b bool
+			if err := json.Unmarshal(raw, &b); err != nil {
+				writeErr(w, http.StatusBadRequest, "setting "+k+" must be true or false")
+				return
+			}
+			vals[k] = "0"
+			if b {
+				vals[k] = "1"
+			}
+			continue
+		}
 		if s, ok := enums[k]; ok {
 			var v string
 			if err := json.Unmarshal(raw, &v); err != nil || !s.valid(v) {
@@ -1191,6 +1243,9 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		parts = append(parts, k+"="+vals[k])
 	}
 	a.d.Limiter.SetConfig(LoadLimits(ctx, a.d.Store))
+	if v, ok := vals[KillBlocksReadingKey]; ok {
+		a.d.Limiter.SetBlockReads(v == "1")
+	}
 	a.audit(ctx, "settings.update", "", "ok", strings.Join(parts, " "))
 	out := a.settingsMap(ctx)
 	a.bus.pub(sseMsg{"settings", out})
