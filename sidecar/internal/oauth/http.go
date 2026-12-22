@@ -382,6 +382,9 @@ func (b *Broker) codeGrant(w http.ResponseWriter, r *http.Request) {
 	fail := func(desc string) {
 		b.audit(store.Entry{Actor: AuditActor, Action: "oauth.token", Result: "denied", Detail: desc})
 		oauthErr(w, http.StatusBadRequest, "invalid_grant", desc)
+		if ok { // the consumed code can never be redeemed: drop its agent
+			b.discard(req, "code redemption failed: "+desc)
+		}
 	}
 	switch {
 	case !ok:
@@ -396,7 +399,7 @@ func (b *Broker) codeGrant(w http.ResponseWriter, r *http.Request) {
 		fail("PKCE verification failed")
 	default:
 		// The agent may have been revoked between approval and redemption.
-		if _, err := b.agentLive(r.Context(), req.agent.ID); err != nil {
+		if _, err := b.agentLive(r.Context(), req.agent.ID); err != nil || !b.claim(req) {
 			fail("agent revoked")
 			return
 		}
@@ -485,7 +488,7 @@ func (b *Broker) deviceGrant(w http.ResponseWriter, r *http.Request) {
 	case StatusExpired:
 		oauthErr(w, http.StatusBadRequest, "expired_token", "request expired")
 	default:
-		if _, err := b.agentLive(r.Context(), ag.ID); err != nil {
+		if _, err := b.agentLive(r.Context(), ag.ID); err != nil || !b.claim(req) {
 			oauthErr(w, http.StatusBadRequest, "access_denied", "agent revoked")
 			return
 		}

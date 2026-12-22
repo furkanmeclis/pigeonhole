@@ -546,3 +546,65 @@ func assertAudit(t *testing.T, db *store.DB, action string) {
 		t.Fatalf("no %s audit row (err %v)", action, err)
 	}
 }
+
+// An approval whose credentials are never claimed must not leave a live agent behind: a failed
+// code redemption, or a code (or device approval) left unused past CodeTTL, revokes the agent.
+func TestUnclaimedApprovalRevokesAgent(t *testing.T) {
+	e := newEnv(t)
+	live := func(id string) bool {
+		_, err := e.db.AgentByID(ctx, id)
+		return err == nil
+	}
+
+	// Failed redemption (PKCE).
+	f := e.startAuthorize("c")
+	ag := e.approve(f.requestID)
+	q := codeFrom(t, e.status(f)["redirect"])
+	e.exchange(f, q.Get("code"), func(v url.Values) { v.Set("code_verifier", strings.Repeat("w", 50)) })
+	if live(ag.ID) {
+		t.Fatal("agent still live after failed code redemption")
+	}
+
+	// Code never redeemed.
+	f = e.startAuthorize("c")
+	ag = e.approve(f.requestID)
+	e.clock.Add(CodeTTL + time.Second)
+	e.b.Sweep()
+	if live(ag.ID) {
+		t.Fatal("agent still live after its code expired unused")
+	}
+
+	// Device approval never polled.
+	code, m := e.postForm(PathDevice, url.Values{"client_name": {"bridge"}})
+	if code != 200 {
+		t.Fatalf("device start %d %v", code, m)
+	}
+	v := e.b.Pending()
+	ag = e.approve(v[len(v)-1].ID)
+	e.clock.Add(CodeTTL + time.Second)
+	e.b.Sweep()
+	if live(ag.ID) {
+		t.Fatal("agent still live after device approval went unclaimed")
+	}
+	if code, m := e.postForm(PathToken, url.Values{"grant_type": {GrantDevice}, "device_code": {m["device_code"].(string)}}); code == 200 {
+		t.Fatalf("unclaimed device approval still redeemable: %v", m)
+	}
+
+	// A claimed approval is untouched by later sweeps.
+	f = e.startAuthorize("c")
+	ag = e.approve(f.requestID)
+	q = codeFrom(t, e.status(f)["redirect"])
+	if code, m := e.exchange(f, q.Get("code"), nil); code != 200 {
+		t.Fatalf("exchange %d %v", code, m)
+	}
+	e.clock.Add(CodeTTL + time.Second)
+	e.b.Sweep()
+	if !live(ag.ID) {
+		es, _ := e.db.ListAudit(ctx, store.AuditFilter{Limit: 50})
+		for _, x := range es {
+			t.Logf("%s %s %s %s %s", x.Actor, x.Action, x.Target, x.Result, x.Detail)
+		}
+		t.Fatalf("claimed agent %s revoked by sweep", ag.ID)
+	}
+	assertAudit(t, e.db, "connect.expire")
+}

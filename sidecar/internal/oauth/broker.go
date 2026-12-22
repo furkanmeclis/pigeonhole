@@ -93,8 +93,11 @@ type request struct {
 	// set on approval
 	agent       store.Agent
 	authCode    string
-	codeExpires time.Time
+	codeExpires time.Time // approval + CodeTTL: credentials must be claimed by then (both kinds)
 	codeUsed    bool
+	// claimed: tokens were issued for this approval. discarded: they never will be (failed
+	// redemption or CodeTTL passed) and the agent was revoked.
+	claimed, discarded bool
 
 	// device flow
 	deviceHash string
@@ -189,9 +192,13 @@ func (b *Broker) pendingLocked() []View {
 // Sweep expires overdue requests and forgets old decided ones. Run it periodically (Run).
 func (b *Broker) Sweep() {
 	now := b.d.Clock()
-	var expired []*request
+	var expired, unclaimed []*request
 	b.mu.Lock()
 	for id, r := range b.reqs {
+		if r.status == StatusApproved && !r.claimed && !r.discarded && !now.Before(r.codeExpires) {
+			r.discarded = true
+			unclaimed = append(unclaimed, r)
+		}
 		switch {
 		case r.status == StatusPending && !now.Before(r.expires):
 			r.status, r.decided = StatusExpired, now
@@ -207,9 +214,43 @@ func (b *Broker) Sweep() {
 	for _, r := range expired {
 		b.audit(store.Entry{Actor: AuditActor, Action: "connect.expire", Target: r.id, Result: "expired", Detail: clientDetail(r)})
 	}
+	for _, r := range unclaimed {
+		b.revokeUnclaimed(r, "approved but never claimed")
+	}
 	if len(expired) > 0 {
 		b.changed()
 	}
+}
+
+// revokeUnclaimed revokes the agent of an approval whose credentials will never be issued, so
+// no live agent without a client is left behind. The caller has set r.discarded.
+func (b *Broker) revokeUnclaimed(r *request, why string) {
+	if err := b.d.Store.RevokeAgent(context.Background(), r.agent.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		b.d.Log.Error().Err(err).Msg("oauth: revoke unclaimed agent")
+	}
+	b.audit(store.Entry{Actor: AuditActor, Action: "connect.expire", Target: r.agent.ID, Result: "expired", Detail: why + "; " + clientDetail(r)})
+}
+
+// discard marks r as never to be claimed and revokes its agent (once).
+func (b *Broker) discard(r *request, why string) {
+	b.mu.Lock()
+	first := !r.discarded && !r.claimed
+	r.discarded = true
+	b.mu.Unlock()
+	if first {
+		b.revokeUnclaimed(r, why)
+	}
+}
+
+// claim marks r's credentials as issued; false if it was discarded meanwhile.
+func (b *Broker) claim(r *request) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if r.discarded {
+		return false
+	}
+	r.claimed = true
+	return true
 }
 
 func (b *Broker) dropLocked(id string, r *request) {
@@ -316,8 +357,9 @@ func (b *Broker) Approve(ctx context.Context, id, name string, canWrite bool, pr
 		return store.Agent{}, ErrNotPending
 	}
 	r.status, r.decided, r.agent = StatusApproved, now, ag
+	r.codeExpires = now.Add(CodeTTL)
 	if code != "" {
-		r.authCode, r.codeExpires = code, now.Add(CodeTTL)
+		r.authCode = code
 		b.codes[code] = r
 	}
 	b.mu.Unlock()
