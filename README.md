@@ -239,7 +239,8 @@ Turns voice messages, audio and videos from allowed chats into text on your Mac,
   with a language per segment, and optionally keyframes every few seconds.
 - **For agents.** A voice or video event carries `processing` while a job runs; the result
   arrives on the monitor as a `transcript` event (or `transcript_failed`). `get_history` shows
-  finished transcripts, and `get_transcript` reads one.
+  finished transcripts, and `get_transcript` reads one. `transcribe` needs only read access,
+  because it sends nothing to WhatsApp.
 - **Settings.** Projects, language (automatic or fixed), longest message, parallel jobs, video on
   or off, keyframes. A "Test with a sample" button checks the whole setup.
 
