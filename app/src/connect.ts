@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 
 import type { TFunction } from "i18next";
 
-import { api, type ConnectRequest, type RequestProcess, type SseEvent } from "./api";
+import { api, ApiError, type AIClient, type ConnectRequest, type RequestProcess, type SseEvent } from "./api";
 import { payload, subscribe } from "./events";
 
 /** The pending list carried by a `connect_requests` event; undefined for other events. */
@@ -193,4 +193,55 @@ export function trustText(p: RequestProcess, t: TFunction): string {
 export function processText(p: RequestProcess | null | undefined, t: TFunction): string {
   if (!p || !p.path) return t("connect.request.unknownProcess");
   return t("connect.request.process", { path: p.path, trust: trustText(p, t) });
+}
+
+// ---------------------------------------------------------------------------
+// one-click setup of detected AI clients
+
+export type ClientAction = "connect" | "update" | "remove" | "replace";
+
+/** The buttons a client row offers, primary first. */
+export function clientActions(c: AIClient): ClientAction[] {
+  switch (c.state) {
+    case "ready":
+      return ["connect"];
+    case "outdated":
+      return ["update", "remove"];
+    case "connected":
+      return ["remove"];
+    case "conflict":
+      return ["replace"];
+    default:
+      return [];
+  }
+}
+
+/** Clients with a restart / sign-in hint (connect.clients.hint.<id>). */
+export const CLIENT_HINTS = ["claude-code", "claude-desktop", "codex", "cursor", "opencode"] as const;
+
+export function clientHintKey(id: string): string | null {
+  return (CLIENT_HINTS as readonly string[]).includes(id) ? `connect.clients.hint.${id}` : null;
+}
+
+/** Installed clients first (connected, then the rest), not installed last; stable otherwise. */
+export function sortClients(cs: AIClient[]): AIClient[] {
+  const rank = (c: AIClient) => (c.state === "not_installed" ? 1 : 0);
+  return cs.map((c, i) => [c, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([c]) => c);
+}
+
+/** What went wrong when changing a client's settings, in words. */
+export function clientErrorText(e: unknown, c: AIClient, t: TFunction): string {
+  if (e instanceof ApiError) {
+    const code = (e.body as { code?: unknown } | undefined)?.code;
+    switch (code) {
+      case "unsafe":
+        return t("connect.clients.errors.unsafe", { path: c.config_path });
+      case "config":
+        return t("connect.clients.errors.config", { path: c.config_path, message: e.message.replace(`config file: ${c.config_path}: `, "") });
+      case "not_installed":
+        return t("connect.clients.errors.notInstalled", { client: c.name });
+    }
+    return t("connect.clients.errors.failed", { client: c.name, message: e.message });
+  }
+  return t("errors.network");
 }

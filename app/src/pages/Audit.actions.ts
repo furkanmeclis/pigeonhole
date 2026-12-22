@@ -52,6 +52,8 @@ export const ACTIONS = [
   "queue.cancel",
   "queue.expire",
   "queue.fail",
+  "client.connect",
+  "client.disconnect",
 ] as const;
 
 /** Rows about a transcript (the extension's runs and the agent tools that read or request one). */

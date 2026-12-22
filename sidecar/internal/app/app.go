@@ -23,6 +23,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/alerts"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/clients"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/transcribe"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
@@ -310,6 +311,8 @@ func Run(parent context.Context, cfg Config) (err error) {
 			Downloader: &transcribe.Downloader{Dir: modelsDir}},
 		Keywords:     alerter,
 		QuietChanged: mcpSrvInt.WakeQueue,
+		Clients:      clientManager(log),
+		BridgePath:   control.BridgePath(),
 	})
 	defer api.Close()
 	ctlAPI.Store(api)
@@ -454,4 +457,15 @@ func background(ctx context.Context, db *store.DB, hub *monitor.Hub, pipe *wa.Pi
 			hourly()
 		}
 	}
+}
+
+// clientManager edits AI client configs for the current user (nil when the home directory
+// is unknown: /api/clients then answers 503).
+func clientManager(log zerolog.Logger) *clients.Manager {
+	env, err := clients.DefaultEnv()
+	if err != nil {
+		log.Warn().Err(err).Msg("client detection disabled")
+		return nil
+	}
+	return &clients.Manager{Env: env}
 }

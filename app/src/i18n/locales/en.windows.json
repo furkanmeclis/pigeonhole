@@ -46,6 +46,15 @@
       "trust": {
         "untrusted": "signature not verified by Windows"
       }
+    },
+    "clients": {
+      "lead": "Pigeonhole can add itself to the AI apps on this PC. When an app then connects, Pigeonhole asks you to approve it here and in the notification area. No token is written to any file.",
+      "hint": {
+        "claude-desktop": "Quit Claude Desktop completely and open it again. It starts Pigeonhole's bridge: approve the request in Pigeonhole. The bridge remembers the approval in Windows Credential Manager."
+      },
+      "errors": {
+        "notInstalled": "{{client}} was not found on this PC."
+      }
     }
   },
   "extensions": {

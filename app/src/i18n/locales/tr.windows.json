@@ -46,6 +46,15 @@
       "trust": {
         "untrusted": "imza Windows tarafından doğrulanmadı"
       }
+    },
+    "clients": {
+      "lead": "Pigeonhole kendini bu bilgisayardaki yapay zekâ uygulamalarına ekleyebilir. Uygulama ardından bağlandığında Pigeonhole onayınızı burada ve bildirim alanında ister. Hiçbir dosyaya token yazılmaz.",
+      "hint": {
+        "claude-desktop": "Claude Desktop'tan tamamen çıkıp yeniden açın. Pigeonhole köprüsünü başlatır: isteği Pigeonhole'da onaylayın. Köprü onayı Windows Kimlik Bilgileri Yöneticisi'nde saklar."
+      },
+      "errors": {
+        "notInstalled": "{{client}} bu bilgisayarda bulunamadı."
+      }
     }
   },
   "extensions": {

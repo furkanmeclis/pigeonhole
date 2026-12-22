@@ -44,6 +44,10 @@ zerolog (github.com/rs/zerolog)
   License: MIT
   Source:  https://github.com/rs/zerolog
 
+go-toml (github.com/pelletier/go-toml/v2)
+  License: MIT
+  Source:  https://github.com/pelletier/go-toml
+
 Go Protocol Buffers (google.golang.org/protobuf)
   License: BSD-3-Clause
   Source:  https://github.com/protocolbuffers/protobuf-go
