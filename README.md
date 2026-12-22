@@ -176,6 +176,42 @@ Credentials*, entries starting with `Pigeonhole`).
    send. Copy the token: it is shown only once.
 5. **Connect your client** (below). The agent's first call must be `hello`.
 
+### One-click setup
+
+**Agents → Connect an agent** lists the AI apps Pigeonhole finds for your user account and
+adds itself to the one you pick. Nothing is approved in advance and no token is written to any
+file: when the app first connects, Pigeonhole asks you to approve it as usual.
+
+| App            | Settings file                                                                 | Entry written as `pigeonhole`                         |
+|----------------|-------------------------------------------------------------------------------|-------------------------------------------------------|
+| Claude Code    | `~/.claude.json` (user scope `mcpServers`)                                    | HTTP: `{"type": "http", "url": "http://127.0.0.1:<port>/mcp"}` |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` (Windows: `%APPDATA%\Claude\…`) | stdio bridge: `pigeonholed mcp-stdio --client-name "Claude Desktop"` |
+| Codex          | `~/.codex/config.toml` (`$CODEX_HOME`)                                        | `[mcp_servers.pigeonhole]` with `url = "…/mcp"`       |
+| Cursor         | `~/.cursor/mcp.json`                                                          | `{"url": "…/mcp"}`                                    |
+| OpenCode       | `~/.config/opencode/opencode.json` or `opencode.jsonc`                        | `{"type": "remote", "url": "…/mcp"}` under `mcp` (or `mcp.servers` if the file already uses it) |
+
+HTTP clients sign in with OAuth; Claude Desktop starts the bundled bridge, which keeps its
+approval in the Keychain (Windows: Credential Manager). After connecting, restart the app and
+sign in where it needs it: `/mcp` → Authenticate in Claude Code, `codex mcp login pigeonhole`,
+`opencode mcp auth pigeonhole`, Cursor's MCP settings.
+
+How the files are changed:
+
+- The previous file is copied to `<file>.pigeonhole-backup-<time>` first; the last 3 copies
+  are kept.
+- The new file is written atomically with the same permissions. Only the `pigeonhole` entry
+  changes: other servers, settings, key order, indentation and JSONC comments stay as they are.
+- Links (symlinks, reparse points), files owned by another user, files that do not parse and
+  edits that would drop a comment are refused without writing anything. Use the manual setup
+  below for those.
+- If a different server is already called `pigeonhole`, it is not overwritten unless you
+  choose **Replace**. **Remove** deletes only Pigeonhole's own entry.
+- Each change is in the Activity log (`client.connect`, `client.disconnect`) with the app and
+  the file path.
+
+The manual setup (commands and prompts for each client) is under **Set up from the terminal
+instead** in the same dialog.
+
 ### Claude Code
 
 ```sh
