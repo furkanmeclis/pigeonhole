@@ -311,7 +311,13 @@ func TestPendingDeviceRequestResumes(t *testing.T) {
 	cctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { _, err := Start(cctx, c); done <- err }()
-	for i := 0; i < 200 && len(e.b.Pending()) == 0; i++ {
+	// Wait until the bridge has saved the request, not just until the server has it: the
+	// file is written after the response arrives.
+	saved := func() bool {
+		files, _ := filepath.Glob(filepath.Join(dir, "device-*.json"))
+		return len(files) == 1
+	}
+	for i := 0; i < 500 && !saved(); i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
 	first := e.b.Pending()
@@ -457,5 +463,32 @@ func TestLegacyDropFailureNotRetried(t *testing.T) {
 	}
 	if n := kc.lists.Load(); n != 1 {
 		t.Fatalf("legacy cleanup attempted %d times", n)
+	}
+}
+
+// A busy or failing server (429, 5xx) does not cost the stored connection.
+func TestTransientRefreshErrorKeepsToken(t *testing.T) {
+	e := newEnv(t)
+	approved := e.decide(true)
+	if _, err := Start(ctx, e.cfg()); err != nil {
+		t.Fatal(err)
+	}
+	<-approved
+	rt := e.storedRefresh()
+	for _, code := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"error":"temporarily_unavailable"}`))
+		}))
+		c := e.cfg()
+		c.Base = down.URL
+		_, err := Start(ctx, c)
+		down.Close()
+		if err == nil {
+			t.Fatalf("%d: start succeeded against a failing server", code)
+		}
+		if got := e.storedRefresh(); got != rt {
+			t.Fatalf("%d: stored token dropped or changed", code)
+		}
 	}
 }

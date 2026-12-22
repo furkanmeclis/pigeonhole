@@ -291,4 +291,7 @@ func TestApp_KillSwitchFailsClosed(t *testing.T) {
 	if !lim.Killed() {
 		t.Fatal("kill switch not on after settings read error")
 	}
+	if !lim.ReadsBlocked() {
+		t.Fatal("reading not blocked after settings read error")
+	}
 }

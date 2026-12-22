@@ -199,7 +199,8 @@ func applyKillSwitch(ctx context.Context, db *store.DB, lim *limits.Limiter, log
 	v, _, err := db.GetSetting(ctx, "kill_switch")
 	if err != nil {
 		lim.SetKill(true)
-		log.Error().Err(err).Msg("kill switch setting unreadable; kill switch ON (fail closed)")
+		lim.SetBlockReads(true)
+		log.Error().Err(err).Msg("kill switch setting unreadable; kill switch ON and reading blocked (fail closed)")
 		return
 	}
 	if v == "1" {
@@ -209,6 +210,7 @@ func applyKillSwitch(ctx context.Context, db *store.DB, lim *limits.Limiter, log
 	blockReads, err := control.ReadBool(ctx, db, control.KillBlocksReadingKey, false)
 	if err != nil {
 		log.Error().Err(err).Msg("kill switch reading setting unreadable; reading blocked while the kill switch is on (fail closed)")
+		blockReads = true
 	}
 	lim.SetBlockReads(blockReads)
 }
