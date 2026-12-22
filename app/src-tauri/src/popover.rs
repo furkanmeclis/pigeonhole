@@ -67,6 +67,20 @@ pub fn hide(app: &AppHandle) {
     *HIDDEN_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 
+/// Shows the panel (at its default place under the menu bar) and focuses it; never hides it.
+/// Used when a notification is clicked.
+pub fn show(app: &AppHandle) {
+    match app.get_webview_window(LABEL) {
+        Some(w) if w.is_visible().unwrap_or(false) => {
+            #[cfg(target_os = "macos")]
+            let _ = app.show();
+            let _ = w.set_focus();
+        }
+        Some(_) => toggle(app, None),
+        None => log::warn!("popover window missing"),
+    }
+}
+
 /// Shows the panel under `anchor`, or hides it if it is open.
 pub fn toggle(app: &AppHandle, anchor: Option<Rect>) {
     let Some(w) = app.get_webview_window(LABEL) else {

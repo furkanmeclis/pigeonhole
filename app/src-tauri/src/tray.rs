@@ -1,7 +1,10 @@
 //! Menu-bar icon. Left click toggles the popover panel (the "tray" webview window, see
 //! popover.rs); right click opens a short native menu (open window, kill switch, quit). The
 //! menu and tooltip are rebuilt from `TrayModel` whenever it changes, at most twice per second.
+//! While an agent waits for approval the icon carries a dot, the menu and tooltip say so, and
+//! each new request posts one macOS notification (clicking it opens the panel).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +13,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
-use crate::control;
+use crate::control::{self, PendingRequest};
 use crate::i18n::{Lang, Strings};
 use crate::sidecar::Shared;
 
@@ -21,6 +24,9 @@ const ID_KILL: &str = "kill";
 const ID_OPEN: &str = "open";
 const ID_QUIT: &str = "quit";
 const ID_RETRY: &str = "retry";
+const ID_REVIEW: &str = "review";
+/// Longest client name shown in native UI (the sidecar already clips at 64).
+const MAX_CLIENT: usize = 40;
 
 /// What the tray shows; filled by control.rs.
 #[derive(Debug, Default, Clone)]
@@ -36,6 +42,8 @@ pub struct TrayModel {
     pub kill: bool,
     /// Menu language (from the `ui_locale` setting).
     pub lang: Lang,
+    /// Agents waiting for the owner's approval (SSE `connect_requests`).
+    pub pending: Vec<PendingRequest>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +74,11 @@ impl TrayModel {
         self.lang.strings()
     }
 
+    /// A request is pending: the icon gets its attention dot.
+    pub fn attention(&self) -> bool {
+        self.sidecar_ready && !self.pending.is_empty()
+    }
+
     pub fn status_line(&self) -> String {
         let t = self.t();
         if self.already_running {
@@ -94,8 +107,57 @@ fn icon_bytes(s: IconState) -> &'static [u8] {
     }
 }
 
-fn icon(s: IconState) -> tauri::Result<Image<'static>> {
-    Image::from_bytes(icon_bytes(s))
+fn icon(s: IconState, attention: bool) -> tauri::Result<Image<'static>> {
+    let base = Image::from_bytes(icon_bytes(s))?;
+    if !attention {
+        return Ok(base);
+    }
+    let (w, h) = (base.width(), base.height());
+    let mut rgba = base.rgba().to_vec();
+    badge(&mut rgba, w, h);
+    Ok(Image::new_owned(rgba, w, h))
+}
+
+/// Draws the attention dot into a template icon: a filled disc in the top-right corner with a
+/// transparent ring around it, so it stays legible over the glyph. Template images only use
+/// alpha, so the dot follows the menu bar's colour like the rest of the icon.
+fn badge(rgba: &mut [u8], w: u32, h: u32) {
+    let r = h as f64 * 0.19;
+    let ring = r + h as f64 * 0.07;
+    let (cx, cy) = (w as f64 - ring, ring);
+    for y in 0..h {
+        for x in 0..w {
+            let d = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
+            let i = ((y * w + x) * 4) as usize;
+            if d <= r {
+                rgba[i..i + 4].copy_from_slice(&[0, 0, 0, 255]);
+            } else if d <= ring {
+                rgba[i + 3] = 0;
+            }
+        }
+    }
+}
+
+/// Client names come from the client: strip control characters and clip them before they
+/// reach a menu, tooltip or notification.
+fn clean_client(s: &str) -> String {
+    let s: String = s.chars().filter(|c| !c.is_control()).collect();
+    let s = s.trim();
+    let mut out: String = s.chars().take(MAX_CLIENT).collect();
+    if s.chars().count() > MAX_CLIENT {
+        out.push('…');
+    }
+    if out.is_empty() {
+        "?".into()
+    } else {
+        out
+    }
+}
+
+fn wants(m: &TrayModel, r: &PendingRequest) -> String {
+    m.t()
+        .connect_wants
+        .replace("{client}", &clean_client(&r.client_name))
 }
 
 /// Builds the right-click menu from a model snapshot. Must not be called while holding any
@@ -103,6 +165,19 @@ fn icon(s: IconState) -> tauri::Result<Image<'static>> {
 fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>> {
     let t = m.t();
     let menu = Menu::new(app)?;
+    if m.attention() {
+        // Newest first, like the panel; one item is enough: the panel lists them all.
+        if let Some(r) = m.pending.last() {
+            menu.append(&MenuItem::with_id(
+                app,
+                ID_REVIEW,
+                format!("{}…", wants(m, r)),
+                true,
+                None::<&str>,
+            )?)?;
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+    }
     if m.already_running {
         menu.append(&MenuItem::with_id(
             app,
@@ -141,15 +216,48 @@ fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>>
 
 /// "Pigeonhole — WhatsApp: Connected" (hover text of the menu-bar icon).
 fn tooltip(m: &TrayModel) -> String {
-    format!("Pigeonhole — {}", m.status_line())
+    let base = format!("Pigeonhole — {}", m.status_line());
+    if m.attention() {
+        let n = m.pending.len().to_string();
+        format!("{base}\n{}", m.t().connect_pending.replace("{n}", &n))
+    } else {
+        base
+    }
+}
+
+/// The requests in `m` that have not been announced yet; remembers them in `seen` and forgets
+/// ids that are no longer pending.
+fn new_requests<'a>(m: &'a TrayModel, seen: &mut HashSet<String>) -> Vec<&'a PendingRequest> {
+    seen.retain(|id| m.pending.iter().any(|r| &r.id == id));
+    m.pending
+        .iter()
+        .filter(|r| seen.insert(r.id.clone()))
+        .collect()
+}
+
+fn notify(app: &AppHandle, m: &TrayModel, r: &PendingRequest) {
+    use tauri_plugin_notification::NotificationExt;
+    let body = m.t().connect_body.replace("{code}", &clean_client(&r.code));
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .title(wants(m, r))
+        .body(body)
+        .show()
+    {
+        log::warn!("connect notification failed: {e}");
+    }
 }
 
 /// Creates the tray icon and starts the throttled renderer.
 pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
     let snap = shared.tray_snapshot();
-    let (menu, state) = (build_menu(app, &snap)?, snap.icon_state());
+    let (menu, state) = (
+        build_menu(app, &snap)?,
+        (snap.icon_state(), snap.attention()),
+    );
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon_templated(icon(state)?)
+        .icon_templated(icon(state.0, state.1)?)
         .tooltip(tooltip(&snap))
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -171,10 +279,11 @@ pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut last = Some(state);
+        let mut seen = HashSet::new();
         loop {
             shared.dirty.notified().await;
             if let Some(tray) = app.tray_by_id(TRAY_ID) {
-                match render(&app, &tray, &shared, &mut last) {
+                match render(&app, &tray, &shared, &mut last, &mut seen) {
                     Ok(()) => log::debug!("tray rendered"),
                     Err(e) => log::error!("tray render failed: {e}"),
                 }
@@ -189,18 +298,22 @@ fn render(
     app: &AppHandle,
     tray: &TrayIcon,
     shared: &Shared,
-    last: &mut Option<IconState>,
+    last: &mut Option<(IconState, bool)>,
+    seen: &mut HashSet<String>,
 ) -> tauri::Result<()> {
     let snap = shared.tray_snapshot(); // lock released here, before any tauri call
     let (menu, state, status) = (
         build_menu(app, &snap)?,
-        snap.icon_state(),
+        (snap.icon_state(), snap.attention()),
         snap.status_line(),
     );
     tray.set_menu(Some(menu))?;
     tray.set_tooltip(Some(tooltip(&snap)))?;
+    for r in new_requests(&snap, seen) {
+        notify(app, &snap, r);
+    }
     if *last != Some(state) {
-        tray.set_icon_templated(Some(icon(state)?))?;
+        tray.set_icon_templated(Some(icon(state.0, state.1)?))?;
         *last = Some(state);
         log::info!("tray: {status}");
     }
@@ -210,6 +323,7 @@ fn render(
 fn on_menu_event(app: &AppHandle, ev: MenuEvent) {
     match ev.id().as_ref() {
         ID_OPEN => crate::show_main_window(app),
+        ID_REVIEW => crate::popover::show(app),
         ID_QUIT => app.exit(0),
         ID_RETRY => app.state::<Arc<Shared>>().retry.notify_one(),
         ID_KILL => {
@@ -291,7 +405,75 @@ mod tests {
             IconState::Qr,
             IconState::Disconnected,
         ] {
-            assert!(icon(s).is_ok());
+            assert!(icon(s, false).is_ok());
+            assert!(icon(s, true).is_ok());
         }
+    }
+
+    fn req(id: &str, client: &str) -> PendingRequest {
+        PendingRequest {
+            id: id.into(),
+            client_name: client.into(),
+            code: "K7P-Q2M".into(),
+        }
+    }
+
+    #[test]
+    fn pending_requests_attention_tooltip_and_notifications() {
+        let mut m = TrayModel {
+            sidecar_ready: true,
+            state: "connected".into(),
+            ..Default::default()
+        };
+        assert!(!m.attention());
+        m.pending = vec![req("r1", "Claude Code")];
+        assert!(m.attention());
+        assert_eq!(
+            tooltip(&m),
+            "Pigeonhole — WhatsApp: Connected\nAgents waiting for approval: 1"
+        );
+        assert_eq!(wants(&m, &m.pending[0]), "Claude Code wants to connect");
+        m.lang = Lang::Tr;
+        assert_eq!(wants(&m, &m.pending[0]), "Claude Code bağlanmak istiyor");
+
+        // Each request is announced once; an answered one is forgotten.
+        let mut seen = HashSet::new();
+        let ids = |v: Vec<&PendingRequest>| v.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(new_requests(&m, &mut seen)), vec!["r1"]);
+        assert!(new_requests(&m, &mut seen).is_empty());
+        m.pending.push(req("r2", "Codex"));
+        assert_eq!(ids(new_requests(&m, &mut seen)), vec!["r2"]);
+        m.pending.clear();
+        assert!(new_requests(&m, &mut seen).is_empty());
+        assert!(seen.is_empty());
+        // A stopped sidecar shows no dot.
+        m.pending.push(req("r3", "x"));
+        m.sidecar_ready = false;
+        assert!(!m.attention());
+    }
+
+    #[test]
+    fn client_names_are_cleaned_for_native_ui() {
+        assert_eq!(clean_client("Claude\nCode\u{7}"), "ClaudeCode");
+        assert_eq!(clean_client("   "), "?");
+        let long = "a".repeat(100);
+        assert_eq!(clean_client(&long).chars().count(), MAX_CLIENT + 1);
+    }
+
+    #[test]
+    fn badge_draws_dot_and_clear_ring() {
+        let (w, h) = (36u32, 36u32);
+        let mut px = vec![255u8; (w * h * 4) as usize];
+        badge(&mut px, w, h);
+        let at = |x: u32, y: u32| px[((y * w + x) * 4 + 3) as usize];
+        let ring = h as f64 * 0.26;
+        let (cx, cy) = ((w as f64 - ring) as u32, ring as u32);
+        assert_eq!(at(cx, cy), 255, "dot centre opaque");
+        assert_eq!(&px[((cy * w + cx) * 4) as usize..][..3], &[0, 0, 0]);
+        assert_eq!(at(w - 1, 0), 255, "corner outside the ring untouched");
+        assert_eq!(at(0, h - 1), 255, "glyph area untouched");
+        // Somewhere on the ring the glyph was cleared.
+        let ring_px = (cx as f64 - h as f64 * 0.19 - 1.0) as u32;
+        assert_eq!(at(ring_px, cy), 0, "ring cleared");
     }
 }

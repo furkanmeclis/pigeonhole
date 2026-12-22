@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core APIs, control_info, clipboard write, launch-at-login, updater. No shell access: Rust spawns the sidecar.",
+  "description": "Main window: core APIs, control_info, clipboard write, launch-at-login, updater, notifications (granted here only; Rust posts the connection-request notifications). No shell access: Rust spawns the sidecar.",
   "windows": [
     "main"
   ],
@@ -13,6 +13,7 @@
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",
-    "updater:default"
+    "updater:default",
+    "notification:default"
   ]
 }

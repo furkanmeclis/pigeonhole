@@ -48,6 +48,22 @@ struct MonitorsEvent {
     count: u32,
 }
 
+/// One pending agent connection (SSE `connect_requests`). `client_name` is reported by the
+/// client: untrusted, only ever shown as plain text.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct PendingRequest {
+    pub id: String,
+    #[serde(default)]
+    pub client_name: String,
+    #[serde(default)]
+    pub code: String,
+}
+
+#[derive(Deserialize)]
+struct ConnectRequestsEvent {
+    requests: Vec<PendingRequest>,
+}
+
 /// Heartbeats arrive every 15 s; a silent stream for this long is treated as dead.
 const STREAM_IDLE: Duration = Duration::from_secs(45);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -213,6 +229,8 @@ async fn follow(s: &Shared, p: Ports, backoff: &mut Backoff) -> Result<(), Strin
         m.state = st.state;
         m.monitors = st.monitors;
         m.kill = st.kill;
+        // The sidecar sends the pending list right after subscribing; until then, none.
+        m.pending.clear();
     });
     backoff.reset();
     log::info!("control events connected");
@@ -253,6 +271,11 @@ fn apply(m: &mut crate::tray::TrayModel, ev: &SseEvent) {
         "settings" => {
             if let Ok(v) = serde_json::from_str::<UiSettings>(&ev.data) {
                 m.lang = Lang::from_setting(&v.ui_locale);
+            }
+        }
+        "connect_requests" => {
+            if let Ok(v) = serde_json::from_str::<ConnectRequestsEvent>(&ev.data) {
+                m.pending = v.requests;
             }
         }
         "audit" => {
@@ -364,5 +387,33 @@ mod tests {
             },
         );
         assert!(!m.kill);
+    }
+
+    #[test]
+    fn apply_connect_requests() {
+        let mut m = crate::tray::TrayModel::default();
+        let ev = |d: &str| SseEvent {
+            event: "connect_requests".into(),
+            data: d.into(),
+        };
+        apply(
+            &mut m,
+            &ev(
+                r#"{"requests":[{"id":"r1","kind":"oauth","client_name":"Claude Code","code":"K7P-Q2M","created_at":"x","expires_at":"y"}]}"#,
+            ),
+        );
+        assert_eq!(
+            m.pending,
+            vec![PendingRequest {
+                id: "r1".into(),
+                client_name: "Claude Code".into(),
+                code: "K7P-Q2M".into()
+            }]
+        );
+        // Malformed events leave the list alone; an empty list clears it.
+        apply(&mut m, &ev("{nope"));
+        assert_eq!(m.pending.len(), 1);
+        apply(&mut m, &ev(r#"{"requests":[]}"#));
+        assert!(m.pending.is_empty());
     }
 }

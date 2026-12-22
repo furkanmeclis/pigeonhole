@@ -186,6 +186,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             control_info,
             shell_state,
@@ -211,6 +212,16 @@ pub fn run() {
                 }
             }
 
+            // A click on a connection-request notification opens the panel, where the owner
+            // approves or denies (tray.rs posts them). Notifications carry no other action.
+            {
+                use tauri_plugin_notification::NotificationExt;
+                let h = app.handle().clone();
+                let _ = app.notification().on_action(move |_| {
+                    let h2 = h.clone();
+                    let _ = h.run_on_main_thread(move || popover::show(&h2));
+                });
+            }
             tray::init(app.handle(), shared.clone())?;
             sidecar::start(app.handle().clone(), shared.clone());
             control::start_events(shared);

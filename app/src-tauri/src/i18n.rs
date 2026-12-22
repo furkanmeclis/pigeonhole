@@ -50,6 +50,13 @@ pub struct Strings {
     pub stop_sending: &'static str,
     pub open_window: &'static str,
     pub quit: &'static str,
+    /// "{client} wants to connect" (notification title, menu item). {client} is untrusted
+    /// text reported by the client; it only goes into plain-text native UI.
+    pub connect_wants: &'static str,
+    /// Notification body; {code} is the matching code.
+    pub connect_body: &'static str,
+    /// Tooltip line; {n} is the number of pending requests.
+    pub connect_pending: &'static str,
 }
 
 pub static EN: Strings = Strings {
@@ -65,6 +72,9 @@ pub static EN: Strings = Strings {
     stop_sending: "Stop all sending",
     open_window: "Open window",
     quit: "Quit Pigeonhole",
+    connect_wants: "{client} wants to connect",
+    connect_body: "Code {code}. Click to approve or deny it in Pigeonhole.",
+    connect_pending: "Agents waiting for approval: {n}",
 };
 
 pub static TR: Strings = Strings {
@@ -80,6 +90,9 @@ pub static TR: Strings = Strings {
     stop_sending: "Gönderimi durdur",
     open_window: "Pencereyi aç",
     quit: "Pigeonhole'dan çık",
+    connect_wants: "{client} bağlanmak istiyor",
+    connect_body: "Kod {code}. Pigeonhole'da onaylamak veya reddetmek için tıklayın.",
+    connect_pending: "Onay bekleyen ajanlar: {n}",
 };
 
 #[cfg(test)]
