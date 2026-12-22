@@ -96,9 +96,14 @@ func TestFromRequest_Self(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if runtime.GOOS != "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
+	case "windows":
+		checkSelfWindows(t, got, gerr)
+		return
+	default:
 		if gerr == nil {
-			t.Fatal("expected unknown off macOS")
+			t.Fatal("expected unknown off macOS and Windows")
 		}
 		return
 	}
@@ -122,5 +127,50 @@ func TestFromRequest_NonLoopback(t *testing.T) {
 	r.RemoteAddr = "192.0.2.1:1234"
 	if _, err := FromRequest(r); err == nil {
 		t.Fatal("non-loopback identified")
+	}
+}
+
+func TestClassifyWindows(t *testing.T) {
+	const root = `C:\Windows`
+	for _, c := range []struct {
+		in     winSigCheck
+		path   string
+		want   Trust
+		signer string
+	}{
+		{winSigCheck{}, `C:\x.exe`, TrustUnknown, ""},
+		{winSigCheck{ok: true}, `C:\x.exe`, TrustUnsigned, ""},
+		{winSigCheck{ok: true, signed: true, signer: "Microsoft Windows"}, `C:\Windows\System32\cmd.exe`, TrustUntrusted, ""},
+		{winSigCheck{ok: true, signed: true, trusted: true, signer: "Microsoft Windows"}, `c:\windows\system32\cmd.exe`, TrustOSSystem, ""},
+		// Windows-signed, but copied elsewhere: a verified publisher, not part of Windows.
+		{winSigCheck{ok: true, signed: true, trusted: true, signer: "Microsoft Windows"}, `C:\Users\x\cmd.exe`, TrustVerifiedPublisher, "Microsoft Windows"},
+		{winSigCheck{ok: true, signed: true, trusted: true, signer: "Microsoft Windows"}, `C:\WindowsApps\cmd.exe`, TrustVerifiedPublisher, "Microsoft Windows"},
+		{winSigCheck{ok: true, signed: true, trusted: true, signer: "Anthropic, PBC"}, `C:\Users\x\AppData\Local\AnthropicClaude\claude.exe`, TrustVerifiedPublisher, "Anthropic, PBC"},
+		{winSigCheck{ok: true, signed: true, trusted: true}, `C:\x.exe`, TrustUnknown, ""},
+	} {
+		got, s := classifyWindows(c.in, c.path, root)
+		if got != c.want || s != c.signer {
+			t.Errorf("%+v %s: %s %q", c.in, c.path, got, s)
+		}
+	}
+}
+
+func TestGeneric_Windows(t *testing.T) {
+	for _, p := range []string{`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `C:\Program Files\PowerShell\7\pwsh.exe`,
+		`C:\Windows\System32\cmd.exe`, `C:\Windows\System32\CScript.exe`, `C:\Windows\System32\mshta.exe`, `C:\Windows\System32\rundll32.exe`,
+		`C:\Windows\System32\curl.exe`, `C:\Users\x\AppData\Local\Programs\Python\Python313\python.exe`, `C:\Program Files\nodejs\node.exe`,
+		`C:\Program Files\Git\bin\bash.exe`, `C:\Windows\System32\wsl.exe`} {
+		if !IsGenericTool(p) {
+			t.Errorf("%s not generic", p)
+		}
+	}
+	if IsGenericTool(`C:\Users\x\AppData\Local\AnthropicClaude\claude.exe`) {
+		t.Error("claude.exe generic")
+	}
+	if !genericFor(`C:\Windows\System32\certutil.exe`, TrustOSSystem) {
+		t.Error("Windows system binary not generic")
+	}
+	if genericFor(`C:\Program Files\Codex\codex.exe`, TrustVerifiedPublisher) {
+		t.Error("verified publisher app generic")
 	}
 }

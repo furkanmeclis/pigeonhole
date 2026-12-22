@@ -1,5 +1,6 @@
 // Package peerproc names the local process on the other end of a loopback TCP connection:
-// its executable, the app bundle it belongs to and how its code signature is anchored. The
+// its executable, the app bundle it belongs to (macOS) and how its code signature is anchored
+// (macOS: Security framework; Windows: Authenticode, peerproc_windows.go). The
 // result is untrusted display information for the owner's approval dialog, never an
 // authorization decision: the kernel names the process, but it can be any program the user
 // runs, and a trusted program can be driven by an untrusted one.
@@ -16,7 +17,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -30,8 +30,15 @@ const (
 	TrustDeveloperID Trust = "developer_id"
 	// TrustAppleSystem: an Apple platform binary (part of macOS).
 	TrustAppleSystem Trust = "apple_system"
+	// TrustVerifiedPublisher (Windows): a valid Authenticode signature that chains to a root
+	// Windows trusts; Signer is the leaf certificate's name. There is no team id.
+	TrustVerifiedPublisher Trust = "verified_publisher"
+	// TrustOSSystem (Windows): signed by Microsoft Windows and installed under %SystemRoot%
+	// (part of Windows). macOS uses TrustAppleSystem.
+	TrustOSSystem Trust = "os_system"
 	// TrustUntrusted: signed, but not by an Apple-anchored identity (ad-hoc, self-signed,
-	// development certificate) or the signature is broken.
+	// development certificate) or the signature is broken. On Windows: an Authenticode
+	// signature that does not verify or does not chain to a trusted root.
 	TrustUntrusted Trust = "untrusted_signature"
 	// TrustUnsigned: no code signature.
 	TrustUnsigned Trust = "unsigned"
@@ -46,7 +53,8 @@ type Info struct {
 	// App is the enclosing .app bundle, if any (e.g. /Applications/Claude.app).
 	App   string `json:"app,omitempty"`
 	Trust Trust  `json:"trust"`
-	// Signer is the leaf certificate summary; set only for TrustDeveloperID.
+	// Signer is the leaf certificate summary; set only for TrustDeveloperID and
+	// TrustVerifiedPublisher.
 	Signer string `json:"signer,omitempty"`
 	// TeamID is the verified team; set only for TrustDeveloperID.
 	TeamID string `json:"team_id,omitempty"`
@@ -86,17 +94,72 @@ func classify(c sigCheck) (Trust, string, string) {
 	}
 }
 
+// winSigCheck is the raw result of the Windows Authenticode checks (see classifyWindows).
+type winSigCheck struct {
+	ok      bool // the file was found and its signature checked
+	signed  bool // it has an embedded signature or is listed in a signed catalog
+	trusted bool // WinVerifyTrust accepted the signature (valid, chains to a trusted root)
+	signer  string
+}
+
+// windowsSigners are the leaf certificate names Microsoft signs Windows itself with.
+var windowsSigners = map[string]bool{"microsoft windows": true, "microsoft windows publisher": true}
+
+// classifyWindows maps the Authenticode checks to a Trust and keeps the signer only for
+// TrustVerifiedPublisher. A Windows-signed binary counts as part of Windows only under
+// systemRoot (%SystemRoot%); a trusted signature whose signer cannot be named is unknown.
+func classifyWindows(c winSigCheck, path, systemRoot string) (Trust, string) {
+	switch {
+	case !c.ok:
+		return TrustUnknown, ""
+	case !c.signed:
+		return TrustUnsigned, ""
+	case !c.trusted:
+		return TrustUntrusted, ""
+	case c.signer == "":
+		return TrustUnknown, ""
+	case windowsSigners[strings.ToLower(c.signer)] && underDir(path, systemRoot):
+		return TrustOSSystem, ""
+	default:
+		return TrustVerifiedPublisher, c.signer
+	}
+}
+
+// underDir reports whether the Windows path p lies inside dir (case-insensitive).
+func underDir(p, dir string) bool {
+	dir = strings.TrimRight(dir, `\/`)
+	if dir == "" || len(p) <= len(dir)+1 {
+		return false
+	}
+	return strings.EqualFold(p[:len(dir)], dir) && (p[len(dir)] == '\\' || p[len(dir)] == '/')
+}
+
 var genericTools = map[string]bool{
 	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "tcsh": true, "csh": true,
 	"fish": true, "osascript": true, "curl": true, "wget": true, "nc": true, "ncat": true,
 	"swift": true, "php": true, "java": true, "deno": true, "bun": true, "pwsh": true,
+	// Windows
+	"powershell": true, "powershell_ise": true, "cmd": true, "cscript": true, "wscript": true,
+	"mshta": true, "rundll32": true, "wsl": true, "wslhost": true, "conhost": true,
+	"javaw": true,
+}
+
+// baseName is the last element of a macOS or Windows path, without a Windows .exe suffix.
+func baseName(path string) string {
+	b := path
+	if i := strings.LastIndexAny(b, `/\`); i >= 0 {
+		b = b[i+1:]
+	}
+	b = strings.ToLower(b)
+	return strings.TrimSuffix(b, ".exe")
 }
 
 // IsGenericTool reports whether path is a shell, interpreter or network tool by its name
-// (versioned names included, e.g. python3.13, node22, lua5.4). It covers tools installed
-// outside macOS (Homebrew, nvm, …); Apple's own command-line tools are covered by genericFor.
+// (versioned names included, e.g. python3.13, node22, lua5.4; on Windows also with .exe).
+// It covers tools installed outside the OS (Homebrew, nvm, Scoop, …); the OS's own
+// command-line tools are covered by genericFor.
 func IsGenericTool(path string) bool {
-	b := strings.ToLower(filepath.Base(path))
+	b := baseName(path)
 	if genericTools[b] {
 		return true
 	}
@@ -110,9 +173,13 @@ func IsGenericTool(path string) bool {
 
 // genericFor decides Info.GenericTool: a known interpreter or tool by name, or any Apple
 // system binary that is not an app in /Applications or /System/Applications (the CLI tools
-// in /usr/bin, /bin, /usr/sbin, /usr/libexec, /System/Library/…, which can be scripted).
+// in /usr/bin, /bin, /usr/sbin, /usr/libexec, /System/Library/…, which can be scripted), or
+// any part of Windows (System32 is full of scriptable tools: certutil, bitsadmin, …).
 func genericFor(path string, trust Trust) bool {
 	if IsGenericTool(path) {
+		return true
+	}
+	if trust == TrustOSSystem {
 		return true
 	}
 	if trust != TrustAppleSystem {
