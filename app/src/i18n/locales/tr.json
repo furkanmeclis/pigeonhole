@@ -109,7 +109,8 @@
       "lead": "“{{project}}” üzerinde çalışacak yapay zekâ ajanını bağlayın: ajanınızın istemini kopyalayıp sohbetine yapıştırın, istek burada görünce onaylayın. Daha sonra başka ajan ve proje ekleyebilirsiniz.",
       "connected": "Bağlı: {{names}}",
       "later": "Ajanı daha sonra bağla"
-    }
+    },
+    "tagline": "AI agent'lar yalnızca izin verdiğiniz sohbetlerde WhatsApp mesajı okusun ve göndersin; limitler ve eksiksiz etkinlik kaydıyla."
   },
   "connection": {
     "whatsapp": "WhatsApp",

@@ -19,7 +19,7 @@ import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Plus, KeyRound, Timer, TimerOff } from "lucide-react";
+import { BookOpen, Bot, Plus, KeyRound, SendHorizontal, Timer, TimerOff } from "lucide-react";
 
 import { api, controlInfo, type Agent, type Project, type Report } from "../api";
 import { PageSkeleton } from "../ui/PageSkeleton";
@@ -34,6 +34,7 @@ import { CopyButton } from "../components/common";
 import { DurationPicker, durationOK, durationToISO, NO_LIMIT, type DurationValue } from "../components/DurationPicker";
 import { expiryStatus, extendByDay, inText } from "../expiry";
 import { errorText, formatDateTime } from "../util";
+import { ToneIcon } from "../ui/ToneIcon";
 
 export default function Agents() {
   const { t } = useTranslation();
@@ -146,7 +147,13 @@ export default function Agents() {
               key: "access",
               header: t("agents.access"),
               width: pixel(140),
-              renderCell: (a: Agent) => <Badge label={a.can_write ? t("agents.readWrite") : t("agents.readOnly")} variant={a.can_write ? "orange" : "neutral"} />,
+              renderCell: (a: Agent) => (
+                <Badge
+                  label={a.can_write ? t("agents.readWrite") : t("agents.readOnly")}
+                  variant={a.can_write ? "orange" : "neutral"}
+                  icon={<Icon icon={a.can_write ? SendHorizontal : BookOpen} size="xsm" />}
+                />
+              ),
             },
             {
               key: "week",
@@ -191,6 +198,7 @@ export default function Agents() {
           ]}
           emptyState={
             <EmptyState
+              icon={<ToneIcon icon={Bot} tone="accent" size="lg" />}
               title={t("agents.emptyTitle")}
               description={t("agents.emptyBody")}
               actions={<Button variant="primary" label={t("connect.title")} onClick={() => setConnecting(true)} />}
@@ -333,7 +341,7 @@ function ExpiryCell({ agent, now, lang, onChange }: { agent: Agent; now: Date; l
   const { t } = useTranslation();
   const st = expiryStatus(agent.expires_at, agent.revoked_at, now);
   if (agent.revoked_at) {
-    return st.kind === "expired" ? <Badge label={t("agents.expiry.expired")} variant="neutral" /> : null;
+    return st.kind === "expired" ? <Badge label={t("agents.expiry.expired")} variant="neutral" icon={<Icon icon={TimerOff} size="xsm" />} /> : null;
   }
   return (
     <HStack gap={1} vAlign="center">
@@ -348,7 +356,7 @@ function ExpiryCell({ agent, now, lang, onChange }: { agent: Agent; now: Date; l
             )}
           </VStack>
         ) : st.kind === "expired" ? (
-          <Badge label={t("agents.expiry.expired")} variant="neutral" />
+          <Badge label={t("agents.expiry.expired")} variant="neutral" icon={<Icon icon={TimerOff} size="xsm" />} />
         ) : (
           <Text type="supporting" color="secondary">
             {t("agents.expiry.none")}

@@ -40,6 +40,7 @@ import { DailySummary } from "./report/DailySummary";
 import { ExportMenu } from "../components/ExportMenu";
 import { reportCSVFile, reportJSON } from "../export";
 import { bucketLabel, isoDay, METRICS, reportCSV, type Metric } from "./report/logic";
+import { MessagesSquare } from "lucide-react";
 
 type SummaryCard = { key: string; icon: ComponentType; tone: Tone; value: number; spark?: Metric; filter?: AuditPrefilter };
 
@@ -201,7 +202,7 @@ export default function Report() {
 
       {empty ? (
         <Card>
-          <EmptyState icon={<Icon icon={Inbox} />} title={t("report.emptyTitle")} description={t("report.emptyBody")} />
+          <EmptyState icon={<ToneIcon icon={Inbox} tone="secondary" size="lg" />} title={t("report.emptyTitle")} description={t("report.emptyBody")} />
         </Card>
       ) : (
         <>
@@ -266,7 +267,7 @@ export default function Report() {
                     renderCell: (a: ReportAgent) => <Button size="sm" variant="ghost" label={t("report.showActivity")} onClick={() => activity({ actor: a.name })} />,
                   },
                 ]}
-                emptyState={<EmptyState title={t("report.agents.empty")} isCompact />}
+                emptyState={<EmptyState icon={<ToneIcon icon={Bot} tone="secondary" size="md" />} title={t("report.agents.empty")} isCompact />}
               />
             </VStack>
           </Card>
@@ -292,7 +293,7 @@ export default function Report() {
                     renderCell: (c: ReportChat) => <Button size="sm" variant="ghost" label={t("report.showActivity")} onClick={() => activity({ target: c.chat })} />,
                   },
                 ]}
-                emptyState={<EmptyState title={t("report.chats.empty")} isCompact />}
+                emptyState={<EmptyState icon={<ToneIcon icon={MessagesSquare} tone="secondary" size="md" />} title={t("report.chats.empty")} isCompact />}
               />
             </VStack>
           </Card>

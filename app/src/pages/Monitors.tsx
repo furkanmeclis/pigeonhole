@@ -11,6 +11,8 @@ import { api, type Agent, type MonitorInfo, type Project } from "../api";
 import { subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { errorText, formatTime } from "../util";
+import { Radar } from "lucide-react";
+import { ToneIcon } from "../ui/ToneIcon";
 
 export default function Monitors() {
   const { t } = useTranslation();
@@ -62,7 +64,7 @@ export default function Monitors() {
             { key: "last_active", header: t("monitors.lastActive"), renderCell: (m: MonitorInfo) => <Text type="supporting">{formatTime(m.last_active, lang)}</Text> },
             { key: "buffered", header: t("monitors.buffered"), align: "end", width: pixel(120), renderCell: (m: MonitorInfo) => <Text hasTabularNumbers>{m.buffered}</Text> },
           ]}
-          emptyState={<EmptyState title={t("monitors.emptyTitle")} description={t("monitors.emptyBody")} isCompact />}
+          emptyState={<EmptyState icon={<ToneIcon icon={Radar} tone="secondary" size="lg" />} title={t("monitors.emptyTitle")} description={t("monitors.emptyBody")} isCompact />}
         />
       </Card>
     </VStack>

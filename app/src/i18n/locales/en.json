@@ -109,7 +109,8 @@
       "lead": "Connect the AI agent that will work on “{{project}}”: copy the prompt for your agent into its chat, then approve the request when it appears here. You can add more agents and projects later.",
       "connected": "Connected: {{names}}",
       "later": "Connect an agent later"
-    }
+    },
+    "tagline": "Let AI agents read and send WhatsApp messages only in the chats you allow, with limits and a full activity log."
   },
   "connection": {
     "whatsapp": "WhatsApp",
