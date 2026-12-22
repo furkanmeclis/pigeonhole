@@ -40,12 +40,18 @@ func TestMCP_ProjectsEditedMidSession(t *testing.T) {
 		if r == nil {
 			t.Fatal("transport error")
 		}
-		wantErr(t, r, "monitor closed: access revoked")
+		wantErr(t, r, "owner removed this agent's access to project")
 		if strings.Contains(text(r), "SECRET2") {
 			t.Fatal("event delivered after the project was taken away")
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("wait did not end")
+	}
+	// Waiting on the closed monitor again says why, and does not suggest reopening it.
+	r := e.call(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 1})
+	wantErr(t, r, "Do not reopen it.")
+	if strings.Contains(text(r), "open_monitor") || !strings.Contains(text(r), e.p1.ID) {
+		t.Fatalf("closed-monitor error: %s", text(r))
 	}
 	// The same session: the lost project is refused, the new one works.
 	wantErr(t, e.call(cs, "get_history", map[string]any{"project_id": e.p1.ID, "chat": chatA1}), "not permitted")

@@ -1127,7 +1127,7 @@ func TestMCP_WaitUngrantedMidWait(t *testing.T) {
 		if r == nil {
 			t.Fatal("transport error")
 		}
-		wantErr(t, r, "monitor closed: access revoked")
+		wantErr(t, r, "owner removed this agent's access to project")
 		if strings.Contains(text(r), "SECRET1") {
 			t.Fatal("event delivered after ungrant")
 		}

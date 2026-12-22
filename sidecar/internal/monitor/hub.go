@@ -28,7 +28,28 @@ const (
 	// after it) is skipped once within this window.
 	ReplayDedupTTL = 60 * time.Second
 	ReplayDedupMax = 500
+	// ClosedTTL and ClosedMax bound the record of monitors closed for a reason the agent must
+	// be told (see Closed).
+	ClosedTTL = time.Hour
+	ClosedMax = 1000
 )
+
+// CloseReason says why a monitor was closed, for the agent that later asks for it.
+type CloseReason int
+
+const (
+	// ReasonNone: no recorded reason (idle expiry, LRU eviction, membership change, ...).
+	ReasonNone CloseReason = iota
+	// ReasonAccessRemoved: the owner took the monitor's project away from the agent.
+	ReasonAccessRemoved
+)
+
+// Tombstone records a monitor closed for a reason (see Closed).
+type Tombstone struct {
+	AgentID, ProjectID string
+	Reason             CloseReason
+	At                 time.Time
+}
 
 // evKey identifies an event for de-duplication.
 type evKey struct{ chat, id, typ string }
@@ -77,6 +98,7 @@ type Hub struct {
 	mu    sync.Mutex
 	mons  map[string]*mon
 	seq   uint64
+	gone  map[string]Tombstone // monitors closed with a reason, by id
 }
 
 // New returns a Hub; a nil clock means time.Now.
@@ -84,7 +106,7 @@ func New(clock func() time.Time) *Hub {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Hub{clock: clock, mons: map[string]*mon{}}
+	return &Hub{clock: clock, mons: map[string]*mon{}, gone: map[string]Tombstone{}}
 }
 
 func newID() string {
@@ -356,18 +378,64 @@ func (h *Hub) closeLocked(m *mon) {
 }
 
 func (h *Hub) closeWhere(pred func(*mon) bool) {
+	h.closeWhereWhy(ReasonNone, pred)
+}
+
+// closeWhereWhy closes the matching monitors and, for a real reason, remembers it.
+func (h *Hub) closeWhereWhy(why CloseReason, pred func(*mon) bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	now := h.clock()
 	for _, m := range h.mons {
 		if pred(m) {
 			h.closeLocked(m)
+			if why != ReasonNone {
+				h.gone[m.id] = Tombstone{AgentID: m.agent, ProjectID: m.project, Reason: why, At: now}
+			}
 		}
 	}
+	h.pruneGoneLocked(now)
+}
+
+// pruneGoneLocked drops expired tombstones and, past ClosedMax, the oldest ones.
+func (h *Hub) pruneGoneLocked(now time.Time) {
+	for id, t := range h.gone {
+		if now.Sub(t.At) >= ClosedTTL {
+			delete(h.gone, id)
+		}
+	}
+	for len(h.gone) > ClosedMax {
+		var oldID string
+		var old time.Time
+		for id, t := range h.gone {
+			if oldID == "" || t.At.Before(old) {
+				oldID, old = id, t.At
+			}
+		}
+		delete(h.gone, oldID)
+	}
+}
+
+// Closed reports why the agent's monitor was closed, if it was closed for a recorded reason
+// within ClosedTTL. Another agent's monitor is never reported.
+func (h *Hub) Closed(agentID, monitorID string) (Tombstone, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t, ok := h.gone[monitorID]
+	if !ok || t.AgentID != agentID || h.clock().Sub(t.At) >= ClosedTTL {
+		return Tombstone{}, false
+	}
+	return t, true
 }
 
 // Close closes one monitor, waking its waiter with ErrClosed.
 func (h *Hub) Close(monitorID string) {
 	h.closeWhere(func(m *mon) bool { return m.id == monitorID })
+}
+
+// CloseFor closes one monitor and records why (see Closed).
+func (h *Hub) CloseFor(monitorID string, why CloseReason) {
+	h.closeWhereWhy(why, func(m *mon) bool { return m.id == monitorID })
 }
 
 // CloseAgent closes all monitors of an agent.
@@ -376,13 +444,14 @@ func (h *Hub) CloseAgent(agentID string) {
 }
 
 // CloseAgentExcept closes the agent's monitors on projects not in keep (e.g. the owner took
-// projects away from the agent). Their waiters get ErrClosed.
+// projects away from the agent). Their waiters get ErrClosed, and Closed reports
+// ReasonAccessRemoved for them.
 func (h *Hub) CloseAgentExcept(agentID string, keep []string) {
 	set := make(map[string]struct{}, len(keep))
 	for _, p := range keep {
 		set[p] = struct{}{}
 	}
-	h.closeWhere(func(m *mon) bool {
+	h.closeWhereWhy(ReasonAccessRemoved, func(m *mon) bool {
 		_, ok := set[m.project]
 		return m.agent == agentID && !ok
 	})
@@ -398,6 +467,9 @@ func (h *Hub) CloseProject(projectID string) {
 func (h *Hub) Sweep() {
 	now := h.clock()
 	h.closeWhere(func(m *mon) bool { return !m.waiting && now.Sub(m.last) >= IdleTimeout })
+	h.mu.Lock()
+	h.pruneGoneLocked(now)
+	h.mu.Unlock()
 }
 
 // Active lists open monitors sorted by OpenedAt (then creation order).

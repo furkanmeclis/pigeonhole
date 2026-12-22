@@ -751,6 +751,9 @@ func (s *Server) ownMonitor(c *call, id string) (monitor.Info, error) {
 			return m, nil
 		}
 	}
+	if t, ok := s.d.Hub.Closed(c.agent.ID, id); ok && t.Reason == monitor.ReasonAccessRemoved {
+		return monitor.Info{}, denied(s.msgAccessRemoved(c, t.ProjectID))
+	}
 	return monitor.Info{}, denied(msgMonNotFound)
 }
 
@@ -775,11 +778,30 @@ func (s *Server) refreshAgent(c *call) error {
 
 const msgAccessRevoked = "monitor closed: access revoked"
 
+// msgAccessRemoved tells the agent the owner took the monitor's project away, so it does not
+// try to reopen the monitor (msgMonNotFound would suggest that).
+func (s *Server) msgAccessRemoved(c *call, projectID string) string {
+	proj := projectID
+	if ps, err := s.d.Store.ListProjects(c.ctx, true); err == nil {
+		for _, p := range ps {
+			if p.ID == projectID {
+				proj = fmt.Sprintf("%q (%s)", p.Name, p.ID)
+				break
+			}
+		}
+	}
+	return "This monitor was closed because the owner removed this agent's access to project " + proj + ". Do not reopen it."
+}
+
 // monitorStillGranted re-reads the agent and its active projects; if the monitor's project
 // is no longer granted (or no longer active) the monitor is closed.
 func (s *Server) monitorStillGranted(c *call, info monitor.Info) error {
 	if err := s.refreshAgent(c); err != nil {
 		return err
+	}
+	if !slices.Contains(c.agent.ProjectIDs, info.ProjectID) { // the grant itself was removed
+		s.d.Hub.CloseFor(info.ID, monitor.ReasonAccessRemoved)
+		return denied(s.msgAccessRemoved(c, info.ProjectID))
 	}
 	ids, err := s.agentProjectIDs(c)
 	if err != nil {

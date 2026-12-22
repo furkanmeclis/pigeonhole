@@ -506,3 +506,35 @@ func TestHub_CloseAgentExcept(t *testing.T) {
 		t.Fatalf("kept monitor got %+v %v", b, err)
 	}
 }
+
+func TestHub_ClosedRemembersAccessRemoval(t *testing.T) {
+	h, c := newHub()
+	lost := h.Open("a1", "p1")
+	kept := h.Open("a1", "p2")
+	other := h.Open("a2", "p1")
+	idle := h.Open("a1", "p2")
+	h.CloseAgentExcept("a1", []string{"p2"})
+	if ts, ok := h.Closed("a1", lost); !ok || ts.Reason != ReasonAccessRemoved || ts.ProjectID != "p1" {
+		t.Fatalf("lost monitor: %+v %v", ts, ok)
+	}
+	if _, ok := h.Closed("a2", lost); ok {
+		t.Fatal("another agent sees the tombstone")
+	}
+	if _, ok := h.Closed("a1", kept); ok {
+		t.Fatal("open monitor reported closed")
+	}
+	if _, ok := h.Closed("a2", other); ok {
+		t.Fatal("other agent's monitor closed")
+	}
+	// Generic closes (idle expiry) record no reason.
+	c.Add(IdleTimeout)
+	h.Sweep()
+	if _, ok := h.Closed("a1", idle); ok {
+		t.Fatal("idle sweep recorded a reason")
+	}
+	c.Add(ClosedTTL)
+	h.Sweep()
+	if _, ok := h.Closed("a1", lost); ok {
+		t.Fatal("tombstone outlived ClosedTTL")
+	}
+}
