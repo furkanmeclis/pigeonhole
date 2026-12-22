@@ -28,10 +28,21 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "category": "Utility",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
-    "externalBin": ["binaries/pigeonholed"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "externalBin": [
+      "binaries/pigeonholed"
+    ],
     "createUpdaterArtifacts": true,
     "macOS": {
       "minimumSystemVersion": "13.0"
@@ -39,8 +50,10 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY",
-      "endpoints": ["https://github.com/furkanmeclis/pigeonhole/releases/latest/download/latest.json"]
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY1OTUwMDI4N0I1REM3MTQKUldRVXgxMTdLQUNWWmJRUzI3UUlPYmlMQU05bERQM2p0cFliMXF1a081TG1sdUxvVWFRdkN4a0wK",
+      "endpoints": [
+        "https://github.com/furkanmeclis/pigeonhole/releases/latest/download/latest.json"
+      ]
     }
   }
 }
