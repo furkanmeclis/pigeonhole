@@ -90,6 +90,7 @@ type Manager struct {
 	wg       sync.WaitGroup
 
 	afterEngine func() // test seam: runs after the engine returns, before the result is handled
+	beforeRun   func() // test seam: runs when a worker has taken a job, before run reads the config
 }
 
 // NewManager returns a stopped manager holding the stored configuration.
@@ -387,6 +388,9 @@ func (m *Manager) worker() {
 		m.mu.Unlock()
 		m.notify()
 
+		if m.beforeRun != nil {
+			m.beforeRun()
+		}
 		m.run(jctx, j, rs)
 		cancel()
 
@@ -405,6 +409,15 @@ func (m *Manager) shuttingDown() bool {
 	return m.ctx.Err() != nil
 }
 
+// runConfig reads the configuration and whether this run was cancelled by switching the
+// extension off, together: Reconfigure changes both in one critical section, so a run that
+// sees the extension off always knows it was cancelled rather than skipped.
+func (m *Manager) runConfig(rs *runState) (Config, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cfg, rs.disabled
+}
+
 func (m *Manager) wasDisabled(rs *runState) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -421,7 +434,14 @@ func (m *Manager) run(ctx context.Context, j queuedJob, rs *runState) {
 		m.deleteTranscript(chat, id)
 		return
 	}
-	cfg := m.config()
+	cfg, disabled := m.runConfig(rs)
+	if disabled { // switched off after the job was taken, before it started
+		t := failed(CodeCancelled)
+		if err := m.d.Store.FinishTranscript(db, chat, id, t, "", m.d.Now()); err == nil {
+			m.audit(chat, id, j.kind, cfg, t, 0, "cancelled", CodeCancelled)
+		}
+		return
+	}
 	// Re-check membership and selection before any download: the chat may have left every
 	// project, or the project may have been deselected, since the job was queued (or since
 	// the previous run, for a requeued job).

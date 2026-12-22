@@ -494,6 +494,29 @@ func TestManager_DisableCancelsQueued(t *testing.T) {
 	}
 }
 
+// The extension is switched off after a worker took a job but before the job read the
+// configuration: the job is cancelled (not skipped), exactly like one cancelled mid-run.
+func TestManager_DisableBeforeRunCancels(t *testing.T) {
+	e := newMEnv(t, onCfg())
+	m := NewManager(e.deps)
+	off := *onCfg()
+	off.Enabled = false
+	var once sync.Once
+	m.beforeRun = func() { once.Do(func() { m.Reconfigure(off) }) }
+	e.start(t, m)
+	e.accept(t, m, e.voice(t, "V1", "5"))
+	waitIdle(t, m)
+	if s := e.status(t, "V1"); s != "cancelled" {
+		t.Fatalf("status %s", s)
+	}
+	if a := e.audits(t); len(a) != 1 || a[0].Result != "cancelled" {
+		t.Fatalf("audit %+v", a)
+	}
+	if n := len(e.hub.all()); n != 1 { // only the pending note
+		t.Fatalf("%d events", n)
+	}
+}
+
 func TestManager_DuplicateAcceptIgnored(t *testing.T) {
 	e := newMEnv(t, onCfg())
 	m := NewManager(e.deps)
