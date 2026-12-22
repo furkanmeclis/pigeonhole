@@ -11,7 +11,8 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { useToast } from "@astryxdesign/core/Toast";
 
-import { api, DEMO, type Project } from "../api";
+import { api, DEMO, type Agent, type Project } from "../api";
+import { subscribe } from "../events";
 import { useApp } from "../App";
 import { QrPanel } from "../components/common";
 import { AgentToken } from "../components/AgentToken";
@@ -50,8 +51,22 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   const [agentName, setAgentName] = useState("claude-code");
   const [canWrite, setCanWrite] = useState(false);
   const [token, setToken] = useState<string | null>(null);
-  const [manual, setManual] = useState(false);
   const requests = useConnectRequests();
+  // Agents connected so far (by approval or token): step 3 says so instead of skipping silently.
+  const [connected, setConnected] = useState<Agent[]>([]);
+  const loadAgents = useCallback(async () => {
+    try {
+      setConnected((await api.agents()).filter((a) => !a.revoked_at));
+    } catch {
+      // keep the last list
+    }
+  }, []);
+  useEffect(() => {
+    void loadAgents();
+    return subscribe((ev) => {
+      if (ev.event === "open" || ev.event === "connect_requests") void loadAgents();
+    });
+  }, [loadAgents]);
 
   useEffect(() => {
     // Returning users already have projects: reuse the first active one.
@@ -146,15 +161,37 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                   <Text as="p" display="block">
                     {t("onboarding.agent.lead", { project: project?.name ?? "" })}
                   </Text>
+                  {connected.length > 0 && (
+                    <Banner
+                      status="success"
+                      title={t("onboarding.agent.connected", { names: connected.map((a) => a.name).join(", ") })}
+                      collapsible={false}
+                    />
+                  )}
                   <ConnectRequestCards requests={requests} />
                   <ConnectAgent />
-                  <Collapsible defaultIsOpen={false} onOpenChange={setManual} trigger={<Text weight="medium">{t("connect.advanced")}</Text>}>
+                  <Collapsible defaultIsOpen={false} trigger={<Text weight="medium">{t("connect.advanced")}</Text>}>
                     <VStack gap={3} paddingBlockStart={2}>
                       <Text type="supporting" color="secondary">
                         {t("connect.advancedHint")}
                       </Text>
                       <TextInput label={t("agents.name")} description={t("agents.nameHint")} value={agentName} onChange={setAgentName} />
                       <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />
+                      <HStack>
+                        <Button
+                          variant="secondary"
+                          label={t("agents.create")}
+                          isDisabled={!agentName.trim() || !project}
+                          clickAction={async () => {
+                            try {
+                              const r = await api.createAgent(agentName.trim(), [project!.id], canWrite);
+                              setToken(r.token);
+                            } catch (e) {
+                              fail(e);
+                            }
+                          }}
+                        />
+                      </HStack>
                     </VStack>
                   </Collapsible>
                 </>
@@ -206,22 +243,11 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
               />
             )}
             {step === 3 &&
-              (token || !manual ? (
+              (token || connected.length > 0 ? (
                 <Button variant="primary" label={t("onboarding.finish")} onClick={finish} />
               ) : (
-                <Button
-                  variant="primary"
-                  label={t("agents.create")}
-                  isDisabled={!agentName.trim() || !project}
-                  clickAction={async () => {
-                    try {
-                      const r = await api.createAgent(agentName.trim(), [project!.id], canWrite);
-                      setToken(r.token);
-                    } catch (e) {
-                      fail(e);
-                    }
-                  }}
-                />
+                // Nothing connected yet: say that finishing leaves it for later.
+                <Button variant="secondary" label={t("onboarding.agent.later")} onClick={finish} />
               ))}
           </HStack>
         </LayoutFooter>

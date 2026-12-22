@@ -17,7 +17,7 @@ vi.mock("./events", async (orig) => {
 });
 
 import type { ConnectRequest, SseEvent } from "./api";
-import { ConnectRequests, approveRequest, clientSetup, denyRequest, requestsFromEvent, suggestName } from "./connect";
+import { ConnectRequests, approveRequest, clientSetup, denyRequest, processText, requestsFromEvent, suggestName } from "./connect";
 
 const req = (id: string, client = "Claude Code"): ConnectRequest => ({
   id,
@@ -26,6 +26,7 @@ const req = (id: string, client = "Claude Code"): ConnectRequest => ({
   code: "K7P-Q2M",
   created_at: "2026-12-22T10:00:00Z",
   expires_at: "2026-12-22T10:10:00Z",
+  process: null,
 });
 
 function fakeStream() {
@@ -150,5 +151,18 @@ describe("suggestName", () => {
     expect(suggestName("  Çağrı's   Agent!! ")).toBe("cagri-s-agent");
     expect(suggestName("🙂")).toBe("agent");
     expect(suggestName("x".repeat(100)).length).toBe(40);
+  });
+});
+
+describe("processText", () => {
+  const t = ((k: string, o?: Record<string, string>) => (o ? `${k}:${JSON.stringify(o)}` : k)) as unknown as Parameters<typeof processText>[1];
+  it("names the app and signer, or says unsigned/unknown", () => {
+    expect(processText(null, t)).toBe("connect.request.unknownProcess");
+    expect(processText({ signed: false }, t)).toBe("connect.request.unknownProcess");
+    expect(processText({ path: "/Applications/Claude.app/Contents/MacOS/Claude", app: "/Applications/Claude.app", signer: "Developer ID Application: X (T)", signed: true }, t)).toBe(
+      'connect.request.process:{"path":"/Applications/Claude.app","signer":"connect.request.signedBy:{\\"signer\\":\\"Developer ID Application: X (T)\\"}"}',
+    );
+    // A signer without a valid signature is not claimed.
+    expect(processText({ path: "/tmp/x", signer: "Forged", signed: false }, t)).toContain("connect.request.unsigned");
   });
 });

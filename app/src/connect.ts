@@ -6,7 +6,9 @@
 
 import { useEffect, useState } from "react";
 
-import { api, type ConnectRequest, type SseEvent } from "./api";
+import type { TFunction } from "i18next";
+
+import { api, type ConnectRequest, type RequestProcess, type SseEvent } from "./api";
 import { payload, subscribe } from "./events";
 
 /** The pending list carried by a `connect_requests` event; undefined for other events. */
@@ -151,4 +153,15 @@ export function clientSetup(kind: ClientKind, mcpUrl: string, bridgePath: string
     case "other":
       return { commands: [] };
   }
+}
+
+/**
+ * "Process: /Applications/Claude.app (signed by Developer ID Application: …)". Untrusted
+ * display text: the OS names the program, but any program the user runs can ask.
+ */
+export function processText(p: RequestProcess | null | undefined, t: TFunction): string {
+  if (!p || (!p.path && !p.app)) return t("connect.request.unknownProcess");
+  const where = p.app || p.path || "";
+  const who = p.signed && p.signer ? t("connect.request.signedBy", { signer: p.signer }) : t("connect.request.unsigned");
+  return t("connect.request.process", { path: where, signer: who });
 }

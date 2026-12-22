@@ -100,7 +100,9 @@
       "membersLater": "Kişilerini ve gruplarını Projeler sayfasından ekleyin."
     },
     "agent": {
-      "lead": "“{{project}}” üzerinde çalışacak yapay zekâ ajanını bağlayın: ajanınızın istemini kopyalayıp sohbetine yapıştırın, istek burada görünce onaylayın. Daha sonra başka ajan ve proje ekleyebilirsiniz."
+      "lead": "“{{project}}” üzerinde çalışacak yapay zekâ ajanını bağlayın: ajanınızın istemini kopyalayıp sohbetine yapıştırın, istek burada görünce onaylayın. Daha sonra başka ajan ve proje ekleyebilirsiniz.",
+      "connected": "Bağlı: {{names}}",
+      "later": "Ajanı daha sonra bağla"
     }
   },
   "connection": {
@@ -236,7 +238,8 @@
       "ok": "Tamam",
       "error": "Hata",
       "denied": "Reddedildi",
-      "attempt": "Deneme"
+      "attempt": "Deneme",
+      "reuse": "Token yeniden kullanıldı: bağlantı kesildi"
     },
     "actions": {
       "hello": "Oturum başladı",
@@ -388,7 +391,18 @@
       "matchHint": "Yalnızca ajanın tarayıcı sayfası veya terminali aynı kodu gösteriyorsa onaylayın.",
       "approved": "{{name}} bağlandı",
       "denied": "Bağlantı reddedildi",
-      "pending": "Onayınızı bekliyor"
+      "pending": "Onayınızı bekliyor",
+      "summaryDevice": "stdio köprüsü üzerinden yerel uygulama · {{when}} saatinde sona erer",
+      "via": "Nasıl bağlanıyor",
+      "kind": {
+        "oauth": "Tarayıcı üzerinden giriş yapan bir ajan. Yalnızca tarayıcı sayfası aynı kodu gösteriyorsa onaylayın.",
+        "device": "stdio köprüsü üzerinden yerel uygulama. Karşılaştırılacak kod yok: yalnızca onu az önce siz başlattıysanız onaylayın."
+      },
+      "requestedBy": "İsteyen",
+      "process": "İşlem: {{path}} ({{signer}})",
+      "signedBy": "{{signer}} tarafından imzalı",
+      "unsigned": "imzasız",
+      "unknownProcess": "Bilinmeyen işlem"
     }
   }
 }

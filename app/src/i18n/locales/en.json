@@ -100,7 +100,9 @@
       "membersLater": "Add its contacts and groups on the Projects page."
     },
     "agent": {
-      "lead": "Connect the AI agent that will work on “{{project}}”: copy the prompt for your agent into its chat, then approve the request when it appears here. You can add more agents and projects later."
+      "lead": "Connect the AI agent that will work on “{{project}}”: copy the prompt for your agent into its chat, then approve the request when it appears here. You can add more agents and projects later.",
+      "connected": "Connected: {{names}}",
+      "later": "Connect an agent later"
     }
   },
   "connection": {
@@ -236,7 +238,8 @@
       "ok": "OK",
       "error": "Error",
       "denied": "Denied",
-      "attempt": "Attempt"
+      "attempt": "Attempt",
+      "reuse": "Token reuse: connection cut off"
     },
     "actions": {
       "hello": "Session started",
@@ -388,7 +391,18 @@
       "matchHint": "Approve only if the agent's browser page or terminal shows the same code.",
       "approved": "{{name}} is connected",
       "denied": "Connection denied",
-      "pending": "Waiting for your approval"
+      "pending": "Waiting for your approval",
+      "summaryDevice": "Local app via the stdio bridge · expires {{when}}",
+      "via": "How it connects",
+      "kind": {
+        "oauth": "An agent signing in through the browser. Approve only if its browser page shows the same code.",
+        "device": "Local app via the stdio bridge. There is no code to compare: approve only if you just started it."
+      },
+      "requestedBy": "Requested by",
+      "process": "Process: {{path}} ({{signer}})",
+      "signedBy": "signed by {{signer}}",
+      "unsigned": "unsigned",
+      "unknownProcess": "Unknown process"
     }
   }
 }

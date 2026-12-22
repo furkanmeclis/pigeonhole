@@ -42,6 +42,7 @@ export function resultVariant(r: string): "success" | "error" | "warning" | "neu
     case "denied":
       return "warning";
     case "error":
+    case "reuse": // a used refresh token came back: the connection was cut off
       return "error";
     case "attempt":
       return "info";

@@ -16,7 +16,7 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { useToast } from "@astryxdesign/core/Toast";
 
 import { api, type ConnectRequest, type Project } from "../api";
-import { approveRequest, denyRequest, suggestName } from "../connect";
+import { approveRequest, denyRequest, processText, suggestName } from "../connect";
 import { errorText, formatTime } from "../util";
 import { usePrefs } from "../prefs";
 
@@ -50,7 +50,20 @@ function RequestCard({ request: r, compact, onReview }: { request: ConnectReques
     <Banner
       status="info"
       title={t("connect.request.title", { client: r.client_name })}
-      description={t("connect.request.summary", { code: r.code, when: formatTime(r.expires_at, lang) })}
+      description={
+        <VStack gap={0.5}>
+          <Text type="supporting">
+            {r.kind === "device"
+              ? t("connect.request.summaryDevice", { when: formatTime(r.expires_at, lang) })
+              : t("connect.request.summary", { code: r.code, when: formatTime(r.expires_at, lang) })}
+          </Text>
+          {!compact && (
+            <Text type="supporting" color="secondary">
+              {processText(r.process, t)}
+            </Text>
+          )}
+        </VStack>
+      }
       collapsible={false}
       endContent={
         <HStack gap={1.5}>
@@ -106,15 +119,30 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
           </VStack>
           <VStack gap={1}>
             <Text type="supporting" color="secondary">
-              {t("connect.request.matchCode")}
+              {t("connect.request.via")}
             </Text>
-            <HStack>
-              <Code>{request.code}</Code>
-            </HStack>
-            <Text type="supporting" color="secondary">
-              {t("connect.request.matchHint")}
-            </Text>
+            <Text>{t(request.kind === "device" ? "connect.request.kind.device" : "connect.request.kind.oauth")}</Text>
           </VStack>
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">
+              {t("connect.request.requestedBy")}
+            </Text>
+            {/* Named by the OS from the connection; still only a hint, not a guarantee. */}
+            <Text>{processText(request.process, t)}</Text>
+          </VStack>
+          {request.kind !== "device" && (
+            <VStack gap={1}>
+              <Text type="supporting" color="secondary">
+                {t("connect.request.matchCode")}
+              </Text>
+              <HStack>
+                <Code>{request.code}</Code>
+              </HStack>
+              <Text type="supporting" color="secondary">
+                {t("connect.request.matchHint")}
+              </Text>
+            </VStack>
+          )}
           <TextInput label={t("agents.name")} description={t("agents.nameHint")} value={name} onChange={setName} hasAutoFocus />
           <MultiSelector
             label={t("agents.projects")}

@@ -93,6 +93,20 @@ export type ConnectRequest = {
   code: string;
   created_at: string;
   expires_at: string;
+  /** The local program behind the request, identified by the OS (null if unknown). Display only. */
+  process: RequestProcess | null;
+};
+
+export type RequestProcess = {
+  pid?: number;
+  path?: string;
+  /** Enclosing .app bundle, e.g. /Applications/Claude.app. */
+  app?: string;
+  /** Signing certificate summary, e.g. "Developer ID Application: Anthropic PBC (…)". */
+  signer?: string;
+  team_id?: string;
+  identifier?: string;
+  signed: boolean;
 };
 
 export type AuditEntry = {
