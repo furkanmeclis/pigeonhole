@@ -24,6 +24,13 @@ export const ACTIONS = [
   "member.remove",
   "agent.create",
   "agent.revoke",
+  "connect.request",
+  "connect.approve",
+  "connect.deny",
+  "connect.expire",
+  "oauth.register",
+  "oauth.token",
+  "oauth.refresh",
   "settings.update",
 ] as const;
 

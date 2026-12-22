@@ -67,5 +67,7 @@ describe("locales", () => {
     for (const k of ["contact", "group"]) expect(has(EN, `projects.kind.${k}`)).toBe(true);
     for (const r of ["ok", "error", "denied", "attempt"]) expect(has(EN, `audit.results.${r}`)).toBe(true);
     for (const a of ACTIONS) expect(has(EN, `audit.actions.${a}`), a).toBe(true);
+    for (const k of ["manual", "oauth", "device"]) expect(has(EN, `agents.auth.${k}`), k).toBe(true);
+    for (const k of ["claudeCode", "codex", "opencode", "other"]) expect(has(EN, `connect.prompts.${k}`), k).toBe(true);
   });
 });

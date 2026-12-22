@@ -16,14 +16,18 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Plus } from "lucide-react";
+import { Plus, KeyRound } from "lucide-react";
 
 import { api, controlInfo, type Agent, type Project } from "../api";
 import { subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { AgentToken } from "../components/AgentToken";
+import { ConnectAgent } from "../components/ConnectAgent";
+import { ConnectRequestCards } from "../components/ConnectRequests";
+import { useConnectRequests } from "../connect";
 import { CopyButton } from "../components/common";
 import { errorText, formatDateTime } from "../util";
 
@@ -34,6 +38,8 @@ export default function Agents() {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [creating, setCreating] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const requests = useConnectRequests();
   const [token, setToken] = useState<{ name: string; token: string } | null>(null);
   const [revoking, setRevoking] = useState<Agent | null>(null);
   const [mcpUrl, setMcpUrl] = useState("");
@@ -52,7 +58,8 @@ export default function Agents() {
     void load();
     void controlInfo().then((i) => setMcpUrl(`http://127.0.0.1:${i.mcp_port}/mcp`));
     return subscribe((ev) => {
-      if (ev.event === "open") void load();
+      // New agents arrive by approval too (possibly from the menu-bar popover).
+      if (ev.event === "open" || ev.event === "connect_requests") void load();
     });
   }, [load]);
 
@@ -74,9 +81,15 @@ export default function Agents() {
           </StackItem>
           {mcpUrl && <Code>{mcpUrl}</Code>}
           {mcpUrl && <CopyButton text={mcpUrl} label={t("common.copy")} />}
-          <Button variant="primary" label={t("agents.new")} icon={<Icon icon={Plus} />} onClick={() => setCreating(true)} />
+          <Button variant="primary" label={t("connect.title")} icon={<Icon icon={Plus} />} onClick={() => setConnecting(true)} />
         </HStack>
       </Card>
+      {requests.length > 0 && (
+        <VStack gap={2}>
+          <Heading level={3}>{t("connect.request.pending")}</Heading>
+          <ConnectRequestCards requests={requests} />
+        </VStack>
+      )}
       <Card padding={0}>
         <Table
           data={sorted}
@@ -88,9 +101,17 @@ export default function Agents() {
               renderCell: (a: Agent) => (
                 <HStack gap={1.5} vAlign="center">
                   <StatusDot variant={a.revoked_at ? "neutral" : "success"} label={a.revoked_at ? t("agents.revoked") : t("agents.active")} />
-                  <Text weight="medium" hasStrikethrough={!!a.revoked_at}>
-                    {a.name}
-                  </Text>
+                  <VStack gap={0}>
+                    <Text weight="medium" hasStrikethrough={!!a.revoked_at}>
+                      {a.name}
+                    </Text>
+                    {/* Reported by the client when it connected: plain text only. */}
+                    {a.client && (
+                      <Text type="supporting" color="secondary">
+                        {a.client}
+                      </Text>
+                    )}
+                  </VStack>
                 </HStack>
               ),
             },
@@ -104,6 +125,12 @@ export default function Agents() {
                   ))}
                 </HStack>
               ),
+            },
+            {
+              key: "auth",
+              header: t("agents.via"),
+              width: pixel(130),
+              renderCell: (a: Agent) => <Text type="supporting">{t(`agents.auth.${a.auth ?? "manual"}`)}</Text>,
             },
             {
               key: "access",
@@ -131,11 +158,32 @@ export default function Agents() {
             <EmptyState
               title={t("agents.emptyTitle")}
               description={t("agents.emptyBody")}
-              actions={<Button variant="primary" label={t("agents.new")} onClick={() => setCreating(true)} />}
+              actions={<Button variant="primary" label={t("connect.title")} onClick={() => setConnecting(true)} />}
             />
           }
         />
       </Card>
+
+      <Collapsible defaultIsOpen={false} trigger={<Text weight="medium">{t("connect.advanced")}</Text>}>
+        <VStack gap={2} paddingBlockStart={2}>
+          <Text type="supporting" color="secondary">
+            {t("connect.advancedHint")}
+          </Text>
+          <HStack>
+            <Button variant="secondary" label={t("agents.new")} icon={<Icon icon={KeyRound} />} onClick={() => setCreating(true)} />
+          </HStack>
+        </VStack>
+      </Collapsible>
+
+      <Dialog isOpen={connecting} onOpenChange={setConnecting} purpose="form" width={720}>
+        <VStack gap={3}>
+          <DialogHeader title={t("connect.title")} onOpenChange={setConnecting} />
+          <ConnectAgent />
+          <HStack hAlign="end">
+            <Button variant="primary" label={t("common.done")} onClick={() => setConnecting(false)} />
+          </HStack>
+        </VStack>
+      </Dialog>
 
       <CreateAgentDialog
         isOpen={creating}

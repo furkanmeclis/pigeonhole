@@ -42,7 +42,8 @@
     "none": "—",
     "remove": "Çıkar",
     "save": "Kaydet",
-    "search": "Ara"
+    "search": "Ara",
+    "done": "Tamam"
   },
   "errors": {
     "badNumber": "Bu bir telefon numarasına benzemiyor. Uluslararası biçimi kullanın, ör. +90 555 000 00 00.",
@@ -99,7 +100,7 @@
       "membersLater": "Kişilerini ve gruplarını Projeler sayfasından ekleyin."
     },
     "agent": {
-      "lead": "“{{project}}” üzerinde çalışacak yapay zekâ agent'ı için bir token oluşturun. Daha sonra başka agent ve projeler ekleyebilirsiniz."
+      "lead": "“{{project}}” üzerinde çalışacak yapay zekâ ajanını bağlayın: ajanınızın istemini kopyalayıp sohbetine yapıştırın, istek burada görünce onaylayın. Daha sonra başka ajan ve proje ekleyebilirsiniz."
     }
   },
   "connection": {
@@ -207,6 +208,12 @@
       "httpHint": "Codex, OpenCode ve Streamable HTTP destekleyen diğer istemciler için: {{url}} adresi ve aşağıdaki Authorization başlığı.",
       "httpTitle": "Streamable HTTP",
       "done": "Token'ı kaydettim"
+    },
+    "via": "Bağlantı",
+    "auth": {
+      "manual": "Elle token",
+      "oauth": "Onay",
+      "device": "Masaüstü köprüsü"
     }
   },
   "audit": {
@@ -256,7 +263,14 @@
       "member.remove": "Sohbet çıkardı",
       "agent.create": "Agent oluşturdu",
       "agent.revoke": "Agent'ı iptal etti",
-      "settings.update": "Ayarları değiştirdi"
+      "settings.update": "Ayarları değiştirdi",
+      "connect.request": "Bağlanmak istedi",
+      "connect.approve": "Bağlantıyı onayladı",
+      "connect.deny": "Bağlantıyı reddetti",
+      "connect.expire": "Bağlantı isteğinin süresi doldu",
+      "oauth.register": "İstemci kaydetti",
+      "oauth.token": "Erişim verildi",
+      "oauth.refresh": "Erişim yenilendi"
     },
     "notSent": "gönderilmemiş olabilir"
   },
@@ -344,5 +358,37 @@
     "copy": "Kopyala",
     "paste": "Yapıştır",
     "selectAll": "Tümünü Seç"
+  },
+  "connect": {
+    "title": "Ajan bağla",
+    "lead": "Kullandığınız ajanı seçin ve istemi sohbetine yapıştırın. Ajan bağlandığında Pigeonhole onayınızı burada ve menü çubuğunda ister. Hiçbir token gösterilmez veya kopyalanmaz.",
+    "pickClient": "Ajan",
+    "other": "Diğer",
+    "prompt": "Ajan için istem",
+    "copyPrompt": "İstemi kopyala",
+    "promptHint": "Bunu ajanın sohbetine yapıştırın. Pigeonhole açık kalsın; ajan siz onaylayana kadar bekler.",
+    "desktopHint": "Claude Desktop yerel bir adrese ulaşamaz, bu yüzden Pigeonhole köprüsünü başlatır. Bunu claude_desktop_config.json dosyasına ekleyin (Ayarlar → Geliştirici → Yapılandırmayı düzenle) ve Claude Desktop'ı yeniden başlatın. Pigeonhole ardından onayınızı ister; köprü onayı giriş Anahtar Zinciri'nde saklar.",
+    "prompts": {
+      "claudeCode": "Pigeonhole WhatsApp geçidime bağlan: `{{add}}` komutunu çalıştır. Sonra benden /mcp ile kimlik doğrulamamı iste ve bağlantıyı Pigeonhole'da (menü çubuğu) onaylamamı bekle.",
+      "codex": "Pigeonhole WhatsApp geçidime bağlan: `{{add}}`, ardından `{{login}}` komutunu çalıştır ve bağlantıyı Pigeonhole'da (menü çubuğu) onaylamamı bekle.",
+      "opencode": "Pigeonhole WhatsApp geçidime bağlan: `{{add}}`, ardından `{{login}}` komutunu çalıştır ve bağlantıyı Pigeonhole'da (menü çubuğu) onaylamamı bekle.",
+      "other": "Pigeonhole WhatsApp geçidime bağlan: {{url}} MCP sunucusunu ekle (OAuth girişli Streamable HTTP), giriş yap ve bağlantıyı Pigeonhole'da (menü çubuğu) onaylamamı bekle."
+    },
+    "advanced": "Gelişmiş: elle token oluştur",
+    "advancedHint": "Yalnızca ne OAuth girişini ne de Claude Desktop köprüsünü destekleyen istemciler için. Token bir kez gösterilir.",
+    "request": {
+      "title": "{{client}} bağlanmak istiyor",
+      "summary": "Kod {{code}} · {{when}} saatinde sona erer",
+      "review": "İncele",
+      "deny": "Reddet",
+      "approve": "Onayla",
+      "dialogTitle": "Bu bağlantı onaylansın mı?",
+      "reported": "İstemcinin bildirdiği ad",
+      "matchCode": "Eşleşme kodu",
+      "matchHint": "Yalnızca ajanın tarayıcı sayfası veya terminali aynı kodu gösteriyorsa onaylayın.",
+      "approved": "{{name}} bağlandı",
+      "denied": "Bağlantı reddedildi",
+      "pending": "Onayınızı bekliyor"
+    }
   }
 }

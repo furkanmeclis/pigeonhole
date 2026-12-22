@@ -15,6 +15,10 @@ import { api, DEMO, type Project } from "../api";
 import { useApp } from "../App";
 import { QrPanel } from "../components/common";
 import { AgentToken } from "../components/AgentToken";
+import { ConnectAgent } from "../components/ConnectAgent";
+import { ConnectRequestCards } from "../components/ConnectRequests";
+import { useConnectRequests } from "../connect";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { errorText } from "../util";
 
 const DONE_KEY = "pigeonhole.onboarding";
@@ -46,6 +50,8 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   const [agentName, setAgentName] = useState("claude-code");
   const [canWrite, setCanWrite] = useState(false);
   const [token, setToken] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
+  const requests = useConnectRequests();
 
   useEffect(() => {
     // Returning users already have projects: reuse the first active one.
@@ -140,8 +146,17 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                   <Text as="p" display="block">
                     {t("onboarding.agent.lead", { project: project?.name ?? "" })}
                   </Text>
-                  <TextInput label={t("agents.name")} description={t("agents.nameHint")} value={agentName} onChange={setAgentName} />
-                  <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />
+                  <ConnectRequestCards requests={requests} />
+                  <ConnectAgent />
+                  <Collapsible defaultIsOpen={false} onOpenChange={setManual} trigger={<Text weight="medium">{t("connect.advanced")}</Text>}>
+                    <VStack gap={3} paddingBlockStart={2}>
+                      <Text type="supporting" color="secondary">
+                        {t("connect.advancedHint")}
+                      </Text>
+                      <TextInput label={t("agents.name")} description={t("agents.nameHint")} value={agentName} onChange={setAgentName} />
+                      <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />
+                    </VStack>
+                  </Collapsible>
                 </>
               )}
             </VStack>
@@ -191,7 +206,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
               />
             )}
             {step === 3 &&
-              (token ? (
+              (token || !manual ? (
                 <Button variant="primary" label={t("onboarding.finish")} onClick={finish} />
               ) : (
                 <Button

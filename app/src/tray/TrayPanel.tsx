@@ -20,6 +20,8 @@ import { payload, subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { shell, type ShellState } from "../shell";
 import { ConnectionDot } from "../components/common";
+import { ConnectRequestCards } from "../components/ConnectRequests";
+import { useConnectRequests } from "../connect";
 import { resultVariant } from "../pages/Audit.actions";
 import { activeAgents, prependRecent, quotaLevel, quotaShare } from "./quota";
 
@@ -151,6 +153,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
   const [projects, setProjects] = useState<Project[]>([]);
   const [recent, setRecent] = useState<AuditEntry[] | null>(null);
   const [confirmResume, setConfirmResume] = useState(false);
+  const requests = useConnectRequests();
 
   const loadUsage = useCallback(async () => {
     try {
@@ -260,6 +263,8 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
           </VStack>
         ) : (
           <VStack gap={3}>
+            {/* Agents waiting for approval come first: they time out after 10 minutes. */}
+            <ConnectRequestCards requests={requests} compact />
             {state === "waiting_qr" && (
               <Banner
                 status="warning"

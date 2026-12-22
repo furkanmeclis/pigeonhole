@@ -77,6 +77,22 @@ export type Agent = {
   created_at: string;
   revoked_at: string | null;
   project_ids: string[];
+  /** How it was connected: manual token, OAuth approval or the stdio bridge's device flow. */
+  auth?: "manual" | "oauth" | "device";
+  /** The name the client reported when it asked to connect (untrusted: render as text). */
+  client?: string;
+};
+
+/** A pending agent connection, waiting for the owner (sidecar internal/oauth View). */
+export type ConnectRequest = {
+  id: string;
+  kind: "oauth" | "device";
+  /** Reported by the client: untrusted, render as plain text only. */
+  client_name: string;
+  /** Short code the client's page or terminal shows too, e.g. "K7P-Q2M". */
+  code: string;
+  created_at: string;
+  expires_at: string;
 };
 
 export type AuditEntry = {
@@ -263,6 +279,10 @@ export const api = {
       can_write: canWrite,
     }),
   revokeAgent: (id: string) => request<{ ok: boolean }>("POST", `/api/agents/${enc(id)}/revoke`),
+  connectRequests: () => request<ConnectRequest[]>("GET", "/api/connect-requests"),
+  approveConnect: (id: string, name: string, projectIds: string[], canWrite: boolean) =>
+    request<{ agent: Agent }>("POST", `/api/connect-requests/${enc(id)}/approve`, { name, project_ids: projectIds, can_write: canWrite }),
+  denyConnect: (id: string) => request<{ ok: boolean }>("POST", `/api/connect-requests/${enc(id)}/deny`),
 
   audit: (f: { actor?: string; action?: string; before?: string; limit?: number } = {}) => {
     const q = new URLSearchParams();

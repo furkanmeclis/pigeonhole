@@ -42,7 +42,8 @@
     "none": "—",
     "remove": "Remove",
     "save": "Save",
-    "search": "Search"
+    "search": "Search",
+    "done": "Done"
   },
   "errors": {
     "badNumber": "That doesn't look like a phone number. Use the international format, e.g. +90 555 000 00 00.",
@@ -99,7 +100,7 @@
       "membersLater": "Add its contacts and groups on the Projects page."
     },
     "agent": {
-      "lead": "Create a token for the AI agent that will work on “{{project}}”. You can add more agents and projects later."
+      "lead": "Connect the AI agent that will work on “{{project}}”: copy the prompt for your agent into its chat, then approve the request when it appears here. You can add more agents and projects later."
     }
   },
   "connection": {
@@ -207,6 +208,12 @@
       "httpHint": "For Codex, OpenCode and other clients that speak Streamable HTTP: URL {{url}} with the Authorization header below.",
       "httpTitle": "Streamable HTTP",
       "done": "I saved the token"
+    },
+    "via": "Connected via",
+    "auth": {
+      "manual": "Manual token",
+      "oauth": "Approval",
+      "device": "Desktop bridge"
     }
   },
   "audit": {
@@ -256,7 +263,14 @@
       "member.remove": "Removed chat",
       "agent.create": "Created agent",
       "agent.revoke": "Revoked agent",
-      "settings.update": "Changed settings"
+      "settings.update": "Changed settings",
+      "connect.request": "Asked to connect",
+      "connect.approve": "Approved connection",
+      "connect.deny": "Denied connection",
+      "connect.expire": "Connection request expired",
+      "oauth.register": "Registered client",
+      "oauth.token": "Issued access",
+      "oauth.refresh": "Refreshed access"
     },
     "notSent": "not necessarily sent"
   },
@@ -344,5 +358,37 @@
     "copy": "Copy",
     "paste": "Paste",
     "selectAll": "Select All"
+  },
+  "connect": {
+    "title": "Connect an agent",
+    "lead": "Pick the agent you use and paste the prompt into its chat. When it connects, Pigeonhole asks you to approve it here and in the menu bar. No token is shown or copied.",
+    "pickClient": "Agent",
+    "other": "Other",
+    "prompt": "Prompt for the agent",
+    "copyPrompt": "Copy prompt",
+    "promptHint": "Paste this into the agent's chat. Keep Pigeonhole running; the agent waits until you approve it.",
+    "desktopHint": "Claude Desktop cannot reach a local address, so it starts Pigeonhole's bridge. Add this to claude_desktop_config.json (Settings → Developer → Edit Config) and restart Claude Desktop. Pigeonhole then asks you to approve it, and the bridge remembers the approval in your login Keychain.",
+    "prompts": {
+      "claudeCode": "Connect to my Pigeonhole WhatsApp gateway: run `{{add}}`. Then ask me to authenticate it with /mcp, and wait while I approve the connection in Pigeonhole (menu bar).",
+      "codex": "Connect to my Pigeonhole WhatsApp gateway: run `{{add}}`, then `{{login}}`, and wait while I approve the connection in Pigeonhole (menu bar).",
+      "opencode": "Connect to my Pigeonhole WhatsApp gateway: run `{{add}}`, then `{{login}}`, and wait while I approve the connection in Pigeonhole (menu bar).",
+      "other": "Connect to my Pigeonhole WhatsApp gateway: add the MCP server {{url}} (Streamable HTTP with OAuth sign-in), sign in, and wait while I approve the connection in Pigeonhole (menu bar)."
+    },
+    "advanced": "Advanced: create a token manually",
+    "advancedHint": "Only for clients that support neither OAuth sign-in nor the Claude Desktop bridge. The token is shown once.",
+    "request": {
+      "title": "{{client}} wants to connect",
+      "summary": "Code {{code}} · expires {{when}}",
+      "review": "Review",
+      "deny": "Deny",
+      "approve": "Approve",
+      "dialogTitle": "Approve this connection?",
+      "reported": "Name reported by the client",
+      "matchCode": "Matching code",
+      "matchHint": "Approve only if the agent's browser page or terminal shows the same code.",
+      "approved": "{{name}} is connected",
+      "denied": "Connection denied",
+      "pending": "Waiting for your approval"
+    }
   }
 }

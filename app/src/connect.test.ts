@@ -1,0 +1,154 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+const { approveConnect, denyConnect, connectRequests } = vi.hoisted(() => ({
+  approveConnect: vi.fn(async (..._a: unknown[]) => ({ agent: { id: "a1" } })),
+  denyConnect: vi.fn(async (..._a: unknown[]) => ({ ok: true })),
+  connectRequests: vi.fn(async () => [] as unknown[]),
+}));
+vi.mock("./api", async (orig) => {
+  const real = await orig<typeof import("./api")>();
+  return { ...real, api: { ...real.api, approveConnect, denyConnect, connectRequests } };
+});
+vi.mock("./events", async (orig) => {
+  const real = await orig<typeof import("./events")>();
+  return { ...real, subscribe: vi.fn(() => () => {}) };
+});
+
+import type { ConnectRequest, SseEvent } from "./api";
+import { ConnectRequests, approveRequest, clientSetup, denyRequest, requestsFromEvent, suggestName } from "./connect";
+
+const req = (id: string, client = "Claude Code"): ConnectRequest => ({
+  id,
+  kind: "oauth",
+  client_name: client,
+  code: "K7P-Q2M",
+  created_at: "2026-12-22T10:00:00Z",
+  expires_at: "2026-12-22T10:10:00Z",
+});
+
+function fakeStream() {
+  let fn: ((ev: SseEvent) => void) | null = null;
+  return {
+    events: (f: (ev: SseEvent) => void) => {
+      fn = f;
+      return () => {
+        fn = null;
+      };
+    },
+    emit: (event: string, data: unknown) => fn?.({ event, data: typeof data === "string" ? data : JSON.stringify(data) }),
+  };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe("ConnectRequests", () => {
+  it("loads the pending list, then follows connect_requests events", async () => {
+    const s = fakeStream();
+    const load = vi.fn(async () => [req("r1")]);
+    const store = new ConnectRequests(load, s.events);
+    const seen: ConnectRequest[][] = [];
+    store.watch((rs) => seen.push(rs));
+    await flush();
+    expect(store.current.map((r) => r.id)).toEqual(["r1"]);
+
+    // A second client asks: the SSE event carries the whole list.
+    s.emit("connect_requests", { requests: [req("r1"), req("r2", "Codex")] });
+    expect(store.current.map((r) => r.id)).toEqual(["r1", "r2"]);
+    // Answered or expired: gone.
+    s.emit("connect_requests", { requests: [] });
+    expect(store.current).toEqual([]);
+    expect(seen.length).toBe(3);
+  });
+
+  it("refetches on reconnect and ignores other or malformed events", async () => {
+    const s = fakeStream();
+    const load = vi.fn(async () => [] as ConnectRequest[]);
+    const store = new ConnectRequests(load, s.events);
+    store.watch(() => {});
+    await flush();
+    expect(load).toHaveBeenCalledTimes(1);
+    s.emit("open", "");
+    await flush();
+    expect(load).toHaveBeenCalledTimes(2);
+    s.emit("audit", { requests: [req("x")] });
+    s.emit("connect_requests", "{not json");
+    s.emit("connect_requests", { requests: "nope" });
+    expect(store.current).toEqual([]);
+  });
+
+  it("keeps the last list when loading fails", async () => {
+    const s = fakeStream();
+    let fail = false;
+    const store = new ConnectRequests(async () => {
+      if (fail) throw new Error("down");
+      return [req("r1")];
+    }, s.events);
+    store.watch(() => {});
+    await flush();
+    fail = true;
+    await store.refresh();
+    expect(store.current.map((r) => r.id)).toEqual(["r1"]);
+  });
+
+  it("forget drops one request locally", async () => {
+    const s = fakeStream();
+    const store = new ConnectRequests(async () => [req("r1"), req("r2")], s.events);
+    store.watch(() => {});
+    await flush();
+    store.forget("r1");
+    expect(store.current.map((r) => r.id)).toEqual(["r2"]);
+  });
+});
+
+describe("requestsFromEvent", () => {
+  it("only reads connect_requests events", () => {
+    expect(requestsFromEvent({ event: "connect_requests", data: JSON.stringify({ requests: [req("a")] }) })?.[0].id).toBe("a");
+    expect(requestsFromEvent({ event: "state", data: "{}" })).toBeUndefined();
+  });
+});
+
+describe("approve and deny", () => {
+  beforeEach(() => {
+    approveConnect.mockClear();
+    denyConnect.mockClear();
+  });
+  it("sends the owner's choices to the control API", async () => {
+    await approveRequest("r1", "claude-code", ["p1"], true);
+    expect(approveConnect).toHaveBeenCalledWith("r1", "claude-code", ["p1"], true);
+  });
+  it("denies with one call", async () => {
+    await denyRequest("r9");
+    expect(denyConnect).toHaveBeenCalledWith("r9");
+  });
+});
+
+describe("clientSetup", () => {
+  const url = "http://127.0.0.1:47821/mcp";
+  it("uses each client's documented commands and never a token", () => {
+    expect(clientSetup("claude-code", url, "/b").commands).toEqual([`claude mcp add --transport http --scope user pigeonhole ${url}`]);
+    expect(clientSetup("codex", url, "/b").commands).toEqual([`codex mcp add pigeonhole --url ${url}`, "codex mcp login pigeonhole"]);
+    expect(clientSetup("opencode", url, "/b").commands).toEqual([`opencode mcp add pigeonhole --url ${url} --global`, "opencode mcp auth pigeonhole"]);
+    for (const k of ["claude-code", "codex", "opencode", "claude-desktop", "other"] as const) {
+      const s = JSON.stringify(clientSetup(k, url, "/b"));
+      expect(s).not.toMatch(/token|Bearer|wag_|PIGEONHOLE_AGENT_TOKEN/i);
+    }
+  });
+  it("runs the stdio bridge for Claude Desktop", () => {
+    const cfg = JSON.parse(clientSetup("claude-desktop", url, "/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed").config!);
+    expect(cfg.mcpServers.pigeonhole).toEqual({
+      command: "/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed",
+      args: ["mcp-stdio", "--client-name", "Claude Desktop"],
+    });
+  });
+});
+
+describe("suggestName", () => {
+  it("makes a short slug from the reported name", () => {
+    expect(suggestName("Claude Code")).toBe("claude-code");
+    expect(suggestName("  Çağrı's   Agent!! ")).toBe("cagri-s-agent");
+    expect(suggestName("🙂")).toBe("agent");
+    expect(suggestName("x".repeat(100)).length).toBe(40);
+  });
+});

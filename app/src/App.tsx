@@ -14,6 +14,8 @@ import { Bot, FolderKanban, Link2, Radar, ScrollText, Settings2 } from "lucide-r
 import { api, type Status, type WaState } from "./api";
 import { payload, subscribe } from "./events";
 import { ConnectionDot } from "./components/common";
+import { ConnectRequestCards } from "./components/ConnectRequests";
+import { useConnectRequests } from "./connect";
 import Onboarding, { onboardingDone } from "./pages/Onboarding";
 
 // Pages load on first visit; this keeps the startup chunk small.
@@ -69,6 +71,7 @@ export default function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [page, setPage] = useState<Page>(initialPage);
   const [onboarding, setOnboarding] = useState<boolean>(() => !onboardingDone() || location.hash === "#onboarding");
+  const requests = useConnectRequests();
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -157,7 +160,11 @@ export default function App() {
                     label={t(`nav.${n.page}`)}
                     startContent={<Icon icon={n.icon} size="sm" />}
                     endContent={
-                      n.page === "monitors" && status.monitors > 0 ? <Badge label={String(status.monitors)} variant="info" /> : undefined
+                      n.page === "monitors" && status.monitors > 0 ? (
+                        <Badge label={String(status.monitors)} variant="info" />
+                      ) : n.page === "agents" && requests.length > 0 ? (
+                        <Badge label={String(requests.length)} variant="orange" />
+                      ) : undefined
                     }
                     isSelected={page === n.page}
                     aria-current={page === n.page ? "page" : undefined}
@@ -221,6 +228,8 @@ export default function App() {
                       endContent={<Button label={t("app.openConnection")} onClick={() => go("connection")} />}
                     />
                   )}
+                  {/* Agents lists pending requests itself. */}
+                  {page !== "agents" && <ConnectRequestCards requests={requests} />}
                   <Suspense fallback={<Spinner size="lg" label={t("common.loading")} />}>
                     <PageComponent />
                   </Suspense>
