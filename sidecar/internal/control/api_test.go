@@ -756,3 +756,23 @@ func TestAPI_RemoveMemberPurgesMessagesSavedBeforeReload(t *testing.T) {
 		t.Fatalf("message saved in the gap kept: %+v", h)
 	}
 }
+
+func TestReservedAgentNames(t *testing.T) {
+	for _, n := range []string{"kullanıcı", "KULLANICI", "anonymous", "Pigeonhole", "system", "You", "siz",
+		"Unknown  client", "Bilinmeyen istemci", "extension:x"} {
+		if !reservedName(n) {
+			t.Errorf("%q not reserved", n)
+		}
+	}
+	for _, n := range []string{"claude", "Claude Desktop", "system tool", "you2"} {
+		if reservedName(n) {
+			t.Errorf("%q reserved", n)
+		}
+	}
+	e := newAPIEnv(t)
+	var p struct{ ID string }
+	e.ok("POST", "/api/projects", map[string]any{"name": "A"}, &p)
+	if code, _ := e.req("POST", "/api/agents", map[string]any{"name": "kullanıcı", "project_ids": []string{p.ID}}, nil); code != http.StatusBadRequest {
+		t.Fatalf("reserved name accepted: %d", code)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -178,6 +179,8 @@ type env struct {
 	hookMu    sync.Mutex
 	sleepHook func()
 	srvInt    *Server
+	// afterSends counts Deps.AfterSend calls.
+	afterSends atomic.Int32
 }
 
 func (e *env) setSleepHook(f func()) {
@@ -253,6 +256,7 @@ func newEnv(t *testing.T) *env {
 			return nil
 		},
 		RevokePoll: 20 * time.Millisecond,
+		AfterSend:  func() { e.afterSends.Add(1) },
 	})
 	e.srv = httptest.NewServer(h)
 	e.srvInt = h.(*authHandler).s
@@ -1304,5 +1308,22 @@ func TestMCP_OAuthAccessTokenExpiresMidWait(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expired token: %d", resp.StatusCode)
+	}
+}
+
+// Every send the limiter counted triggers AfterSend (the app persists the day window there);
+// refused sends do not.
+func TestMCP_AfterSendPersistsLimiter(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	if r := e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "hi"}); r.IsError {
+		t.Fatal(text(r))
+	}
+	if n := e.afterSends.Load(); n != 1 {
+		t.Fatalf("after sends %d", n)
+	}
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatB1, "text": "hi"}), "not permitted")
+	if n := e.afterSends.Load(); n != 1 {
+		t.Fatalf("refused send counted: %d", n)
 	}
 }

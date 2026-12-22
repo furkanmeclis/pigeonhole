@@ -1012,6 +1012,9 @@ func (s *Server) paced(c *call, tool string, chat types.JID, target *model.Event
 	if err := s.allow(c, chat); err != nil {
 		return err
 	}
+	if s.d.AfterSend != nil {
+		defer s.d.AfterSend()
+	}
 	if typing {
 		if err := s.d.Sender.Typing(c.ctx, chat, true); err != nil {
 			s.d.Log.Debug().Err(err).Msg("mcp: typing on failed")

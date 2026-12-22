@@ -793,12 +793,45 @@ func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"agent": toAgentJSON(ag), "token": tok})
 }
 
-// validateGrant checks an agent name (1-64 chars) and a non-empty set of active projects,
-// writing a 400 on failure. It returns the trimmed name and the de-duplicated project ids.
+// reservedActors are audit actors (and the labels the UI shows for them, en and tr) an
+// agent must not be named: the audit log records agents by name, so an agent called e.g.
+// "kullanıcı" would pass its actions off as the owner's.
+var reservedActors = []string{UserActor, "anonymous", "pigeonhole", "system", "you", "siz",
+	"unknown client", "bilinmeyen istemci"}
+
+// reservedName reports whether name, compared case-insensitively with whitespace collapsed,
+// is a reserved audit actor or uses the "extension:" actor prefix.
+func reservedName(name string) bool {
+	n := foldName(name)
+	if strings.HasPrefix(n, "extension:") {
+		return true
+	}
+	for _, r := range reservedActors {
+		if n == foldName(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// foldName lowercases with whitespace collapsed and Turkish dotted/dotless i folded to "i",
+// so "KULLANICI" matches "kullanıcı".
+func foldName(s string) string {
+	s = strings.ToLower(strings.Join(strings.Fields(s), " "))
+	return strings.NewReplacer("ı", "i", "i̇", "i").Replace(s)
+}
+
+// validateGrant checks an agent name (1-64 chars, not a reserved audit actor) and a
+// non-empty set of active projects, writing a 400 on failure. It returns the trimmed name
+// and the de-duplicated project ids.
 func (a *API) validateGrant(w http.ResponseWriter, r *http.Request, name string, projectIDs []string) (string, []string, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 64 {
 		writeErr(w, http.StatusBadRequest, "name (1-64 chars) required")
+		return "", nil, false
+	}
+	if reservedName(name) {
+		writeErr(w, http.StatusBadRequest, "name is reserved; choose another agent name")
 		return "", nil, false
 	}
 	seen := map[string]bool{}

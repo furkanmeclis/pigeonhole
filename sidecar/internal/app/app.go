@@ -267,6 +267,8 @@ func Run(parent context.Context, cfg Config) (err error) {
 		Store: db, Gate: g, Hub: hub, Limiter: lim, Sender: client, Media: client,
 		MediaDir: filepath.Join(home, "media"), OutboxDir: filepath.Join(home, "outbox"), Log: log,
 		Limits: func() limits.Config { return control.LoadLimits(context.Background(), db) },
+		// Persist the account/day window after each counted send (also hourly and on exit).
+		AfterSend: func() { snapshotLimiter(context.Background(), db, lim, log) },
 	})
 	// Agents connect by owner approval (OAuth / device flow) on the MCP listener.
 	broker := oauth.New(oauth.Deps{Store: db, Log: log})

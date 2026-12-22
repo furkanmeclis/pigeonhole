@@ -63,6 +63,10 @@ type Deps struct {
 	RevokePoll time.Duration
 	// Limits reports the current limiter caps for hello. nil = limits.DefaultConfig.
 	Limits func() limits.Config
+	// AfterSend, if set, runs after every outbound action the limiter counted (whether or
+	// not WhatsApp accepted it). The app persists the account/day window there, so a
+	// restart cannot reset the daily cap.
+	AfterSend func()
 }
 
 const (
