@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -104,6 +106,9 @@ type Server struct {
 	sess      map[string]*sessState
 	lastSweep time.Time
 	denies    map[string]*denyState // auth-denial audit coalescing, keyed by actor
+
+	// afterAttempt is a test seam run right after the send_attempt audit row is written.
+	afterAttempt atomic.Pointer[func()]
 }
 
 // denyState coalesces auth-denial audit rows: at most one row per actor per minute.
@@ -451,7 +456,9 @@ func (s *Server) toolGate(next mcp.MethodHandler) mcp.MethodHandler {
 		rec := &auditRec{}
 		defer func() {
 			if p := recover(); p != nil {
-				s.d.Log.Error().Str("tool", name).Interface("panic", p).Msg("mcp: tool panicked")
+				// Never log the panic value: it may carry message content.
+				s.d.Log.Error().Str("tool", name).Str("panic_type", fmt.Sprintf("%T", p)).
+					Bytes("stack", debug.Stack()).Msg("mcp: tool panicked")
 				if !rec.done {
 					s.audit(ctx, store.Entry{Actor: ag.Name, Action: name, Result: "error", Detail: "internal error (panic)"})
 				}

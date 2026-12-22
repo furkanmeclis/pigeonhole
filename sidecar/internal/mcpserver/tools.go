@@ -788,10 +788,28 @@ func (s *Server) recheckWrite(c *call, chat types.JID, target *model.Event) erro
 // cannot be written the action is refused (fail closed).
 func (s *Server) auditAttempt(c *call, tool string, chat types.JID) error {
 	err := s.d.Store.Audit(context.WithoutCancel(c.ctx), store.Entry{Actor: c.agent.Name, Action: "send_attempt",
-		Target: chat.String(), Result: "ok", Detail: "tool=" + tool})
+		Target: chat.String(), Result: "attempt", Detail: "tool=" + tool})
 	if err != nil {
 		s.d.Log.Error().Err(err).Msg("mcp: audit unavailable, refusing send")
 		return failed("audit unavailable")
+	}
+	if h := s.afterAttempt.Load(); h != nil {
+		(*h)()
+	}
+	return nil
+}
+
+// finalChecks runs immediately before an outbound Sender call, after the (possibly slow)
+// audit write: full re-validation, then the kill switch as the very last in-memory check.
+func (s *Server) finalChecks(c *call, tool string, chat types.JID, target *model.Event) error {
+	if err := s.auditAttempt(c, tool, chat); err != nil {
+		return err
+	}
+	if err := s.recheckWrite(c, chat, target); err != nil {
+		return err
+	}
+	if s.d.Limiter.Killed() {
+		return denied(msgKillSwitch)
 	}
 	return nil
 }
@@ -815,10 +833,7 @@ func (s *Server) paced(c *call, tool string, chat types.JID, target *model.Event
 	if err := s.d.Sleep(c.ctx, s.d.Limiter.Jitter()); err != nil {
 		return failed("cancelled")
 	}
-	if err := s.recheckWrite(c, chat, target); err != nil {
-		return err
-	}
-	if err := s.auditAttempt(c, tool, chat); err != nil {
+	if err := s.finalChecks(c, tool, chat, target); err != nil {
 		return err
 	}
 	return send()
@@ -1029,7 +1044,7 @@ func (s *Server) markRead(c *call, in messageIn) (*mcp.CallToolResult, okOut, er
 	if s.d.Limiter.Killed() {
 		return nil, okOut{}, denied(msgKillSwitch)
 	}
-	if err := s.auditAttempt(c, "mark_read", chat); err != nil {
+	if err := s.finalChecks(c, "mark_read", chat, &ev); err != nil {
 		return nil, okOut{}, err
 	}
 	if err := s.d.Sender.MarkRead(c.ctx, ev); err != nil {

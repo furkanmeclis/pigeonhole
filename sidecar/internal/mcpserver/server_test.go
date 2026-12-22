@@ -177,6 +177,7 @@ type env struct {
 
 	hookMu    sync.Mutex
 	sleepHook func()
+	srvInt    *Server
 }
 
 func (e *env) setSleepHook(f func()) {
@@ -254,6 +255,7 @@ func newEnv(t *testing.T) *env {
 		RevokePoll: 20 * time.Millisecond,
 	})
 	e.srv = httptest.NewServer(h)
+	e.srvInt = h.(*authHandler).s
 	t.Cleanup(e.srv.Close)
 	return e
 }
@@ -1208,5 +1210,55 @@ func TestMCP_TrimmedProjectID(t *testing.T) {
 	}
 	if r := e.call(cs, "get_history", map[string]any{"project_id": " " + e.p1.ID, "chat": chatA1}); r.IsError {
 		t.Fatal(text(r))
+	}
+}
+
+func TestMCP_ReplyTargetInvisibleDuringJitter(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	const lid = "777000111@lid"
+	if err := e.db.PutLIDMapping(ctx, lid, chatA1); err != nil {
+		t.Fatal(err)
+	}
+	// Stored under the LID chat; canonicalizes to chatA1 (allowed).
+	e.saveMsg("RL", lid, "quoted", nil)
+	cs := e.session(e.tokA, true)
+	e.setSleepHook(func() {
+		// The reply target's chat now resolves outside the agent's projects; chatA1 stays allowed.
+		if err := e.db.PutLIDMapping(ctx, lid, chatX); err != nil {
+			t.Error(err)
+		}
+	})
+	r := e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x", "reply_to": "RL"})
+	if !r.IsError || text(r) != "message not found" {
+		t.Fatalf("want exactly %q, got error=%v %q", "message not found", r.IsError, text(r))
+	}
+	e.assertNoSends(t)
+	if a := e.lastAudit("agent-a", "send_message"); a.Result != "denied" {
+		t.Fatalf("audit %+v", a)
+	}
+}
+
+func TestMCP_KillDuringAuditAttempt(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("K1", chatA1, "x", nil)
+	cs := e.session(e.tokA, true)
+	hook := func() { e.lim.SetKill(true) }
+	e.srvInt.afterAttempt.Store(&hook)
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "sending is paused (kill switch)")
+	e.lim.SetKill(false)
+	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "K1"}), "sending is paused (kill switch)")
+	e.assertNoSends(t)
+	var attempts int
+	for _, a := range e.audit("agent-a") {
+		if a.Action == "send_attempt" {
+			attempts++
+			if a.Result != "attempt" {
+				t.Fatalf("attempt row %+v", a)
+			}
+		}
+	}
+	if attempts != 2 {
+		t.Fatalf("attempt rows %d", attempts)
 	}
 }
