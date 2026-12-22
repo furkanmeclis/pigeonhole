@@ -22,11 +22,12 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
-	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/histfill"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -70,8 +71,24 @@ type Deps struct {
 	AfterSend func()
 	// Transcriber is the transcription extension (*transcribe.Manager); nil = unavailable.
 	Transcriber Transcriber
-	// Redact returns the sensitive-data masking configuration (redact.Load); nil = never mask.
-	Redact func(ctx context.Context) redact.Config
+	// Redact returns the sensitive-data masking configuration (privacy.Load); nil = never mask.
+	Redact func(ctx context.Context) privacy.Config
+	// Keywords is the keyword alerts extension (*alerts.Alerter); nil = off.
+	Keywords Keywords
+	// History asks the linked phone for older messages (*histfill.Filler); nil = fetch_history
+	// answers that it is unavailable.
+	History HistoryFiller
+}
+
+// Keywords tags replayed events with keyword alerts and tells whether alerts are on.
+type Keywords interface {
+	AlertFor(ev model.Event, projectID string) *model.Alert
+	Active(projectIDs []string) bool
+}
+
+// HistoryFiller sends on-demand history requests for an allowed chat.
+type HistoryFiller interface {
+	Start(ctx context.Context, chat types.JID, since time.Time, actor string) (histfill.Status, error)
 }
 
 // Transcriber queues transcriptions and tells whether the extension applies to projects.
@@ -94,6 +111,7 @@ const instructions = `Pigeonhole: scoped access to the user's WhatsApp chats.
 2) list_projects shows the projects and chats you may use. Use the ` + "`chat`" + ` value from list_projects as is.
 3) To follow new messages: open_monitor(project_id), then loop wait_for_messages(monitor_id); close_monitor when done.
    Keep the cursor of the last wait_for_messages: if the monitor expired (10 minutes idle), call open_monitor with since=<cursor> so no message is lost.
+4) To read a period: get_history(project_id, chat, days=7). If older messages were never stored, fetch_history(chat, days) asks the phone for them; wait for history_filled on your monitor, then call get_history again.
 You can only see and write to chats of your granted projects; sends are rate limited and audited.
 ---
 Pigeonhole: kullanıcının WhatsApp sohbetlerine kapsamlı erişim.
@@ -101,6 +119,7 @@ Pigeonhole: kullanıcının WhatsApp sohbetlerine kapsamlı erişim.
 2) list_projects kullanabileceğiniz proje ve sohbetleri gösterir. list_projects içindeki ` + "`chat`" + ` değerini olduğu gibi kullanın.
 3) Yeni mesajları izlemek için: open_monitor(project_id), ardından döngüde wait_for_messages(monitor_id); bitince close_monitor.
    Son wait_for_messages yanıtındaki cursor değerini saklayın: monitör süresi dolduysa (10 dakika boşta) open_monitor'u since=<cursor> ile çağırın, mesaj kaçmaz.
+4) Bir dönemi okumak için: get_history(project_id, chat, days=7). Eski mesajlar hiç saklanmadıysa fetch_history(chat, days) onları telefondan ister; monitörde history_filled olayını bekleyin, sonra get_history'yi yeniden çağırın.
 Yalnız yetkili projelerinizin sohbetlerini görür ve yazabilirsiniz; gönderimler sınırlı ve kayıt altındadır.`
 
 type ctxKey int
@@ -131,6 +150,9 @@ type Server struct {
 	txMu    sync.Mutex
 	txCalls map[string][]time.Time // agent id -> transcribe calls in the last hour
 	txNow   func() time.Time       // test seam; nil = time.Now
+
+	fhMu    sync.Mutex
+	fhCalls map[string][]time.Time // agent id -> fetch_history requests in the last hour
 }
 
 // denyState coalesces auth-denial audit rows: at most one row per actor per minute.

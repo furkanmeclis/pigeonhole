@@ -284,7 +284,11 @@
       "extension.update": "Bir eklentiyi değiştirdi",
       "extension.model_download": "Konuşma modeli indirdi",
       "extension.test": "Yazıya dökmeyi test etti",
-      "extension.config": "Maskeleme ayarlarını değiştirdi"
+      "settings.privacy": "Gizlilik ayarlarını değiştirdi",
+      "settings.alerts": "Uyarı ayarlarını değiştirdi",
+      "keyword.alert": "Kelime uyarısı",
+      "fetch_history": "Eski mesajları istedi",
+      "fetch_history.result": "Eski mesajlar geldi"
     },
     "notSent": "gönderilmemiş olabilir",
     "transcriptBadge": "Yazıya döküm"
@@ -333,7 +337,57 @@
     "autostart": "Oturum açılışında başlat",
     "autostartHint": "Bu Mac'te oturum açtığınızda Pigeonhole'u başlat.",
     "rerunSetup": "Kurulumu yeniden çalıştır",
-    "saved": "Kaydedildi"
+    "saved": "Kaydedildi",
+    "privacy": {
+      "title": "Gizlilik",
+      "hint": "Ajanların okuduğu metinde hassas değerleri maskeleyin. WhatsApp ve Pigeonhole orijinali saklar; maskeli metni yalnız ajanlar görür. Sohbet, ajanın içinde bulunduğu projelerden birinde maskeleme açıksa maskelenir.",
+      "masking": "Hassas verileri maskele",
+      "maskingHint": "IBAN, kimlik numarası, kart numarası ve isterseniz telefon numarası ile e-posta adresi.",
+      "allProjects": "Tüm projeler",
+      "projects": "Projeler",
+      "categories": "Gizle",
+      "cat": {
+        "iban": "IBAN",
+        "tckn": "T.C. kimlik numarası (TCKN)",
+        "card": "Kart numarası",
+        "phone": "Telefon numarası",
+        "email": "E-posta adresi"
+      },
+      "catHint": {
+        "iban": "Her ülke, IBAN sağlama hanesiyle kontrol edilir. [IBAN] olarak görünür.",
+        "tckn": "Geçerli sağlama haneli 11 rakam. [TCKN] olarak görünür.",
+        "card": "Kart sağlamasından geçen 13–19 rakam. [CARD] olarak görünür.",
+        "phone": "Uluslararası (+…) numaralar ve Türk cep numaraları (90 5xx, 05xx, 5xx). [PHONE] olarak görünür.",
+        "email": "[EMAIL] olarak görünür."
+      }
+    },
+    "alerts": {
+      "title": "Uyarılar",
+      "hint": "Haberdar olmak istediğiniz kelime ya da ifadeler. Yalnız projelerinizdeki sohbetlerin mesajları kontrol edilir. Ajanlar mesajın hangi kelimelerle eşleştiğini görür; size sohbet adı ve kelimeyle bildirim gelir, mesajın kendisi asla.",
+      "enabled": "Kelime uyarıları",
+      "enabledHint": "Eşleşen mesajları ajanlar için işaretler ve her eşleşmeyi etkinlik kaydına yazar.",
+      "notify": "Bildirim göster",
+      "notifyHint": "Sohbet başına dakikada en fazla bir. Yalnız sohbet adını ve kelimeyi gösterir.",
+      "words": "Kelimeler ({{n}} / {{max}})",
+      "none": "Henüz kelime yok.",
+      "allProjects": "Tüm projeler",
+      "remove": "Kaldır",
+      "newWord": "Yeni kelime",
+      "newWordPlaceholder": "örn. acil, iade talebi",
+      "match": "Eşleşme",
+      "projects": "Yalnız şu projelerde (boş = tümü)",
+      "add": "Ekle",
+      "mode": {
+        "word": "Tam kelime",
+        "contains": "Metnin herhangi bir yerinde"
+      },
+      "problem": {
+        "empty": "Bir kelime yazın.",
+        "tooLong": "En fazla 100 karakter.",
+        "duplicate": "Listede zaten var.",
+        "full": "Liste dolu."
+      }
+    }
   },
   "tray": {
     "starting": "Pigeonhole başlatılıyor…",
@@ -525,27 +579,6 @@
       },
       "whisperDownload": "whisper-cli winget'te yok. whisper.cpp sürümlerinden whisper-bin-x64.zip dosyasını indirin, bir klasöre açın (örneğin C:\\Program Files\\whisper.cpp), sonra yukarıdan whisper-cli.exe'yi seçin veya Yeniden kontrol et'e basın.",
       "openWhisperReleases": "whisper.cpp sürümlerini aç"
-    },
-    "redact": {
-      "name": "Hassas veri maskeleme",
-      "description": "Ajanların okuduğu metinlerde IBAN, kimlik numarası, kart numarası gibi bilgileri maskeler. WhatsApp ve Pigeonhole aslını saklar; maskeli metni yalnızca ajanlar görür.",
-      "settings": "Maskeleme",
-      "settingsHint": "Hangi sohbetlerin maskeleneceği ve neyin gizleneceği. Bir sohbet, ajanın içinde bulunduğu projelerden birinde maskeleme açıksa maskelenir.",
-      "categories": "Gizle",
-      "cat": {
-        "iban": "IBAN",
-        "tckn": "T.C. kimlik numarası (TCKN)",
-        "card": "Kart numarası",
-        "phone": "Telefon numarası",
-        "email": "E-posta adresi"
-      },
-      "catHint": {
-        "iban": "Her ülke, IBAN sağlama hanesiyle kontrol edilir. [IBAN] olarak görünür.",
-        "tckn": "Geçerli sağlama haneli 11 rakam. [TCKN] olarak görünür.",
-        "card": "Kart sağlamasından geçen 13–19 rakam. [CARD] olarak görünür.",
-        "phone": "Uluslararası (+90 …) ve 05xx ile başlayan numaralar. [PHONE] olarak görünür.",
-        "email": "[EMAIL] olarak görünür."
-      }
     }
   }
 }

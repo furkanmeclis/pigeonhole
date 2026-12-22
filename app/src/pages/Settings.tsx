@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isEnabled as autostartEnabled, enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
@@ -15,10 +15,13 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Monitor, Moon, Sun } from "lucide-react";
 
-import { api, type Settings as S, type UiLocale, type UiTheme } from "../api";
+import { api, type Project, type Settings as S, type UiLocale, type UiTheme } from "../api";
 import { useApp } from "../App";
 import { usePrefs } from "../prefs";
 import { errorText } from "../util";
+import { AlertsGroup } from "./settings/Alerts";
+import { Group } from "./settings/Group";
+import { PrivacyGroup } from "./settings/Privacy";
 
 type NumKey = Exclude<keyof S, "ui_locale" | "ui_theme" | "kill_blocks_reading">;
 
@@ -37,22 +40,6 @@ export function clampSetting(k: NumKey, v: number): number {
   return Math.min(b.max, Math.max(b.min, Math.round(v)));
 }
 
-function Group({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
-  return (
-    <Grid columns={{ minWidth: 300, max: 2 }} gap={8}>
-      <VStack gap={1}>
-        <Heading level={3} accessibilityLevel={2}>
-          {title}
-        </Heading>
-        <Text type="supporting" color="secondary">
-          {hint}
-        </Text>
-      </VStack>
-      <VStack gap={4}>{children}</VStack>
-    </Grid>
-  );
-}
-
 export default function Settings() {
   const { t } = useTranslation();
   const toast = useToast();
@@ -61,6 +48,7 @@ export default function Settings() {
   const [saved, setSaved] = useState<S | null>(null);
   const [draft, setDraft] = useState<S | null>(null);
   const [autostart, setAutostart] = useState<boolean | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
   const fail = useCallback((e: unknown) => toast({ body: errorText(e, t), type: "error" }), [t, toast]);
 
   useEffect(() => {
@@ -71,6 +59,10 @@ export default function Settings() {
         setDraft(s);
       })
       .catch(fail);
+    api
+      .projects()
+      .then(setProjects)
+      .catch(() => setProjects([]));
     autostartEnabled()
       .then(setAutostart)
       .catch(() => setAutostart(false));
@@ -177,6 +169,10 @@ export default function Settings() {
           }}
         />
       </Group>
+      <Divider />
+      <PrivacyGroup projects={projects} />
+      <Divider />
+      <AlertsGroup projects={projects} />
       <Divider />
       <Group title={t("settings.startup")} hint={t("settings.startupHint")}>
         <Switch

@@ -57,6 +57,10 @@ pub struct Strings {
     pub connect_body: &'static str,
     /// Tooltip line; {n} is the number of pending requests.
     pub connect_pending: &'static str,
+    /// Keyword alert notification title; {keyword} is the owner's keyword.
+    pub alert_title: &'static str,
+    /// Keyword alert notification body; {chat} is the chat's name (never message text).
+    pub alert_body: &'static str,
 }
 
 pub static EN: Strings = Strings {
@@ -75,6 +79,8 @@ pub static EN: Strings = Strings {
     connect_wants: "{client} wants to connect",
     connect_body: "Code {code}. Click to approve or deny it in Pigeonhole.",
     connect_pending: "Agents waiting for approval: {n}",
+    alert_title: "Keyword: {keyword}",
+    alert_body: "New message in {chat}",
 };
 
 pub static TR: Strings = Strings {
@@ -93,6 +99,8 @@ pub static TR: Strings = Strings {
     connect_wants: "{client} bağlanmak istiyor",
     connect_body: "Kod {code}. Pigeonhole'da onaylamak veya reddetmek için tıklayın.",
     connect_pending: "Onay bekleyen ajanlar: {n}",
+    alert_title: "Anahtar kelime: {keyword}",
+    alert_body: "{chat} sohbetinde yeni mesaj",
 };
 
 #[cfg(test)]

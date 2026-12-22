@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError, type TranscribeState } from "../api";
-import { checklist, formatBytes, isRedactState, missingFromError, modelLabelKey, toggleCategory } from "./Extensions.logic";
+import { checklist, formatBytes, missingFromError, modelLabelKey } from "./Extensions.logic";
 
 function state(whisper: boolean, ffmpeg: boolean, present: boolean, model = "base"): TranscribeState {
   return {
@@ -57,20 +57,5 @@ describe("extensions logic", () => {
   it("labels the recommended model", () => {
     expect(modelLabelKey({ id: "base", size: 1, speed: "", quality: "", present: false, recommended: true })).toBe("extensions.transcribe.model.recommended");
     expect(modelLabelKey({ id: "small", size: 1, speed: "", quality: "", present: false, recommended: false })).toBe("extensions.transcribe.model.plain");
-  });
-});
-
-describe("masking logic", () => {
-  it("tells the masking state apart from the transcription state", () => {
-    expect(isRedactState({ id: "redact", config: { enabled: false, projects: null, categories: [] }, categories: [] })).toBe(true);
-    expect(isRedactState({ config: {}, discovery: {} })).toBe(false);
-    expect(isRedactState(null)).toBe(false);
-  });
-  it("toggles categories in display order without duplicates", () => {
-    const all = ["iban", "tckn", "card", "phone", "email"];
-    expect(toggleCategory(["iban", "card"], "email", true, all)).toEqual(["iban", "card", "email"]);
-    expect(toggleCategory(["email", "iban"], "tckn", true, all)).toEqual(["iban", "tckn", "email"]);
-    expect(toggleCategory(["iban", "card"], "iban", false, all)).toEqual(["card"]);
-    expect(toggleCategory(["iban"], "iban", true, all)).toEqual(["iban"]);
   });
 });

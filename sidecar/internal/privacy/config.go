@@ -1,15 +1,13 @@
-// Package redact is the sensitive-data masking extension. It masks IBANs, Turkish national
+// Package privacy is sensitive-data masking, a core privacy setting. It masks IBANs, Turkish national
 // ids, card numbers and (optionally) phone numbers and e-mail addresses in what agents read.
 // Stored messages are never changed: masking happens on the copy handed to an agent.
-package redact
+package privacy
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-
-	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext"
 )
 
 // Categories.
@@ -25,12 +23,21 @@ const (
 var AllCategories = []string{CatIBAN, CatTCKN, CatCard, CatPhone, CatEmail}
 
 // SettingKey is where the masking configuration is stored (JSON).
-var SettingKey = ext.SettingKey("redact")
+const SettingKey = "privacy_masking"
+
+// legacyKey is where development builds stored it; read when SettingKey is missing.
+const legacyKey = "ext_redact"
+
+// Settings is the key/value store the configuration lives in (*store.DB).
+type Settings interface {
+	GetSetting(ctx context.Context, key string) (string, bool, error)
+	SetSetting(ctx context.Context, key, value string) error
+}
 
 // Note is what hello tells an agent when masking applies to one of its projects.
 const Note = "Some values in message text are masked as [IBAN], [TCKN], [CARD], [PHONE] or [EMAIL]; the originals are not available to agents."
 
-// Config is the masking extension's configuration.
+// Config is the masking configuration.
 type Config struct {
 	Enabled    bool     `json:"enabled"`    // default false
 	Projects   []string `json:"projects"`   // empty = all projects
@@ -50,8 +57,11 @@ func maskAll() Config {
 
 // Load reads the stored configuration. Missing means Default() (off); an unreadable, corrupt
 // or invalid configuration masks everything (fail closed).
-func Load(ctx context.Context, s ext.Settings) Config {
+func Load(ctx context.Context, s Settings) Config {
 	v, ok, err := s.GetSetting(ctx, SettingKey)
+	if err == nil && !ok {
+		v, ok, err = s.GetSetting(ctx, legacyKey)
+	}
 	if err != nil {
 		return maskAll()
 	}
@@ -66,7 +76,7 @@ func Load(ctx context.Context, s ext.Settings) Config {
 }
 
 // Save validates c and stores it.
-func Save(ctx context.Context, s ext.Settings, c Config) error {
+func Save(ctx context.Context, s Settings, c Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}

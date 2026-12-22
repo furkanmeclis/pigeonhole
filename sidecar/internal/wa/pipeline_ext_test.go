@@ -126,3 +126,34 @@ func TestMediaSeconds(t *testing.T) {
 		t.Fatal("no raw")
 	}
 }
+
+type histHub struct {
+	fakeHub
+	hist []pub
+}
+
+func (h *histHub) PublishHistory(ev model.Event, ps []string) { h.hist = append(h.hist, pub{ev, ps}) }
+
+func TestPipeline_HistoryUsesHistoryPublisherAndCounts(t *testing.T) {
+	p, _, _, _ := newPipe()
+	h := &histHub{}
+	p.Hub = h
+	hs := &waHistorySync.HistorySync{Conversations: []*waHistorySync.Conversation{
+		{ID: proto.String(allowedPN), Messages: []*waHistorySync.HistorySyncMsg{webMsg("A1", "bir"), webMsg("A2", "iki")}},
+		{ID: proto.String(deniedPN), Messages: []*waHistorySync.HistorySyncMsg{webMsg("D1", "gizli")}},
+	}}
+	var calls []string
+	n := p.IngestHistory(ctx(), hs, parseFake(&calls))
+	if len(h.hist) != 2 || len(h.pubs) != 0 {
+		t.Fatalf("history pubs %d, live pubs %d", len(h.hist), len(h.pubs))
+	}
+	if len(n) != 1 || n[allowedPN] != 2 {
+		t.Fatalf("counts %v", n)
+	}
+	p.Ingest(ctx(), evIn(allowedPN, allowedPN, "canlı"), jid(allowedPN))
+	if len(h.pubs) != 1 {
+		t.Fatal("live messages use Publish")
+	}
+}
+
+var _ = waE2E.Message{}

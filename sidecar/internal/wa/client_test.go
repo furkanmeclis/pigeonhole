@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/histfill"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
@@ -120,5 +122,22 @@ func TestOwnPhone_UnpairedEmpty(t *testing.T) {
 	}
 	if c.Paired() {
 		t.Fatal("unpaired client reports Paired")
+	}
+}
+
+func TestRequestHistory_NotConnected(t *testing.T) {
+	c := &Client{}
+	if err := c.RequestHistory(context.Background(), types.NewJID("905", types.DefaultUserServer), nil, 50); !errors.Is(err, histfill.ErrNotConnected) {
+		t.Fatal(err)
+	}
+	called := false
+	c.OnHistoryFilled(func(context.Context, map[string]int) { called = true })
+	c.historyFilled(context.Background(), &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_INITIAL_BOOTSTRAP.Enum()}, nil)
+	if called {
+		t.Fatal("only ON_DEMAND syncs are reported")
+	}
+	c.historyFilled(context.Background(), &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum()}, map[string]int{"x": 1})
+	if !called {
+		t.Fatal("ON_DEMAND not reported")
 	}
 }

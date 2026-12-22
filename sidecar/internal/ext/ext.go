@@ -1,5 +1,5 @@
-// Package ext is Pigeonhole's internal extension registry. Extensions are built in, each is
-// off by default, and its settings live in the settings table under "ext_<id>".
+// Package ext is Pigeonhole's internal extension registry. Extensions are features that need
+// external tools or models (today: transcription). They are built in, each is off by default, and its settings live in the settings table under "ext_<id>".
 package ext
 
 import (
@@ -21,7 +21,7 @@ type Info struct {
 }
 
 // builtins lists every extension; the order is the display order.
-var builtins = []Info{{ID: "transcribe", Version: "1"}, {ID: "redact", Version: "1"}}
+var builtins = []Info{{ID: "transcribe", Version: "1"}}
 
 // SettingKey is the settings key holding the JSON configuration of extension id.
 func SettingKey(id string) string { return "ext_" + id }

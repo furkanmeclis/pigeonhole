@@ -22,7 +22,7 @@ func TestExtList_ReflectsEnabled(t *testing.T) {
 	ctx := context.Background()
 	s := memSettings{}
 	l := List(ctx, s)
-	if len(l) != 2 || l[0] != (Info{ID: "transcribe", Enabled: false, Version: "1"}) || l[1] != (Info{ID: "redact", Enabled: false, Version: "1"}) {
+	if len(l) != 1 || l[0] != (Info{ID: "transcribe", Enabled: false, Version: "1"}) {
 		t.Fatalf("%+v", l)
 	}
 	s["ext_transcribe"] = `{"enabled":true}`

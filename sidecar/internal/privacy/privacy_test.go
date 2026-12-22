@@ -1,4 +1,4 @@
-package redact
+package privacy
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
-var _ ext.Settings = (*store.DB)(nil)
+var _ Settings = (*store.DB)(nil)
 
 // tckn builds a checksum-valid national id from nine digits (test values only).
 func tckn(first9 string) string {
@@ -217,7 +217,28 @@ func TestLoadSaveAndFailClosed(t *testing.T) {
 			t.Fatalf("%q: %+v", s.v, got)
 		}
 	}
-	if l := ext.List(ctx, db); len(l) != 2 || l[1].ID != "redact" || !l[1].Enabled {
-		t.Fatalf("%+v", l)
+	if l := ext.List(ctx, db); len(l) != 1 || l[0].ID != "transcribe" {
+		t.Fatalf("masking is a core setting, not an extension: %+v", l)
+	}
+}
+
+func TestLoadReadsLegacyKeyOnce(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SetSetting(ctx, "ext_redact", `{"enabled":true,"projects":[],"categories":["iban"]}`); err != nil {
+		t.Fatal(err)
+	}
+	if c := Load(ctx, db); !c.Enabled || len(c.Categories) != 1 {
+		t.Fatalf("legacy setting not read: %+v", c)
+	}
+	if err := Save(ctx, db, Default()); err != nil {
+		t.Fatal(err)
+	}
+	if c := Load(ctx, db); c.Enabled {
+		t.Fatal("the new key wins once written")
 	}
 }

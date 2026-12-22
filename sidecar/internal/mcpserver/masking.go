@@ -5,8 +5,8 @@ import (
 
 	"go.mau.fi/whatsmeow/types"
 
-	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
 )
 
 // masker applies the sensitive-data masking extension to what one tool call returns. A
@@ -16,7 +16,7 @@ import (
 type masker struct {
 	s     *Server
 	c     *call
-	cfg   redact.Config
+	cfg   privacy.Config
 	on    bool
 	ids   []string        // the agent's active project ids
 	chats map[string]bool // chat → masked

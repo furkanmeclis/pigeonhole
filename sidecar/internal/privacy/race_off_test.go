@@ -1,5 +1,5 @@
 //go:build !race
 
-package redact
+package privacy
 
 const raceSlowdown = 1

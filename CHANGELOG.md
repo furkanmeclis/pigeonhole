@@ -23,7 +23,7 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
 - MCP server over Streamable HTTP on `127.0.0.1` and a `pigeonholed mcp-stdio` bridge for stdio-only
   clients.
 - MCP tools: `hello` (required first call), `list_projects`, `open_monitor`,
-  `wait_for_messages`, `close_monitor`, `get_history`, `get_media`, `send_message`,
+  `wait_for_messages`, `close_monitor`, `get_history`, `fetch_history`, `get_media`, `send_message`,
   `send_reaction`, `send_media`, `mark_read`. Every tool that targets a chat takes `chat`, the
   same value `list_projects` returns; send and message actions report the `chat` and `message_id`
   they acted on.
@@ -36,18 +36,26 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
 - Retention: messages and media 30 days, audit log 90 days (adjustable).
 - Local control API with a per-launch token and `Host`/`Origin` checks.
 - Signed and notarized universal DMG builds and signed in-app updates, built by GitHub Actions.
-- Extension system: optional features that run on the Mac, off by default, turned on from the
-  new Extensions page. With every extension off, tools and events are unchanged.
+- Extension system for features that need tools or models on the Mac, off by default, turned on
+  from the new Extensions page. With every extension off, tools and events are unchanged.
 - Voice and video transcription extension: local transcription with whisper.cpp and ffmpeg
   (detected, or chosen by file; nothing is installed automatically), pinned and hash-checked
   model downloads, per-project selection, video segments with a language per segment, optional
   keyframes, and a self-test with a spoken sample.
 - MCP: `get_transcript` and `transcribe` tools, a `keyframe` option on `get_media`, and
   `processing`, `transcript` and `transcript_failed` monitor events.
-- Sensitive data masking extension: masks IBANs, Turkish national ID numbers and card numbers
-  (checksums required), and optionally phone numbers and e-mail addresses, in what agents read
-  (monitor events, history, transcripts). Stored data is never changed; audit rows record only
-  how many values were masked.
+- Sensitive data masking (Settings → Privacy): masks IBANs, Turkish national ID numbers and card
+  numbers (checksums required), and optionally phone numbers and e-mail addresses, in what agents
+  read (monitor events, history, transcripts). Digits of any script and numbers split by spaces,
+  dots, dashes or slashes are recognised. Stored data is never changed; audit rows record only how
+  many values were masked.
+- Keyword alerts (Settings → Alerts): owner-defined words or phrases, case- and
+  diacritic-insensitive (Turkish-aware), whole word or anywhere, optionally per project. Matching
+  events carry `alert.keywords`; `open_monitor` takes `alerts_only`; an optional notification shows
+  the chat name and keyword only; matches are audited by keyword id.
+- `get_history` takes `since` or `days` (1–30). New `fetch_history` tool asks the linked phone for
+  older messages of an allowed chat (on-demand history sync), with `history_filled` and
+  `history_fill_failed` monitor events. Max 3 per hour per agent.
 - Activity marks transcript rows with a badge; the menu-bar panel shows how many messages are
   being transcribed.
 - Released under the GNU General Public License v3.0 only (GPL-3.0-only).

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
@@ -21,9 +21,9 @@ const (
 
 func (e *env) setRedact(on bool, projects ...string) {
 	e.t.Helper()
-	c := redact.Default()
+	c := privacy.Default()
 	c.Enabled, c.Projects = on, projects
-	if err := redact.Save(context.Background(), e.db, c); err != nil {
+	if err := privacy.Save(context.Background(), e.db, c); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -174,28 +174,29 @@ func TestMCP_RedactHistoryAndTranscript(t *testing.T) {
 	}
 }
 
-func TestMCP_HelloListsRedact(t *testing.T) {
+func TestMCP_HelloListsMasking(t *testing.T) {
 	e := newEnv(t)
 	type helloRes struct {
 		Extensions []string `json:"extensions"`
+		Features   []string `json:"features"`
 		Notes      []string `json:"notes"`
 	}
 	var h helloRes
 	cs := e.session(e.tokA, false)
 	r := e.call(cs, "hello", map[string]any{"client": "c", "purpose": "p"})
 	decode(t, r, &h)
-	if b, _ := json.Marshal(r.StructuredContent); strings.Contains(string(b), "extensions") || strings.Contains(string(b), "notes") {
+	if b, _ := json.Marshal(r.StructuredContent); strings.Contains(string(b), "extensions") || strings.Contains(string(b), "features") || strings.Contains(string(b), "notes") {
 		t.Fatalf("%s", b)
 	}
 	e.setRedact(true, e.p1.ID)
 	h = helloRes{}
 	decode(t, e.call(e.session(e.tokA, false), "hello", map[string]any{"client": "c", "purpose": "p"}), &h)
-	if len(h.Extensions) != 1 || h.Extensions[0] != "redact" || len(h.Notes) != 1 || !strings.Contains(h.Notes[0], "[IBAN]") {
+	if len(h.Extensions) != 0 || len(h.Features) != 1 || h.Features[0] != "masking" || len(h.Notes) != 1 || !strings.Contains(h.Notes[0], "[IBAN]") {
 		t.Fatalf("%+v", h)
 	}
 	h = helloRes{}
 	decode(t, e.call(e.session(e.tokB, false), "hello", map[string]any{"client": "c", "purpose": "p"}), &h)
-	if len(h.Extensions) != 0 || len(h.Notes) != 0 {
+	if len(h.Features) != 0 || len(h.Notes) != 0 {
 		t.Fatalf("other project: %+v", h)
 	}
 }

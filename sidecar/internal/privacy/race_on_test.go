@@ -1,6 +1,6 @@
 //go:build race
 
-package redact
+package privacy
 
 // The race detector instruments every memory access and makes the matcher 10-20 times
 // slower on shared CI runners, so under -race the time limit only catches super-linear

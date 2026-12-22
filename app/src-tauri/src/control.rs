@@ -59,6 +59,19 @@ pub struct PendingRequest {
     pub code: String,
 }
 
+/// A keyword alert to announce (SSE `keyword_alert`): the chat's name and the keyword. The
+/// sidecar never puts message text in it and throttles it per chat.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct KeywordAlert {
+    #[serde(default)]
+    pub chat: String,
+    #[serde(default)]
+    pub keyword: String,
+}
+
+/// Alerts waiting to be posted; more are dropped until the tray renderer catches up.
+pub const MAX_PENDING_ALERTS: usize = 8;
+
 #[derive(Deserialize)]
 struct ConnectRequestsEvent {
     requests: Vec<PendingRequest>,
@@ -292,6 +305,13 @@ fn apply(m: &mut crate::tray::TrayModel, ev: &SseEvent) {
                 m.pending = v.requests;
             }
         }
+        "keyword_alert" => {
+            if let Ok(a) = serde_json::from_str::<KeywordAlert>(&ev.data) {
+                if m.alerts.len() < MAX_PENDING_ALERTS {
+                    m.alerts.push(a);
+                }
+            }
+        }
         "audit" => {
             if let Ok(e) = serde_json::from_str::<AuditEntry>(&ev.data) {
                 if e.action == "kill_switch" && e.result == "ok" {
@@ -401,6 +421,36 @@ mod tests {
             },
         );
         assert!(!m.kill);
+    }
+
+    #[test]
+    fn apply_keyword_alerts_capped() {
+        let mut m = crate::tray::TrayModel::default();
+        for _ in 0..(MAX_PENDING_ALERTS + 3) {
+            apply(
+                &mut m,
+                &SseEvent {
+                    event: "keyword_alert".into(),
+                    data: r#"{"chat":"Ali","keyword":"acil"}"#.into(),
+                },
+            );
+        }
+        assert_eq!(m.alerts.len(), MAX_PENDING_ALERTS);
+        assert_eq!(
+            m.alerts[0],
+            KeywordAlert {
+                chat: "Ali".into(),
+                keyword: "acil".into()
+            }
+        );
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "keyword_alert".into(),
+                data: "not json".into(),
+            },
+        );
+        assert_eq!(m.alerts.len(), MAX_PENDING_ALERTS);
     }
 
     #[test]

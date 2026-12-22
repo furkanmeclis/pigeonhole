@@ -20,11 +20,12 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
-	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/alerts"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
@@ -183,6 +184,8 @@ type env struct {
 	// afterSends counts Deps.AfterSend calls.
 	afterSends atomic.Int32
 	tx         *fakeTx
+	hf         *fakeFiller
+	kw         *alerts.Alerter
 }
 
 func (e *env) setSleepHook(f func()) {
@@ -235,6 +238,8 @@ func newEnv(t *testing.T) *env {
 	e.gate = gate.New(db.MembershipIndex, gate.StoreResolver(db.PNForLID))
 	must(e.gate.Reload(ctx))
 	e.hub = monitor.New(nil)
+	e.hf = &fakeFiller{}
+	e.kw = alerts.NewAlerter(e.hub, db, nil)
 	ck := &clock{t: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
 	e.lim = limits.New(limits.DefaultConfig(), ck.Now)
 
@@ -260,7 +265,9 @@ func newEnv(t *testing.T) *env {
 		RevokePoll:  20 * time.Millisecond,
 		AfterSend:   func() { e.afterSends.Add(1) },
 		Transcriber: e.tx,
-		Redact:      func(ctx context.Context) redact.Config { return redact.Load(ctx, db) },
+		Redact:      func(ctx context.Context) privacy.Config { return privacy.Load(ctx, db) },
+		Keywords:    e.kw,
+		History:     e.hf,
 	})
 	e.srv = httptest.NewServer(h)
 	e.srvInt = h.(*authHandler).s

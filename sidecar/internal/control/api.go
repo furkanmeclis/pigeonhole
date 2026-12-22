@@ -91,6 +91,8 @@ type Deps struct {
 	// Shutdown is called by POST /api/shutdown (nil: 404). It stops the sidecar gracefully. The
 	// desktop shell uses it on Windows, where there is no SIGTERM to send.
 	Shutdown func()
+	// Keywords receives keyword configuration changes (nil: stored only).
+	Keywords KeywordsSink
 }
 
 // API is the control HTTP handler. Use New; call Close on shutdown.

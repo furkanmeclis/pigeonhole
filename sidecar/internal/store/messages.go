@@ -243,6 +243,26 @@ func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
 // History returns up to limit messages of chat strictly older than before (zero = no bound),
 // the newest `limit` of them, in ascending time order. limit<=0 means 50 (max 1000).
 func (d *DB) History(ctx context.Context, chat string, before time.Time, limit int) ([]model.Event, error) {
+	return d.HistoryRange(ctx, chat, time.Time{}, before, limit)
+}
+
+// OldestMessage returns the chat's oldest stored message (false if none).
+func (d *DB) OldestMessage(ctx context.Context, chat string) (model.Event, bool, error) {
+	rows, err := d.R.QueryContext(ctx, `SELECT `+messageCols+` FROM messages WHERE chat_jid=? ORDER BY ts ASC, rowid ASC LIMIT 1`, chat)
+	if err != nil {
+		return model.Event{}, false, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return model.Event{}, false, rows.Err()
+	}
+	e, err := scanEvent(rows)
+	return e, err == nil, err
+}
+
+// HistoryRange is History limited to messages at or after since (zero = no lower bound): the
+// newest limit messages with since <= ts < before, oldest first.
+func (d *DB) HistoryRange(ctx context.Context, chat string, since, before time.Time, limit int) ([]model.Event, error) {
 	if limit <= 0 {
 		limit = defaultHistoryLimit
 	}
@@ -254,6 +274,10 @@ func (d *DB) History(ctx context.Context, chat string, before time.Time, limit i
 	if !before.IsZero() {
 		q += ` AND ts<?`
 		args = append(args, ms(before))
+	}
+	if !since.IsZero() {
+		q += ` AND ts>=?`
+		args = append(args, ms(since))
 	}
 	q += ` ORDER BY ts DESC, rowid DESC LIMIT ?`
 	args = append(args, limit)
