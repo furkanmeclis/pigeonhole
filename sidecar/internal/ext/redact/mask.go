@@ -2,7 +2,9 @@ package redact
 
 import (
 	"regexp"
+	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 )
@@ -16,18 +18,29 @@ const (
 	TokEmail = "[EMAIL]"
 )
 
-var (
-	reEmail   = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}`)
-	reIBAN    = regexp.MustCompile(`(?i)\b[a-z]{2}[0-9]{2}(?: ?[a-z0-9]){11,32}`)
-	rePhoneIn = regexp.MustCompile(`\+[1-9][0-9 ().\-]{6,22}[0-9]`)
-	reCard    = regexp.MustCompile(`\b[0-9](?:[ \-]?[0-9]){12,18}\b`)
-	reTCKN    = regexp.MustCompile(`\b[1-9][0-9]{10}\b`)
-	rePhoneTR = regexp.MustCompile(`(?:\b|\()0 ?\(?5[0-9]{2}\)?[ \-]?[0-9]{3}[ \-]?[0-9]{2}[ \-]?[0-9]{2}\b`)
-)
+// reEmail matches an e-mail address; local and domain parts may hold Unicode letters.
+var reEmail = regexp.MustCompile(`[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*\.\p{L}{2,}`)
+
+// ibanLengths are the IBAN lengths of common countries; other countries need 15-34.
+var ibanLengths = map[string]int{
+	"AD": 24, "AE": 23, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "CH": 21, "CY": 28,
+	"CZ": 24, "DE": 22, "DK": 18, "EE": 20, "ES": 24, "FI": 18, "FR": 27, "GB": 22, "GE": 22, "GR": 27,
+	"HR": 21, "HU": 28, "IE": 22, "IL": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20, "LB": 28,
+	"LI": 21, "LT": 20, "LU": 20, "LV": 21, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MT": 31, "NL": 18,
+	"NO": 15, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "SA": 24, "SE": 24, "SI": 19,
+	"SK": 24, "SM": 27, "TN": 24, "TR": 26, "UA": 29, "XK": 20,
+}
 
 // MaskText masks the enabled categories in s and returns the result and how many values
-// were replaced. Every category needs its checksum where one exists (IBAN mod-97, TCKN,
-// Luhn for cards), so ordinary numbers stay as they are.
+// were replaced.
+//
+// Digits of any script are folded to ASCII before matching. A candidate is a run of digits
+// that may be split by separators (spaces of any kind, . - / ( ) and dashes); letters next
+// to a run do not stop it from matching. Within a run every window aligned to the digit
+// groups is checked (TCKN checksum, Luhn for 13-19 digit cards, phone shapes) and, if one
+// validates, the whole run is replaced by the token of the longest valid window. IBANs start
+// at two letters and two digits and may contain separators between characters; the longest
+// prefix passing the country length and mod-97 check is replaced.
 func (c Config) MaskText(s string) (string, int) {
 	if s == "" || len(c.Categories) == 0 {
 		return s, 0
@@ -36,56 +49,269 @@ func (c Config) MaskText(s string) (string, int) {
 	if c.has(CatEmail) {
 		s = replace(s, reEmail, &n, func(string, string, int) (int, string) { return -1, TokEmail })
 	}
+	if !c.has(CatIBAN) && !c.has(CatTCKN) && !c.has(CatCard) && !c.has(CatPhone) {
+		return s, n
+	}
+	orig := []rune(s)
+	f := make([]rune, len(orig))
+	anyDigit := false
+	for i, r := range orig {
+		f[i] = foldDigit(r)
+		anyDigit = anyDigit || isD(f[i])
+	}
+	if !anyDigit {
+		return s, n
+	}
+	blocked := make([]bool, len(f))
+	var spans []span
 	if c.has(CatIBAN) {
-		s = replace(s, reIBAN, &n, func(m, _ string, _ int) (int, string) {
-			// The pattern may run on into following words: keep the longest valid prefix.
-			for end := len(m); end > 0; end-- {
-				if m[end-1] == ' ' {
-					continue
-				}
-				if validIBAN(strings.ReplaceAll(m[:end], " ", "")) {
-					return end, TokIBAN
-				}
+		for _, sp := range scanIBANs(f) {
+			for k := sp.start; k < sp.end; k++ {
+				blocked[k] = true
 			}
-			return 0, ""
-		})
+			spans = append(spans, sp)
+		}
 	}
-	if c.has(CatPhone) {
-		s = replace(s, rePhoneIn, &n, func(m, _ string, _ int) (int, string) {
-			if d := countDigits(m); d >= 8 && d <= 15 {
-				return -1, TokPhone
-			}
-			return 0, ""
-		})
+	spans = append(spans, c.scanRuns(f, blocked)...)
+	if len(spans) == 0 {
+		return s, n
 	}
-	if c.has(CatCard) {
-		s = replace(s, reCard, &n, func(m, all string, at int) (int, string) {
-			if at > 0 && all[at-1] == '+' { // an international phone number, not a card
-				return 0, ""
-			}
-			if validLuhn(digitsOnly(m)) {
-				return -1, TokCard
-			}
-			return 0, ""
-		})
+	sort.Slice(spans, func(i, j int) bool { return spans[i].start < spans[j].start })
+	var b strings.Builder
+	last := 0
+	for _, sp := range spans {
+		b.WriteString(string(orig[last:sp.start]))
+		b.WriteString(sp.tok)
+		last = sp.end
+		n++
 	}
-	if c.has(CatTCKN) {
-		s = replace(s, reTCKN, &n, func(m, _ string, _ int) (int, string) {
-			if validTCKN(m) {
-				return -1, TokTCKN
-			}
-			return 0, ""
-		})
+	b.WriteString(string(orig[last:]))
+	return b.String(), n
+}
+
+type span struct {
+	start, end int // rune offsets, end exclusive
+	tok        string
+}
+
+func isD(r rune) bool     { return r >= '0' && r <= '9' }
+func isUpper(r rune) bool { return r >= 'A' && r <= 'Z' }
+func isAlnum(r rune) bool { return isD(r) || isUpper(r) || r >= 'a' && r <= 'z' }
+
+func isSep(r rune) bool {
+	switch r {
+	case '.', '-', '/', '(', ')':
+		return true
 	}
-	if c.has(CatPhone) {
-		s = replace(s, rePhoneTR, &n, func(m, _ string, _ int) (int, string) {
-			if strings.HasPrefix(m, "(") && !strings.Contains(m, ")") {
-				return -1, "(" + TokPhone
-			}
-			return -1, TokPhone
-		})
+	return unicode.IsSpace(r) || unicode.Is(unicode.Pd, r)
+}
+
+// foldDigit maps a decimal digit of any script (Unicode Nd) to ASCII '0'-'9'; any other rune
+// is returned as is. Every Nd range in the Unicode tables starts at a zero.
+func foldDigit(r rune) rune {
+	if r < 0x80 {
+		return r
 	}
-	return s, n
+	for _, rg := range unicode.Nd.R16 {
+		if r >= rune(rg.Lo) && r <= rune(rg.Hi) {
+			return '0' + (r-rune(rg.Lo))%10
+		}
+		if r < rune(rg.Lo) {
+			return r
+		}
+	}
+	for _, rg := range unicode.Nd.R32 {
+		if r >= rune(rg.Lo) && r <= rune(rg.Hi) {
+			return '0' + (r-rune(rg.Lo))%10
+		}
+	}
+	return r
+}
+
+// scanIBANs finds IBANs in folded text.
+func scanIBANs(f []rune) []span {
+	var out []span
+	for i := 0; i+3 < len(f); i++ {
+		if !(isLetter(f[i]) && isLetter(f[i+1]) && isD(f[i+2]) && isD(f[i+3])) {
+			continue
+		}
+		// collect up to 34 alphanumerics, allowing separator runs between them
+		pos := make([]int, 0, 34)
+		j := i
+		for j < len(f) && len(pos) < 34 {
+			if isAlnum(f[j]) {
+				pos = append(pos, j)
+				j++
+				continue
+			}
+			k := j
+			for k < len(f) && isSep(f[k]) {
+				k++
+			}
+			if k == j || k >= len(f) || !isAlnum(f[k]) {
+				break
+			}
+			j = k
+		}
+		if l := longestIBAN(f, pos); l > 0 {
+			out = append(out, span{i, pos[l-1] + 1, TokIBAN})
+			i = pos[l-1]
+		}
+	}
+	return out
+}
+
+func isLetter(r rune) bool { return isUpper(r) || r >= 'a' && r <= 'z' }
+
+func upper(r rune) rune {
+	if r >= 'a' && r <= 'z' {
+		return r - 32
+	}
+	return r
+}
+
+// longestIBAN returns the length of the longest prefix of the characters at pos that is a
+// valid IBAN (0 if none). The mod-97 remainder is computed incrementally.
+func longestIBAN(f []rune, pos []int) int {
+	if len(pos) < 15 {
+		return 0
+	}
+	cc := string([]rune{upper(f[pos[0]]), upper(f[pos[1]])})
+	want := ibanLengths[cc]
+	for _, p := range pos[2:4] {
+		if !isD(f[p]) {
+			return 0
+		}
+	}
+	// the header (country letters and check digits) is appended after the BBAN
+	hdr := []int{int(upper(f[pos[0]])-'A') + 10, int(upper(f[pos[1]])-'A') + 10, int(f[pos[2]] - '0'), int(f[pos[3]] - '0')}
+	rem, best := 0, 0
+	for k := 4; k < len(pos); k++ {
+		r := upper(f[pos[k]])
+		if isD(r) {
+			rem = (rem*10 + int(r-'0')) % 97
+		} else {
+			rem = (rem*100 + int(r-'A') + 10) % 97
+		}
+		l := k + 1
+		if l < 15 || (want != 0 && l != want) {
+			continue
+		}
+		t := rem
+		for _, v := range hdr {
+			if v >= 10 {
+				t = (t*100 + v) % 97
+			} else {
+				t = (t*10 + v) % 97
+			}
+		}
+		if t == 1 {
+			best = l
+		}
+	}
+	return best
+}
+
+// scanRuns finds digit runs outside blocked spans and returns the ones to mask.
+func (c Config) scanRuns(f []rune, blocked []bool) []span {
+	var out []span
+	ok := func(i int) bool { return i < len(f) && !blocked[i] }
+	for i := 0; i < len(f); {
+		if !ok(i) || !isD(f[i]) {
+			i++
+			continue
+		}
+		start := i
+		var digits []byte
+		cum := []int{0} // digits before each group
+		j := i
+		for {
+			for ok(j) && isD(f[j]) {
+				digits = append(digits, byte(f[j]))
+				j++
+			}
+			cum = append(cum, len(digits))
+			k := j
+			for ok(k) && isSep(f[k]) {
+				k++
+			}
+			if k > j && ok(k) && isD(f[k]) {
+				j = k
+				continue
+			}
+			break
+		}
+		end := j
+		// a phone number may begin with "+" and/or "(" (e.g. "+90 (532)", "(0532)")
+		pre := start
+		for pre > 0 && !blocked[pre-1] && (f[pre-1] == '(' || f[pre-1] == '+') {
+			pre--
+		}
+		plus := false
+		for k := pre; k < start; k++ {
+			plus = plus || f[k] == '+'
+		}
+		if tok := c.bestWindow(digits, cum, plus); tok != "" {
+			s := start
+			if tok == TokPhone {
+				s = pre
+			}
+			out = append(out, span{s, end, tok})
+		}
+		i = end
+	}
+	return out
+}
+
+// bestWindow checks every group-aligned window of a run; it returns the token of the longest
+// valid one ("" if none). A run that is a single group is only checked as a whole.
+func (c Config) bestWindow(d []byte, cum []int, plus bool) string {
+	best, tok := 0, ""
+	try := func(l int, t string) {
+		if l > best || (l == best && t == TokCard) {
+			best, tok = l, t
+		}
+	}
+	groups := len(cum) - 1
+	for a := 0; a < groups; a++ {
+		for b := a; b < groups; b++ {
+			w := d[cum[a]:cum[b+1]]
+			l := len(w)
+			if l > 19 {
+				break
+			}
+			if l < 8 {
+				continue
+			}
+			if c.has(CatTCKN) && l == 11 && validTCKN(w) {
+				try(l, TokTCKN)
+			}
+			if c.has(CatCard) && l >= 13 && validLuhn(w) {
+				try(l, TokCard)
+			}
+			if c.has(CatPhone) && phoneShape(w, plus && a == 0) {
+				try(l, TokPhone)
+			}
+		}
+	}
+	return tok
+}
+
+// phoneShape: international (+, 8-15 digits), Turkish mobile with country code (90 5xx …),
+// with trunk prefix (05xx …) or bare (5xx …).
+func phoneShape(w []byte, plus bool) bool {
+	l := len(w)
+	switch {
+	case plus && l >= 8 && l <= 15:
+		return true
+	case l == 12 && w[0] == '9' && w[1] == '0' && w[2] == '5':
+		return true
+	case l == 11 && w[0] == '0' && w[1] == '5':
+		return true
+	case l == 10 && w[0] == '5':
+		return true
+	}
+	return false
 }
 
 // replace runs fn on every match; fn returns how many bytes of the match to replace (-1 =
@@ -116,18 +342,6 @@ func replace(s string, re *regexp.Regexp, n *int, fn func(match, all string, at 
 	b.WriteString(s[last:])
 	return b.String()
 }
-
-func digitsOnly(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] >= '0' && s[i] <= '9' {
-			b.WriteByte(s[i])
-		}
-	}
-	return b.String()
-}
-
-func countDigits(s string) int { return len(digitsOnly(s)) }
 
 // validIBAN checks an IBAN without spaces: 15-34 characters, country letters, check digits,
 // and the ISO 13616 mod-97 remainder 1.
@@ -162,7 +376,7 @@ func validIBAN(s string) bool {
 }
 
 // validTCKN checks a Turkish national id: 11 digits, first non-zero, both check digits.
-func validTCKN(s string) bool {
+func validTCKN[T ~string | ~[]byte](s T) bool {
 	if len(s) != 11 || s[0] == '0' {
 		return false
 	}
@@ -186,7 +400,7 @@ func validTCKN(s string) bool {
 }
 
 // validLuhn checks a 13-19 digit card number.
-func validLuhn(s string) bool {
+func validLuhn[T ~string | ~[]byte](s T) bool {
 	if len(s) < 13 || len(s) > 19 {
 		return false
 	}
