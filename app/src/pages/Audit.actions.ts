@@ -38,6 +38,7 @@ export const ACTIONS = [
   "extension.update",
   "extension.model_download",
   "extension.test",
+  "extension.config",
 ] as const;
 
 /** Rows about a transcript (the extension's runs and the agent tools that read or request one). */

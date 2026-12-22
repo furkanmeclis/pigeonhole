@@ -283,7 +283,8 @@
       "transcribe": "Yazıya döküm istedi",
       "extension.update": "Bir eklentiyi değiştirdi",
       "extension.model_download": "Konuşma modeli indirdi",
-      "extension.test": "Yazıya dökmeyi test etti"
+      "extension.test": "Yazıya dökmeyi test etti",
+      "extension.config": "Maskeleme ayarlarını değiştirdi"
     },
     "notSent": "gönderilmemiş olabilir",
     "transcriptBadge": "Yazıya döküm"
@@ -518,6 +519,27 @@
         "interrupted": "Yarıda kesildi.",
         "cancelled": "İptal edildi.",
         "busy": "Bekleyen iş çok fazla."
+      }
+    },
+    "redact": {
+      "name": "Hassas veri maskeleme",
+      "description": "Ajanların okuduğu metinlerde IBAN, kimlik numarası, kart numarası gibi bilgileri maskeler. WhatsApp ve Pigeonhole aslını saklar; maskeli metni yalnızca ajanlar görür.",
+      "settings": "Maskeleme",
+      "settingsHint": "Hangi sohbetlerin maskeleneceği ve neyin gizleneceği. Bir sohbet, ajanın içinde bulunduğu projelerden birinde maskeleme açıksa maskelenir.",
+      "categories": "Gizle",
+      "cat": {
+        "iban": "IBAN",
+        "tckn": "T.C. kimlik numarası (TCKN)",
+        "card": "Kart numarası",
+        "phone": "Telefon numarası",
+        "email": "E-posta adresi"
+      },
+      "catHint": {
+        "iban": "Her ülke, IBAN sağlama hanesiyle kontrol edilir. [IBAN] olarak görünür.",
+        "tckn": "Geçerli sağlama haneli 11 rakam. [TCKN] olarak görünür.",
+        "card": "Kart sağlamasından geçen 13–19 rakam. [CARD] olarak görünür.",
+        "phone": "Uluslararası (+90 …) ve 05xx ile başlayan numaralar. [PHONE] olarak görünür.",
+        "email": "[EMAIL] olarak görünür."
       }
     }
   }

@@ -1,6 +1,6 @@
 // Pure helpers for the Extensions page (tested without React).
 
-import { ApiError, type ModelRow, type TranscribeState } from "../api";
+import { ApiError, type ModelRow, type RedactState, type TranscribeState } from "../api";
 
 export interface Checklist {
   whisper: boolean;
@@ -58,4 +58,17 @@ export const LANGUAGES = ["auto", "en", "tr", "de", "fr", "es", "ar", "ru"];
 /** A valid language setting: "auto" or 2-3 lowercase letters. */
 export function validLanguage(s: string): boolean {
   return s === "auto" || /^[a-z]{2,3}$/.test(s);
+}
+
+/** True for the masking extension's state (its SSE `extensions` payload carries id "redact"). */
+export function isRedactState(p: unknown): p is RedactState {
+  return !!p && typeof p === "object" && (p as { id?: unknown }).id === "redact";
+}
+
+/** Turns category `cat` on or off, keeping `order` (display order) and no duplicates. */
+export function toggleCategory(current: string[], cat: string, on: boolean, order: string[]): string[] {
+  const set = new Set(current);
+  if (on) set.add(cat);
+  else set.delete(cat);
+  return order.filter((c) => set.has(c));
 }

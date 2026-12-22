@@ -283,7 +283,8 @@
       "transcribe": "Requested a transcript",
       "extension.update": "Changed an extension",
       "extension.model_download": "Downloaded a speech model",
-      "extension.test": "Tested transcription"
+      "extension.test": "Tested transcription",
+      "extension.config": "Changed masking settings"
     },
     "notSent": "not necessarily sent",
     "transcriptBadge": "Transcript"
@@ -518,6 +519,27 @@
         "interrupted": "It was interrupted.",
         "cancelled": "It was cancelled.",
         "busy": "Too many jobs are waiting."
+      }
+    },
+    "redact": {
+      "name": "Sensitive data masking",
+      "description": "Masks IBANs, ID numbers, card numbers and more in what agents read. WhatsApp and Pigeonhole keep the original; only agents see the masked text.",
+      "settings": "Masking",
+      "settingsHint": "Which chats are masked and what is hidden. A chat is masked if any of the agent's projects it is in has masking on.",
+      "categories": "Hide",
+      "cat": {
+        "iban": "IBAN",
+        "tckn": "Turkish ID number (TCKN)",
+        "card": "Card number",
+        "phone": "Phone number",
+        "email": "E-mail address"
+      },
+      "catHint": {
+        "iban": "Any country, checked with the IBAN checksum. Shown as [IBAN].",
+        "tckn": "11 digits with a valid checksum. Shown as [TCKN].",
+        "card": "13 to 19 digits that pass the card checksum. Shown as [CARD].",
+        "phone": "International (+90 …) and Turkish 05xx numbers. Shown as [PHONE].",
+        "email": "Shown as [EMAIL]."
       }
     }
   }
