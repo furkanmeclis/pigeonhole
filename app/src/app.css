@@ -342,3 +342,39 @@ html.tray body {
   border-radius: 16px;
   box-shadow: var(--shadow-med);
 }
+
+/* Sidebar (App.tsx): icons only in a narrow window, with a dot for pending counts. */
+.ph-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ph-nav-icon {
+  position: relative;
+  display: inline-flex;
+}
+.ph-nav.is-compact li {
+  justify-content: center;
+  gap: 0;
+}
+.ph-nav.is-compact li :has(.ph-sr-only) {
+  flex: 0 0 0;
+  min-width: 0;
+  padding: 0;
+}
+.ph-nav-dot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-background-body);
+}
+.ph-nav-dot[data-variant="orange"] {
+  background: var(--color-warning);
+}

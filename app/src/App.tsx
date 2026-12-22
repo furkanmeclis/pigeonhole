@@ -9,6 +9,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Bot, ChartColumn, FolderKanban, Link2, Puzzle, Radar, ScrollText, Settings2 } from "lucide-react";
 
 import { api, type Status, type WaState } from "./api";
@@ -71,6 +72,22 @@ const PAGES: Record<Page, ComponentType> = {
   extensions: Extensions,
 };
 
+/** Below this window width the sidebar shows icons only, so the page keeps most of the room. */
+const COMPACT_NAV = "(max-width: 719px)";
+
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => window.matchMedia?.(query).matches ?? false);
+  useEffect(() => {
+    const m = window.matchMedia?.(query);
+    if (!m) return;
+    const sync = () => setOn(m.matches);
+    sync();
+    m.addEventListener("change", sync);
+    return () => m.removeEventListener("change", sync);
+  }, [query]);
+  return on;
+}
+
 function initialPage(): Page {
   const h = location.hash.replace(/^#/, "");
   return (NAV.some((n) => n.page === h) ? h : "projects") as Page;
@@ -82,6 +99,7 @@ export default function App() {
   const [page, setPage] = useState<Page>(initialPage);
   const [onboarding, setOnboarding] = useState<boolean>(() => !onboardingDone() || location.hash === "#onboarding");
   const requests = useConnectRequests();
+  const compact = useMedia(COMPACT_NAV);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -157,35 +175,45 @@ export default function App() {
       <Layout
         height="fill"
         start={
-          <LayoutPanel hasDivider width={200} padding={2} label={t("app.navigation")}>
+          <LayoutPanel hasDivider width={compact ? 64 : 200} padding={2} label={t("app.navigation")} className={compact ? "ph-nav is-compact" : "ph-nav"}>
             <VStack gap={4} height="100%">
-              <HStack gap={2} vAlign="center" paddingInline={2} paddingBlockStart={1}>
-                <img src="/logo.png" width={28} height={28} alt="" />
-                <Heading level={2}>Pigeonhole</Heading>
+              <HStack gap={2} vAlign="center" hAlign={compact ? "center" : undefined} paddingInline={compact ? 0 : 2} paddingBlockStart={1}>
+                <img src="/logo.png" width={28} height={28} alt={compact ? "Pigeonhole" : ""} />
+                {!compact && <Heading level={2}>Pigeonhole</Heading>}
               </HStack>
               <List density="balanced">
-                {NAV.map((n) => (
-                  <ListItem
-                    key={n.page}
-                    label={t(`nav.${n.page}`)}
-                    startContent={<Icon icon={n.icon} size="sm" />}
-                    endContent={
-                      n.page === "monitors" && status.monitors > 0 ? (
-                        <Badge label={String(status.monitors)} variant="info" />
-                      ) : n.page === "agents" && requests.length > 0 ? (
-                        <Badge label={String(requests.length)} variant="orange" />
-                      ) : undefined
-                    }
-                    isSelected={page === n.page}
-                    aria-current={page === n.page ? "page" : undefined}
-                    onClick={() => go(n.page)}
-                  />
-                ))}
+                {NAV.map((n) => {
+                  const label = t(`nav.${n.page}`);
+                  const count = n.page === "monitors" ? status.monitors : n.page === "agents" ? requests.length : 0;
+                  const variant = n.page === "agents" ? "orange" : "info";
+                  return (
+                    <ListItem
+                      key={n.page}
+                      label={compact ? <span className="ph-sr-only">{label}</span> : label}
+                      startContent={
+                        compact ? (
+                          <Tooltip content={label} placement="end">
+                            <span className="ph-nav-icon">
+                              <Icon icon={n.icon} size="sm" />
+                              {count > 0 && <span className="ph-nav-dot" data-variant={variant} />}
+                            </span>
+                          </Tooltip>
+                        ) : (
+                          <Icon icon={n.icon} size="sm" />
+                        )
+                      }
+                      endContent={!compact && count > 0 ? <Badge label={String(count)} variant={variant} /> : undefined}
+                      isSelected={page === n.page}
+                      aria-current={page === n.page ? "page" : undefined}
+                      onClick={() => go(n.page)}
+                    />
+                  );
+                })}
               </List>
               <StackItem size="fill">{null}</StackItem>
-              <VStack gap={1} paddingInline={2} paddingBlockEnd={1}>
-                <ConnectionDot state={status.state} />
-                {status.phone && (
+              <VStack gap={1} paddingInline={compact ? 0 : 2} paddingBlockEnd={1} hAlign={compact ? "center" : undefined}>
+                <ConnectionDot state={status.state} compact={compact} />
+                {status.phone && !compact && (
                   <Text type="supporting" color="secondary">
                     {status.phone}
                   </Text>

@@ -4,6 +4,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import QRCode from "qrcode";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Card } from "@astryxdesign/core/Card";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Heading, Text } from "@astryxdesign/core/Text";
@@ -80,12 +81,21 @@ export function stateVariant(s: WaState | undefined): "success" | "warning" | "e
   }
 }
 
-export function ConnectionDot({ state }: { state: WaState | undefined }) {
+/** `compact`: the dot alone (icon-only sidebar); the state is its accessible name and tooltip. */
+export function ConnectionDot({ state, compact = false }: { state: WaState | undefined; compact?: boolean }) {
   const { t } = useTranslation();
   const label = t(`state.${state ?? "unknown"}`);
+  const dot = <StatusDot variant={stateVariant(state)} label={label} isPulsing={state === "connecting"} />;
+  if (compact) {
+    return (
+      <Tooltip content={label} placement="end">
+        <span className="ph-nav-icon">{dot}</span>
+      </Tooltip>
+    );
+  }
   return (
     <HStack gap={1.5} vAlign="center">
-      <StatusDot variant={stateVariant(state)} label={label} isPulsing={state === "connecting"} />
+      {dot}
       <Text type="supporting">{label}</Text>
     </HStack>
   );
