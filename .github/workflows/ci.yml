@@ -124,7 +124,8 @@ jobs:
       # launch (e.g. an Objective-C class registered with the wrong instance size).
       - name: Build debug app bundle
         working-directory: app
-        run: pnpm tauri build --debug --bundles app --ci
+        # No updater archive: it must be signed, and this bundle is never published.
+        run: pnpm tauri build --debug --bundles app --ci --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: Launch smoke test
         env:
