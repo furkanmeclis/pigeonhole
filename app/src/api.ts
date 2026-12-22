@@ -28,6 +28,8 @@ export const DEMO_MARKER = "pigeonhole-demo-build";
 export const DEMO_TOKEN = DEMO ? `wag_DEMO_not_a_real_token_0000000000000000` : "";
 
 export interface Status {
+  /** Quiet hours now (missing on an older sidecar). */
+  quiet?: QuietState;
   state: WaState;
   phone: string;
   connected_since: string | null;
@@ -268,6 +270,58 @@ export interface KeywordsState {
   max_words: number;
 }
 
+export type QuietMode = "allow" | "block";
+
+/** One span of a day, "HH:MM"–"HH:MM"; an end before the start runs past midnight. */
+export interface QuietRange {
+  from: string;
+  to: string;
+}
+
+export interface QuietConfig {
+  enabled: boolean;
+  /** allow: agents may send only inside the ranges; block: never inside them. */
+  mode: QuietMode;
+  /** While sending is closed, queue sends instead of refusing them. */
+  queue: boolean;
+  /** Ranges per weekday, Monday first (7 entries). */
+  days: QuietRange[][];
+}
+
+/** Quiet hours at one moment (sidecar quiet.State). */
+export interface QuietState {
+  enabled: boolean;
+  mode: QuietMode;
+  queue: boolean;
+  /** Agents may send now. */
+  open: boolean;
+  /** When `open` next changes (null if never). */
+  until: string | null;
+  /** The stored setting could not be read: sending stays closed. */
+  broken?: boolean;
+}
+
+/** GET/PUT /api/quiet-hours and the SSE `quiet` event. */
+export interface QuietHoursState {
+  config: QuietConfig;
+  state: QuietState;
+  max_ranges: number;
+  /** Queued sends waiting. */
+  pending: number;
+}
+
+/** A send held back by quiet hours (GET /api/send-queue). Never its content. */
+export type QueuedSend = {
+  id: string;
+  agent_id: string;
+  agent: string;
+  tool: "send_message" | "send_reaction" | "send_media" | "mark_read";
+  chat: string;
+  size: number;
+  created_at: string;
+  expires_at: string;
+};
+
 export type TranscribeTest = { ok: true; text: string; languages: string[]; ms: number } | { ok: false; error: string };
 
 /** Audit actor the sidecar records for the owner's own actions. */
@@ -440,6 +494,10 @@ export const api = {
   putMasking: (p: Partial<MaskingConfig>) => request<MaskingState>("PUT", "/api/privacy/masking", p),
   keywords: () => request<KeywordsState>("GET", "/api/alerts/keywords"),
   putKeywords: (p: Partial<KeywordsConfig>) => request<KeywordsState>("PUT", "/api/alerts/keywords", p),
+  quietHours: () => request<QuietHoursState>("GET", "/api/quiet-hours"),
+  putQuietHours: (p: Partial<QuietConfig>) => request<QuietHoursState>("PUT", "/api/quiet-hours", p),
+  sendQueue: () => request<QueuedSend[]>("GET", "/api/send-queue"),
+  cancelQueued: (id: string) => request<{ ok: boolean }>("POST", `/api/send-queue/${enc(id)}/cancel`),
   testTranscribe: () => request<TranscribeTest>("POST", "/api/extensions/transcribe/test"),
 };
 

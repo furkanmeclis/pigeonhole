@@ -43,6 +43,12 @@ export const ACTIONS = [
   "keyword.alert",
   "fetch_history",
   "fetch_history.result",
+  "settings.quiet",
+  "queue.add",
+  "queue.sent",
+  "queue.cancel",
+  "queue.expire",
+  "queue.fail",
 ] as const;
 
 /** Rows about a transcript (the extension's runs and the agent tools that read or request one). */
@@ -61,6 +67,7 @@ export function resultVariant(r: string): "success" | "error" | "warning" | "neu
     case "reuse": // a used refresh token came back: the connection was cut off
       return "error";
     case "attempt":
+    case "queued":
       return "info";
     default:
       return "neutral";

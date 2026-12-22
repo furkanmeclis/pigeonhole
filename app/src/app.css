@@ -99,3 +99,9 @@ html.tray body {
   align-items: center;
   gap: 6px;
 }
+
+/* Settings → Quiet hours: day names line up in one column. */
+.quiet-day {
+  display: inline-block;
+  min-width: 96px;
+}

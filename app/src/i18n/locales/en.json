@@ -243,7 +243,10 @@
       "error": "Error",
       "denied": "Denied",
       "attempt": "Attempt",
-      "reuse": "Token reuse: connection cut off"
+      "reuse": "Token reuse: connection cut off",
+      "queued": "Queued",
+      "expired": "Expired",
+      "cancelled": "Cancelled"
     },
     "actions": {
       "hello": "Session started",
@@ -288,7 +291,13 @@
       "settings.alerts": "Changed alert settings",
       "keyword.alert": "Keyword alert",
       "fetch_history": "Requested older messages",
-      "fetch_history.result": "Older messages arrived"
+      "fetch_history.result": "Older messages arrived",
+      "settings.quiet": "Changed quiet hours",
+      "queue.add": "Queued a send (quiet hours)",
+      "queue.sent": "Sent a queued send",
+      "queue.cancel": "Cancelled a queued send",
+      "queue.expire": "Queued send expired",
+      "queue.fail": "Queued send dropped"
     },
     "notSent": "not necessarily sent",
     "transcriptBadge": "Transcript"
@@ -387,6 +396,58 @@
         "duplicate": "Already in the list.",
         "full": "The list is full."
       }
+    },
+    "quiet": {
+      "title": "Quiet hours",
+      "hint": "A weekly schedule for when agents may send. Reading is not affected. Times are in this computer's time zone; a range that ends before it starts runs past midnight.",
+      "broken": "The quiet hours setting could not be read, so agents cannot send. Save the schedule again to fix it.",
+      "enabled": "Quiet hours",
+      "enabledHint": "Limit sending (messages, reactions, media and read receipts) to a schedule.",
+      "mode": "The hours below are",
+      "modeAllow": "Agents may send only inside these hours",
+      "modeBlock": "Agents may not send inside these hours",
+      "queue": "Queue sends while sending is closed",
+      "queueHint": "Instead of refusing them, hold sends and send them automatically when sending opens. They are checked again then (access, limits, kill switch) and expire after 72 hours.",
+      "presets": "Presets",
+      "preset": {
+        "weekdays": "Weekdays 09:00–18:00",
+        "everyday": "Every day 08:00–22:00"
+      },
+      "everyDay": "every day",
+      "summaryOff": "Quiet hours are off: agents may send at any time.",
+      "summaryNever": "No hours are set: agents could never send.",
+      "summaryAlways": "No hours are set: agents may send at any time.",
+      "summaryAllow": "Agents may send {{schedule}}.",
+      "summaryBlock": "Agents may not send {{schedule}}.",
+      "summaryQueue": "At other times their sends are queued and go out when sending opens.",
+      "summaryRefuse": "At other times their sends are refused with the time sending reopens.",
+      "nowOpen": "Sending is open now.",
+      "nowOpenUntil": "Sending is open now, until {{when}}.",
+      "nowClosed": "Sending is closed now.",
+      "nowClosedUntil": "Sending is closed now, until {{when}}.",
+      "timezone": "Time zone: {{zone}}",
+      "discard": "Discard changes",
+      "noHours": "No hours",
+      "from": "{{day}}, from",
+      "to": "{{day}}, to",
+      "nextDay": "next day",
+      "removeRange": "Remove these hours",
+      "addRange": "Add hours",
+      "copyToAll": "Copy this day to all days",
+      "problem": {
+        "format": "Use HH:MM times.",
+        "empty": "A range must not start and end at the same time.",
+        "overlap": "Ranges overlap (also across midnight).",
+        "tooMany": "At most {{max}} ranges per day.",
+        "noRanges": "Add at least one range, or agents could never send."
+      },
+      "queued_one": "{{count}} send waiting",
+      "queued_other": "{{count}} sends waiting",
+      "queueAgent": "Agent",
+      "queueWhat": "Action",
+      "queueChat": "Chat",
+      "queueSince": "Queued at",
+      "cancelSend": "Cancel"
     }
   },
   "tray": {
@@ -422,7 +483,11 @@
     "resumeTitle": "Resume sending?",
     "resumeBody": "Agents with write access can send messages again, within the limits.",
     "transcribing_one": "Transcribing {{count}} voice message…",
-    "transcribing_other": "Transcribing {{count}} messages…"
+    "transcribing_other": "Transcribing {{count}} messages…",
+    "quietUntil": "Quiet hours until {{time}}",
+    "quietNoEnd": "Quiet hours: sending is closed",
+    "quietQueued_one": "{{count}} send waiting",
+    "quietQueued_other": "{{count}} sends waiting"
   },
   "contextMenu": {
     "cut": "Cut",

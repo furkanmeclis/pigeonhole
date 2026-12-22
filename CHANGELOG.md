@@ -58,6 +58,11 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   `history_fill_failed` monitor events. Max 3 per hour per agent.
 - Activity marks transcript rows with a badge; the menu-bar panel shows how many messages are
   being transcribed.
+- Quiet hours (Settings → Quiet hours): a weekly schedule (local time, ranges may cross
+  midnight) of when agents may send, or may not. Closed sends are refused with the reopening time
+  or, as an option, queued and sent when sending opens (re-checked then, kept across restarts,
+  expire after 72 hours, cancellable, audited without content). `hello` reports the state; the
+  tray popover shows "Quiet hours until …".
 - Released under the GNU General Public License v3.0 only (GPL-3.0-only).
 
 [Unreleased]: https://github.com/furkanmeclis/pigeonhole/commits/main
