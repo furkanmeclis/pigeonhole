@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { foldKeyword, keywordProblem, toggleCategory } from "./logic";
+import { foldKeyword, keywordProblem, permissionNote, toggleCategory } from "./logic";
 
 describe("settings logic", () => {
   it("toggles categories in display order without duplicates", () => {
@@ -23,5 +23,19 @@ describe("settings logic", () => {
     expect(keywordProblem(words, "  ", "word", 100)).toBe("empty");
     expect(keywordProblem(words, "a".repeat(101), "word", 100)).toBe("tooLong");
     expect(keywordProblem(words, "fatura", "word", 1)).toBe("full");
+  });
+});
+
+describe("notification permission note", () => {
+  it("names existing strings for every answer", async () => {
+    const en = (await import("../../i18n/locales/en.json")).default as Record<string, unknown>;
+    const get = (k: string) => k.split(".").reduce<unknown>((o, p) => (o as Record<string, unknown> | undefined)?.[p], en);
+    for (const p of ["granted", "denied", "unknown"] as const) {
+      const n = permissionNote(p);
+      expect(typeof get(n.title), n.title).toBe("string");
+      if (n.hint) expect(typeof get(n.hint), n.hint).toBe("string");
+    }
+    expect(permissionNote("granted").status).toBe("success");
+    expect(permissionNote("denied")).toMatchObject({ status: "warning", hint: "settings.notifications.deniedHint" });
   });
 });

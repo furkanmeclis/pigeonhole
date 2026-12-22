@@ -6,6 +6,7 @@
 mod control;
 mod export;
 mod i18n;
+mod notify;
 // macOS only (AppKit): the popover as a non-activating NSPanel.
 #[cfg(target_os = "macos")]
 mod panel;
@@ -227,7 +228,8 @@ pub fn run() {
             open_main,
             hide_tray,
             quit_app,
-            export::save_export
+            export::save_export,
+            notify::notification_permission
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

@@ -31,7 +31,12 @@
     "retentionHint": "Daha eski veriler bu bilgisayardan otomatik olarak silinir.",
     "safetyHint": "Agent'ların gönderdiği her şey için acil durdurma. Bildirim alanındaki Pigeonhole simgesinin menüsünde de var.",
     "startupHint": "Pigeonhole görev çubuğunun bildirim alanında yaşar; bu pencereyi kapatmak onu durdurmaz.",
-    "autostartHint": "Windows'ta oturum açtığınızda Pigeonhole'u başlat."
+    "autostartHint": "Windows'ta oturum açtığınızda Pigeonhole'u başlat.",
+    "notifications": {
+      "hint": "Bağlantı istekleri, anahtar kelime uyarıları ve gün sonu özeti için sistem bildirimleri. Varsayılan olarak kapalı. Sizi bekleyen bir şey olduğunda bildirim alanındaki simgede yine nokta görünür.",
+      "showHint": "Windows izin sormaz; bildirimler yalnızca Windows'ta ve Pigeonhole için açıksa görünür.",
+      "deniedHint": "Ayarlar → Sistem → Bildirimler bölümünden Windows ve Pigeonhole için açın."
+    }
   },
   "connect": {
     "lead": "Kullandığınız ajanı seçin ve istemi sohbetine yapıştırın. Ajan bağlandığında Pigeonhole onayınızı burada ve bildirim alanında ister. Hiçbir token gösterilmez veya kopyalanmaz.",

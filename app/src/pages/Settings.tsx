@@ -21,10 +21,11 @@ import { usePrefs } from "../prefs";
 import { errorText } from "../util";
 import { AlertsGroup } from "./settings/Alerts";
 import { Group } from "./settings/Group";
+import { NotificationsGroup } from "./settings/Notifications";
 import { PrivacyGroup } from "./settings/Privacy";
 import { QuietHoursGroup } from "./settings/QuietHours";
 
-type NumKey = Exclude<keyof S, "ui_locale" | "ui_theme" | "kill_blocks_reading">;
+type NumKey = Exclude<keyof S, "ui_locale" | "ui_theme" | "kill_blocks_reading" | "system_notifications">;
 
 /** Bounds enforced by the sidecar (limits: 1 … 2 × default; retention as below). */
 export const BOUNDS: Record<NumKey, { min: number; max: number; def: number }> = {
@@ -170,6 +171,14 @@ export default function Settings() {
           }}
         />
       </Group>
+      <Divider />
+      <NotificationsGroup
+        value={saved.system_notifications}
+        onSaved={(s) => {
+          setSaved(s);
+          setDraft({ ...draft, system_notifications: s.system_notifications });
+        }}
+      />
       <Divider />
       <PrivacyGroup projects={projects} />
       <Divider />

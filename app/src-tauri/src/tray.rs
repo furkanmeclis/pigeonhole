@@ -1,9 +1,10 @@
 //! Menu-bar (macOS) / notification-area (Windows) icon. Left click toggles the popover panel
 //! (the "tray" webview window, see popover.rs); right click opens a short native menu (open
 //! window, kill switch, quit). The menu and tooltip are rebuilt from `TrayModel` whenever it
-//! changes, at most twice per second. While an agent waits for approval the icon carries a dot,
-//! the menu and tooltip say so, and each new request posts one system notification (clicking it
-//! opens the panel).
+//! changes, at most twice per second. While an agent waits for approval the icon carries a dot
+//! and the menu and tooltip say so. System notifications (connection requests, keyword alerts,
+//! the end-of-day summary) are opt-in: the `system_notifications` setting, off by default.
+//! Clicking one opens the panel.
 //!
 //! macOS draws the glyphs as template images in the menu bar's colour. Windows has no template
 //! images, so there the glyph is tinted for the taskbar (white on a dark taskbar, near-black on
@@ -60,6 +61,9 @@ pub struct TrayModel {
     pub alerts: Vec<KeywordAlert>,
     /// The end-of-day summary not yet posted (SSE `daily_report`); taken by the renderer.
     pub daily: Option<DailyReport>,
+    /// The owner opted in to system notifications (setting `system_notifications`, off by
+    /// default). While off, alerts and summaries are dropped and requests are not announced.
+    pub notifications: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -486,17 +490,24 @@ fn render(
     );
     tray.set_menu(Some(menu))?;
     tray.set_tooltip(Some(tooltip(&snap)))?;
+    // Requests are marked seen and alerts and summaries taken even while notifications are
+    // off, so turning them on later does not post a backlog.
     let now = Instant::now();
+    let on = snap.notifications;
     for r in new_requests(&snap, seen) {
-        if may_notify(notified, &r.client_name, now) {
+        if on && may_notify(notified, &r.client_name, now) {
             notify(app, &snap, r);
         }
     }
     for a in shared.take_alerts() {
-        notify_alert(app, &snap, &a);
+        if on {
+            notify_alert(app, &snap, &a);
+        }
     }
     if let Some(r) = shared.take_daily() {
-        notify_daily(app, &snap, &r);
+        if on {
+            notify_daily(app, &snap, &r);
+        }
     }
     if *last != Some(state) {
         set_icon(tray, icon(state.0, state.1, state.2)?, state.2)?;

@@ -382,6 +382,16 @@
     "days": "days",
     "safety": "Safety",
     "safetyHint": "An emergency stop for everything agents send. Also in the menu bar.",
+    "notifications": {
+      "title": "Notifications",
+      "hint": "System notifications for connection requests, keyword alerts and the end-of-day summary. Off by default. The menu-bar icon still shows a dot whenever something needs you.",
+      "show": "Show system notifications",
+      "showHint": "Turning this on asks macOS for permission once.",
+      "granted": "Notifications are allowed.",
+      "denied": "Notifications are turned off for Pigeonhole.",
+      "deniedHint": "Allow them in System Settings → Notifications → Pigeonhole.",
+      "unknown": "Could not check whether notifications are allowed."
+    },
     "startup": "Startup",
     "startupHint": "Pigeonhole lives in the menu bar; closing this window keeps it running.",
     "autostart": "Open at login",
@@ -417,7 +427,7 @@
       "enabled": "Keyword alerts",
       "enabledHint": "Mark matching messages for agents and record each match in the activity log.",
       "notify": "Show a notification",
-      "notifyHint": "At most one per chat per minute. Shows the chat name and the keyword only.",
+      "notifyHint": "At most one per chat per minute. Shows the chat name and the keyword only. Needs Show system notifications (Settings → Notifications).",
       "words": "Keywords ({{n}} of {{max}})",
       "none": "No keywords yet.",
       "allProjects": "All projects",
@@ -749,7 +759,7 @@
     "privacy": "Built from the activity log on this computer: counts only, never message content.",
     "notify": {
       "title": "End-of-day summary",
-      "hint": "A notification with today's counts (agents, read, sent, alerts) at the time you choose. Never message content.",
+      "hint": "A notification with today's counts (agents, read, sent, alerts) at the time you choose. Never message content. Needs Show system notifications (Settings → Notifications).",
       "enabled": "Send a summary every day",
       "time": "At"
     },

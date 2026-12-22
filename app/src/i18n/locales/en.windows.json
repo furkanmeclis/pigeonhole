@@ -31,7 +31,12 @@
     "retentionHint": "Older data is deleted automatically from this PC.",
     "safetyHint": "An emergency stop for everything agents send. Also in the menu of the Pigeonhole icon in the notification area.",
     "startupHint": "Pigeonhole lives in the notification area of the taskbar; closing this window keeps it running.",
-    "autostartHint": "Start Pigeonhole when you sign in to Windows."
+    "autostartHint": "Start Pigeonhole when you sign in to Windows.",
+    "notifications": {
+      "hint": "System notifications for connection requests, keyword alerts and the end-of-day summary. Off by default. The notification-area icon still shows a dot whenever something needs you.",
+      "showHint": "Windows does not ask for permission; notifications only appear if they are on for Windows and for Pigeonhole.",
+      "deniedHint": "Turn them on in Settings → System → Notifications, for Windows and for Pigeonhole."
+    }
   },
   "connect": {
     "lead": "Pick the agent you use and paste the prompt into its chat. When it connects, Pigeonhole asks you to approve it here and in the notification area. No token is shown or copied.",
