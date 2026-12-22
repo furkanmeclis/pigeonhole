@@ -326,3 +326,43 @@ Commits on feat/ui, all signed off: b3e173d, ab8c368, 4f83876, 11ef480, 9fbe567,
 - The process line is advisory. Any program the user runs can ask, and a signed app can be driven by another program.
 - The bridge still prints the matching code for device requests even though the dialog no longer asks to compare it. This is harmless.
 - The tombstone table grows by one row per refresh until expiry (30 days), then is pruned. Size is fine at single-user volume.
+
+## Fix round 2
+
+The WIP commit c33e366 holds the round's start. It was finished in the cloud session (Linux) in the commits that follow it.
+
+### Important
+
+- **N1. Signature anchoring** (`internal/peerproc`)
+  - The signature is checked against `anchor apple`, which marks macOS platform binaries. It is also checked against `anchor apple generic` plus the Developer ID or Mac App Store certificate OIDs.
+  - Requests report the trust level `developer_id`, `apple_system`, `untrusted_signature`, `unsigned` or `unknown`.
+  - Signer and team are kept only for `developer_id`. A self-signed certificate that claims any name shows as `untrusted_signature`.
+- **N2. System tools** (`app`)
+  - The UI always shows the executable path.
+  - An Apple-signed shell, interpreter or network tool shows as "macOS system tool: can be driven by any script". Other interpreters keep their trust label and add "runs any script it is given".
+  - The approve dialog adds a hint: the process line is not a reason to approve.
+  - The en/tr keys are in parity. The old `signedBy` and `unsigned` keys were removed.
+
+### Minor
+
+- **N3.** The authorize page sets the status cookie once, when the request is created.
+  - A reload in the same browser still sends it.
+  - Another process that replays the authorize URL reuses the request but gets no cookie. Test: `TestReplayedAuthorizeGetsNoStatusCookie`.
+- **N4.** `keychain.DropLegacy` deletes any item in the bridge's service whose account lacks the `client:` prefix. These are left over from the earlier single-slot layout.
+  - `stdioauth.Start` calls it as a best effort.
+  - The Store interface gains `Accounts`.
+  - Tests: `TestDropLegacy` and `TestStartDropsLegacyKeychainItem`, both on the in-memory store. The darwin round-trip test uses a random throwaway service.
+- **N5. Robustness and the PID race**
+  - NULL checks were added to the CF and Security calls in peerproc and keychain, plus a type check on Keychain results and bounds on `proc_listallpids`.
+  - Socket matching compares both addresses as well as the ports (WIP).
+  - The PID race is documented in `identify`. There is no public API for another process's audit token, so the process start time is read before and after the checks, and a change gives `unknown`.
+
+### Verification
+
+- Done on Linux:
+  - go vet, gofmt and `go test -race ./...` all pass.
+  - tsc, vitest (49 passed) and `pnpm build` all pass.
+- **Not compiled or run here:** the darwin cgo code (`peerproc_darwin.go`, `keychain_darwin.go`) and their tests. Run these on the Mac:
+  - `go test -race ./internal/peerproc ./internal/keychain`
+  - `cargo test`
+  - one live OAuth request from curl, which should show as a system tool
