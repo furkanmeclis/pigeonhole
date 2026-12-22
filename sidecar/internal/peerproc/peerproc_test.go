@@ -11,7 +11,7 @@ import (
 
 func TestAppBundle(t *testing.T) {
 	for in, want := range map[string]string{
-		"/Applications/Claude.app/Contents/MacOS/Claude": "/Applications/Claude.app",
+		"/Applications/Claude.app/Contents/MacOS/Claude":                                              "/Applications/Claude.app",
 		"/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper": "/Applications/Claude.app",
 		"/opt/homebrew/bin/codex": "",
 	} {

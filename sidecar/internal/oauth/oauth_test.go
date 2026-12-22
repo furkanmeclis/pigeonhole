@@ -687,6 +687,37 @@ func TestStatusRequiresPageCookie(t *testing.T) {
 	}
 }
 
+// Replaying the authorize URL from another client (no cookie jar) reuses the open request but
+// does not hand out its status cookie, so it cannot read the code.
+func TestReplayedAuthorizeGetsNoStatusCookie(t *testing.T) {
+	e := newEnv(t)
+	f := e.startAuthorize("c")
+	resp, err := http.Get(e.authorizeURL(f, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if m := reqIDRe.FindSubmatch(body); m == nil || string(m[1]) != f.requestID {
+		t.Fatalf("replay did not reuse the request: %s", body)
+	}
+	for _, c := range resp.Cookies() {
+		if strings.HasPrefix(c.Name, "ph_authz_") {
+			t.Fatalf("replay got status cookie %s", c.Name)
+		}
+	}
+	e.approve(f.requestID)
+	resp, _ = http.Get(e.url(PathAuthorizeStatus + "?request=" + f.requestID))
+	resp.Body.Close()
+	if resp.StatusCode != 404 {
+		t.Fatalf("status without cookie: %d", resp.StatusCode)
+	}
+	// The original browser still gets the redirect.
+	if r := e.status(f)["redirect"]; !strings.Contains(r, "code=") {
+		t.Fatalf("original browser: %q", r)
+	}
+}
+
 // startAuthorizeFlow registers a client and returns its flow without opening the page.
 func (e *env) startAuthorizeFlow(name string) flow {
 	e.t.Helper()

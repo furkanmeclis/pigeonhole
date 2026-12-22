@@ -28,7 +28,7 @@ func TestSystem_RoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	a1, a2 := ClientAccount("Claude Desktop"), ClientAccount("Other App")
-	t.Cleanup(func() { _ = kc.Delete(svc, a1); _ = kc.Delete(svc, a2) })
+	t.Cleanup(func() { _ = kc.Delete(svc, a1); _ = kc.Delete(svc, a2); _ = kc.Delete(svc, "agt_legacy") })
 	if _, err := kc.Get(svc, a1); !errors.Is(err, ErrNotFound) {
 		t.Skipf("keychain not usable here: %v", err)
 	}
@@ -47,6 +47,23 @@ func TestSystem_RoundTrip(t *testing.T) {
 	}
 	if sec, err := kc.Get(svc, a2); err != nil || sec != "phr_other" {
 		t.Fatalf("get a2: %q %v", sec, err)
+	}
+	// A legacy single-slot item (account = agent id) is listed and dropped; client items stay.
+	if err := kc.Set(svc, "agt_legacy", "phr_legacy"); err != nil {
+		t.Fatal(err)
+	}
+	accs, err := kc.Accounts(svc)
+	if err != nil || len(accs) != 3 {
+		t.Fatalf("accounts: %v %v", accs, err)
+	}
+	if err := DropLegacy(kc, svc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kc.Get(svc, "agt_legacy"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("legacy kept: %v", err)
+	}
+	if accs, _ := kc.Accounts(svc); len(accs) != 2 {
+		t.Fatalf("after drop: %v", accs)
 	}
 	if err := kc.Delete(svc, a1); err != nil {
 		t.Fatal(err)

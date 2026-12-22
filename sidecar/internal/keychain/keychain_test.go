@@ -33,3 +33,22 @@ func TestMemory_PerAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDropLegacy(t *testing.T) {
+	m := &Memory{}
+	_ = m.Set("s", "agt_123", "phr_old") // pre per-client item: account = agent id
+	_ = m.Set("s", ClientAccount("Claude Desktop"), `{"agent_id":"a","refresh_token":"r"}`)
+	_ = m.Set("other", "agt_123", "keep")
+	if err := DropLegacy(m, "s"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Get("s", "agt_123"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("legacy item kept: %v", err)
+	}
+	if _, err := m.Get("s", ClientAccount("Claude Desktop")); err != nil {
+		t.Fatalf("client item dropped: %v", err)
+	}
+	if _, err := m.Get("other", "agt_123"); err != nil {
+		t.Fatalf("other service touched: %v", err)
+	}
+}

@@ -15,7 +15,7 @@ const Service = "app.pigeonhole.desktop.agent"
 // ClientAccount is the Keychain account of one stdio client: "client:" + its name, lowercased
 // with whitespace collapsed, so two clients never share (or overwrite) a connection.
 func ClientAccount(clientName string) string {
-	return "client:" + strings.ToLower(strings.Join(strings.Fields(clientName), " "))
+	return clientPrefix + strings.ToLower(strings.Join(strings.Fields(clientName), " "))
 }
 
 // ErrNotFound means the service has no item.
@@ -32,6 +32,29 @@ type Store interface {
 	Set(service, account, secret string) error
 	// Delete removes (service, account) (no error if there is none).
 	Delete(service, account string) error
+	// Accounts lists the accounts that have an item in service.
+	Accounts(service string) ([]string, error)
+}
+
+// clientPrefix starts every account written by ClientAccount.
+const clientPrefix = "client:"
+
+// DropLegacy deletes the service's items from before per-client accounts: early builds kept
+// one item per service with the agent id as account and a bare refresh token as secret.
+// Such a token can no longer be used and must not stay behind in the Keychain.
+func DropLegacy(s Store, service string) error {
+	accs, err := s.Accounts(service)
+	if err != nil {
+		return err
+	}
+	for _, a := range accs {
+		if !strings.HasPrefix(a, clientPrefix) {
+			if err := s.Delete(service, a); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Memory is an in-process Store (tests, and PIGEONHOLE_DEV_NO_KEYCHAIN=1).
@@ -58,6 +81,18 @@ func (m *Memory) Set(service, account, secret string) error {
 	}
 	m.items[[2]string{service, account}] = secret
 	return nil
+}
+
+func (m *Memory) Accounts(service string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for k := range m.items {
+		if k[0] == service {
+			out = append(out, k[1])
+		}
+	}
+	return out, nil
 }
 
 func (m *Memory) Delete(service, account string) error {

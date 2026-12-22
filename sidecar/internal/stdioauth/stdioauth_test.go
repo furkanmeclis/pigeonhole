@@ -342,3 +342,21 @@ func TestPendingDeviceRequestResumes(t *testing.T) {
 		t.Fatalf("pending file left: %v", files)
 	}
 }
+
+// A leftover item from before per-client accounts (account = agent id, bare refresh token)
+// is removed on start; it is never used.
+func TestStartDropsLegacyKeychainItem(t *testing.T) {
+	e := newEnv(t)
+	_ = e.kc.Set(svc, "agt_old", "phr_old")
+	approved := e.decide(true)
+	if _, err := Start(ctx, e.cfg()); err != nil {
+		t.Fatal(err)
+	}
+	<-approved
+	if _, err := e.kc.Get(svc, "agt_old"); !errors.Is(err, keychain.ErrNotFound) {
+		t.Fatalf("legacy item kept: %v", err)
+	}
+	if e.storedRefresh() == "" {
+		t.Fatal("client item missing")
+	}
+}

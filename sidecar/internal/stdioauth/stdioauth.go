@@ -101,6 +101,10 @@ func Start(ctx context.Context, c Config) (*Source, error) {
 		c.Out = io.Discard
 	}
 	s := &Source{c: c, account: keychain.ClientAccount(c.ClientName)}
+	// Best effort: a leftover pre per-client item holds an unusable refresh token.
+	if err := keychain.DropLegacy(c.Keychain, c.Service); err != nil {
+		fmt.Fprintf(c.Out, "Pigeonhole: could not remove an old Keychain item: %v\n", err)
+	}
 	raw, err := c.Keychain.Get(c.Service, s.account)
 	switch {
 	case err == nil:

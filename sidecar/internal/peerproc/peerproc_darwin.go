@@ -34,6 +34,7 @@ static int find_pid(const unsigned char *laddr, int lport, const unsigned char *
 	pid_t *pids = malloc(sizeof(pid_t) * cap);
 	if (pids == NULL) return -1;
 	n = proc_listallpids(pids, sizeof(pid_t) * cap);
+	if (n > cap) n = cap;
 	int found = -1, count = 0;
 	for (int i = 0; i < n; i++) {
 		pid_t pid = pids[i];
@@ -42,6 +43,10 @@ static int find_pid(const unsigned char *laddr, int lport, const unsigned char *
 		struct proc_fdinfo *fds = malloc(sz);
 		if (fds == NULL) continue;
 		sz = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, sz);
+		if (sz <= 0) {
+			free(fds);
+			continue;
+		}
 		int nf = sz / (int)PROC_PIDLISTFD_SIZE;
 		for (int j = 0; j < nf; j++) {
 			if (fds[j].proc_fdtype != PROX_FDTYPE_SOCKET) continue;
@@ -86,10 +91,11 @@ static void cfcopy(CFTypeRef v, char *buf, int len) {
 // satisfies checks code's signature (integrity and anchor) against a requirement string.
 static int satisfies(SecCodeRef code, const char *req) {
 	CFStringRef s = CFStringCreateWithCString(NULL, req, kCFStringEncodingUTF8);
+	if (s == NULL) return 0;
 	SecRequirementRef r = NULL;
 	OSStatus st = SecRequirementCreateWithString(s, kSecCSDefaultFlags, &r);
 	CFRelease(s);
-	if (st != errSecSuccess) return 0;
+	if (st != errSecSuccess || r == NULL) return 0;
 	st = SecCodeCheckValidity(code, kSecCSDefaultFlags, r);
 	CFRelease(r);
 	return st == errSecSuccess;
@@ -105,14 +111,16 @@ static int sign_info(int pid, int *signedp, int *apple, int *devid, char *signer
 	signer[0] = team[0] = 0;
 	*signedp = *apple = *devid = 0;
 	CFNumberRef p = CFNumberCreate(NULL, kCFNumberIntType, &pid);
+	if (p == NULL) return -1;
 	const void *k[] = {kSecGuestAttributePid};
 	const void *v[] = {p};
 	CFDictionaryRef attrs = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFRelease(p);
+	if (attrs == NULL) return -1;
 	SecCodeRef code = NULL;
 	OSStatus st = SecCodeCopyGuestWithAttributes(NULL, attrs, kSecCSDefaultFlags, &code);
 	CFRelease(attrs);
-	CFRelease(p);
-	if (st != errSecSuccess) return -1;
+	if (st != errSecSuccess || code == NULL) return -1;
 	st = SecCodeCheckValidity(code, kSecCSDefaultFlags, NULL);
 	*signedp = st != errSecCSUnsigned;
 	if (*signedp) {
@@ -124,7 +132,7 @@ static int sign_info(int pid, int *signedp, int *apple, int *devid, char *signer
 		if (SecCodeCopySigningInformation((SecStaticCodeRef)code, kSecCSSigningInformation, &info) == errSecSuccess && info != NULL) {
 			cfcopy(CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier), team, len);
 			CFArrayRef certs = CFDictionaryGetValue(info, kSecCodeInfoCertificates);
-			if (certs != NULL && CFArrayGetCount(certs) > 0) {
+			if (certs != NULL && CFGetTypeID(certs) == CFArrayGetTypeID() && CFArrayGetCount(certs) > 0) {
 				CFStringRef s = SecCertificateCopySubjectSummary((SecCertificateRef)CFArrayGetValueAtIndex(certs, 0));
 				if (s != NULL) {
 					cfcopy(s, signer, len);

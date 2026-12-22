@@ -267,7 +267,8 @@ func (b *Broker) authorize(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	b.mu.Unlock()
-	if req == nil {
+	created := req == nil
+	if created {
 		key, kerr := randToken()
 		if kerr != nil {
 			renderPage(w, http.StatusInternalServerError, pageData{Lang: lang, State: "error", Message: msg(lang, "internal")})
@@ -288,9 +289,14 @@ func (b *Broker) authorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Only this browser may learn the outcome (and the code): status polling needs the cookie.
-	http.SetCookie(w, &http.Cookie{Name: statusCookie(req.id), Value: req.statusKey, Path: "/oauth",
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(PendingTTL/time.Second) + 120})
+	// Only the browser that opened the request may learn the outcome (and the code): status
+	// polling needs the cookie, and it is set once, when the request is created. A reload in
+	// that browser still sends it; another local process replaying the same authorize URL
+	// reuses the request but gets no cookie.
+	if created {
+		http.SetCookie(w, &http.Cookie{Name: statusCookie(req.id), Value: req.statusKey, Path: "/oauth",
+			HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(PendingTTL/time.Second) + 120})
+	}
 	renderPage(w, http.StatusOK, pageData{Lang: lang, State: "pending", Client: req.clientName, Code: req.match, RequestID: req.id, Message: msg(lang, "approveIn")})
 }
 
