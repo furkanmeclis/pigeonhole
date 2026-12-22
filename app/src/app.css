@@ -1,0 +1,11 @@
+/* App-level page fill only; every color, spacing and type value comes from the Astryx theme. */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+}

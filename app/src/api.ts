@@ -1,0 +1,350 @@
+// Control API client for the Pigeonhole window.
+//
+// The webview talks to the sidecar's control API directly (http://127.0.0.1:<port>/api) with the
+// per-launch X-Control-Token header. Port and token come from the Rust command `control_info`.
+// SSE streams are read with fetch() because EventSource cannot send headers. The token is
+// never logged.
+
+import { invoke } from "@tauri-apps/api/core";
+
+// ---------------------------------------------------------------------------
+// types (mirror sidecar/internal/control/api.go)
+
+export type WaState = "connected" | "connecting" | "waiting_qr" | "disconnected" | "logged_out";
+
+export interface Status {
+  state: WaState;
+  phone: string;
+  connected_since: string | null;
+  monitors: number;
+  held: number;
+  dropped: number;
+  kill: boolean;
+  version: string;
+  risk_ack: boolean;
+  mcp_port: number;
+}
+
+export type Member = {
+  kind: "contact" | "group";
+  jid: string;
+  pn: string;
+  display_name: string;
+  added_at: string;
+};
+
+export interface Project {
+  id: string;
+  name: string;
+  color: string;
+  notes: string;
+  created_at: string;
+  archived: boolean;
+  members: Member[];
+}
+
+export interface Group {
+  jid: string;
+  name: string;
+  participants: number;
+}
+
+export interface CheckedNumber {
+  jid: string;
+  pn: string;
+  name: string;
+}
+
+export type Agent = {
+  id: string;
+  name: string;
+  can_write: boolean;
+  created_at: string;
+  revoked_at: string | null;
+  project_ids: string[];
+};
+
+export type AuditEntry = {
+  id: number;
+  ts: string;
+  actor: string;
+  action: string;
+  target: string;
+  result: string;
+  detail: string;
+};
+
+export type MonitorInfo = {
+  id: string;
+  agent_id: string;
+  project_id: string;
+  opened_at: string;
+  last_active: string;
+  buffered: number;
+};
+
+export type UiLocale = "system" | "en" | "tr";
+export type UiTheme = "system" | "light" | "dark";
+
+export interface Settings {
+  limits_agent_per_min: number;
+  limits_agent_per_hour: number;
+  limits_chat_per_hour: number;
+  limits_account_per_day: number;
+  retention_messages_days: number;
+  retention_audit_days: number;
+  ui_locale: UiLocale;
+  ui_theme: UiTheme;
+}
+
+/** Audit actor the sidecar records for the owner's own actions. */
+export const USER_ACTOR = "kullanıcı";
+
+// ---------------------------------------------------------------------------
+// connection info
+
+export interface ControlInfo {
+  port: number;
+  token: string;
+  mcp_port: number;
+  bridge_path: string;
+}
+
+let infoPromise: Promise<ControlInfo> | null = null;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Port/token from Rust. Retries while the sidecar is starting. Cached until reset. */
+export function controlInfo(): Promise<ControlInfo> {
+  if (!infoPromise) {
+    infoPromise = (async () => {
+      let delay = 250;
+      for (;;) {
+        try {
+          return await invoke<ControlInfo>("control_info");
+        } catch {
+          await sleep(delay);
+          delay = Math.min(delay * 2, 3000);
+        }
+      }
+    })();
+  }
+  return infoPromise;
+}
+
+/** Forget the cached port/token (the sidecar may have restarted on another port). */
+export function resetControlInfo(): void {
+  infoPromise = null;
+}
+
+// ---------------------------------------------------------------------------
+// errors
+
+/** An HTTP error from the control API; `message` is the server's error text. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// requests
+
+async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
+  const info = await controlInfo();
+  let resp: Response;
+  try {
+    resp = await fetch(`http://127.0.0.1:${info.port}${path}`, {
+      method,
+      headers: {
+        "X-Control-Token": info.token,
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+    });
+  } catch (e) {
+    // Network failure: the sidecar may have restarted on a new port. Re-ask Rust once.
+    resetControlInfo();
+    if (!retried) return request<T>(method, path, body, true);
+    throw e;
+  }
+  if (resp.status === 401 && !retried) {
+    resetControlInfo();
+    return request<T>(method, path, body, true);
+  }
+  const text = await resp.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!resp.ok) {
+    throw new ApiError(resp.status, (data && typeof data.error === "string" && data.error) || resp.statusText);
+  }
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  status: () => request<Status>("GET", "/api/status"),
+  connect: () => request<{ state: WaState }>("POST", "/api/connect"),
+  logout: () => request<{ ok: boolean }>("POST", "/api/logout"),
+  riskAck: () => request<{ ok: boolean }>("POST", "/api/risk-ack"),
+  kill: (on: boolean) => request<{ on: boolean }>("POST", "/api/kill", { on }),
+
+  projects: () => request<Project[]>("GET", "/api/projects"),
+  createProject: (name: string, notes = "") => request<Project>("POST", "/api/projects", { name, color: "", notes }),
+  archiveProject: (id: string) => request<{ ok: boolean }>("POST", `/api/projects/${enc(id)}/archive`),
+  unarchiveProject: (id: string) => request<{ ok: boolean }>("POST", `/api/projects/${enc(id)}/unarchive`),
+  addContact: (projectId: string, phone: string, name: string) =>
+    request<Member>("POST", `/api/projects/${enc(projectId)}/members`, { kind: "contact", phone, name }),
+  addGroup: (projectId: string, jid: string) =>
+    request<Member>("POST", `/api/projects/${enc(projectId)}/members`, { kind: "group", jid }),
+  removeMember: (projectId: string, jid: string) =>
+    request<{ orphaned_deleted: boolean }>("DELETE", `/api/projects/${enc(projectId)}/members/${enc(jid)}`),
+  groups: () => request<Group[]>("GET", "/api/groups"),
+  checkNumber: (phone: string) => request<CheckedNumber>("POST", "/api/check-number", { phone }),
+
+  agents: () => request<Agent[]>("GET", "/api/agents"),
+  createAgent: (name: string, projectIds: string[], canWrite: boolean) =>
+    request<{ agent: Agent; token: string }>("POST", "/api/agents", {
+      name,
+      project_ids: projectIds,
+      can_write: canWrite,
+    }),
+  revokeAgent: (id: string) => request<{ ok: boolean }>("POST", `/api/agents/${enc(id)}/revoke`),
+
+  audit: (f: { actor?: string; action?: string; before?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (f.actor) q.set("actor", f.actor);
+    if (f.action) q.set("action", f.action);
+    if (f.before) q.set("before", f.before);
+    if (f.limit) q.set("limit", String(f.limit));
+    const qs = q.toString();
+    return request<AuditEntry[]>("GET", `/api/audit${qs ? `?${qs}` : ""}`);
+  },
+  monitors: () => request<MonitorInfo[]>("GET", "/api/monitors"),
+  settings: () => request<Settings>("GET", "/api/settings"),
+  putSettings: (s: Partial<Settings>) => request<Settings>("PUT", "/api/settings", s),
+};
+
+// ---------------------------------------------------------------------------
+// SSE
+
+export interface SseEvent {
+  event: string;
+  data: string;
+}
+
+/** Incremental text/event-stream parser: `event` and `data` fields; comments are ignored. */
+export class SseParser {
+  private buf = "";
+  private event = "";
+  private data: string[] = [];
+
+  push(chunk: string): SseEvent[] {
+    this.buf += chunk;
+    const out: SseEvent[] = [];
+    for (;;) {
+      const i = this.buf.indexOf("\n");
+      if (i < 0) break;
+      let line = this.buf.slice(0, i);
+      this.buf = this.buf.slice(i + 1);
+      if (line.endsWith("\r")) line = line.slice(0, -1);
+      if (line === "") {
+        if (this.data.length > 0) {
+          out.push({ event: this.event || "message", data: this.data.join("\n") });
+        }
+        this.event = "";
+        this.data = [];
+        continue;
+      }
+      if (line.startsWith(":")) continue; // comment / heartbeat
+      const c = line.indexOf(":");
+      const field = c < 0 ? line : line.slice(0, c);
+      let value = c < 0 ? "" : line.slice(c + 1);
+      if (value.startsWith(" ")) value = value.slice(1);
+      if (field === "event") this.event = value;
+      else if (field === "data") this.data.push(value);
+    }
+    return out;
+  }
+}
+
+/** Reconnect delays: 1, 2, 4, 8, 16, then 30 s. */
+export function backoffDelay(attempt: number): number {
+  return Math.min(1000 * 2 ** attempt, 30000);
+}
+
+/** Heartbeats arrive every 15 s; a stream silent for this long is treated as dead. */
+const STREAM_IDLE_MS = 45000;
+
+export interface StreamHandlers {
+  onEvent: (ev: SseEvent) => void;
+  /** Called when the stream (re)connects. */
+  onOpen?: () => void;
+  /** Called when the stream drops; it reconnects with backoff until closed. */
+  onDrop?: () => void;
+  /** Called when the server ends the stream normally; return true to reconnect. */
+  onEnd?: () => boolean;
+}
+
+/**
+ * Follows an SSE endpoint until the returned function is called. Reconnects with backoff;
+ * a network failure re-asks Rust for the port and token (the sidecar may have restarted).
+ */
+export function stream(path: string, h: StreamHandlers): () => void {
+  const ctl = new AbortController();
+  let closed = false;
+  (async () => {
+    let attempt = 0;
+    while (!closed) {
+      let ended = false;
+      try {
+        const info = await controlInfo();
+        const resp = await fetch(`http://127.0.0.1:${info.port}${path}`, {
+          headers: { "X-Control-Token": info.token, Accept: "text/event-stream" },
+          signal: ctl.signal,
+          cache: "no-store",
+        });
+        if (!resp.ok || !resp.body) throw new ApiError(resp.status, resp.statusText);
+        attempt = 0;
+        h.onOpen?.();
+        const reader = resp.body.getReader();
+        const dec = new TextDecoder();
+        const parser = new SseParser();
+        for (;;) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const idle = new Promise<never>((_, rej) => {
+            timer = setTimeout(() => rej(new Error("idle")), STREAM_IDLE_MS);
+          });
+          let r: ReadableStreamReadResult<Uint8Array>;
+          try {
+            r = await Promise.race([reader.read(), idle]);
+          } finally {
+            clearTimeout(timer);
+          }
+          if (r.done) {
+            ended = true;
+            break;
+          }
+          for (const ev of parser.push(dec.decode(r.value, { stream: true }))) h.onEvent(ev);
+        }
+        reader.cancel().catch(() => {});
+      } catch {
+        if (closed) return;
+        resetControlInfo();
+        h.onDrop?.();
+      }
+      if (closed) return;
+      if (ended && !(h.onEnd?.() ?? true)) return;
+      await sleep(backoffDelay(attempt++));
+    }
+  })();
+  return () => {
+    closed = true;
+    ctl.abort();
+  };
+}

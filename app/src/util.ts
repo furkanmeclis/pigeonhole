@@ -1,0 +1,37 @@
+import type { TFunction } from "i18next";
+
+import { ApiError } from "./api";
+
+/** Localized date + time. */
+export function formatDateTime(ts: string | null | undefined, lang: string): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(d);
+}
+
+/** Localized time with seconds (audit rows). */
+export function formatTime(ts: string, lang: string): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return new Intl.DateTimeFormat(lang, sameDay ? { timeStyle: "medium" } : { dateStyle: "short", timeStyle: "medium" }).format(d);
+}
+
+/** A user-facing message for a failed request. Server texts are English; known ones are translated. */
+export function errorText(e: unknown, t: TFunction): string {
+  if (e instanceof ApiError) {
+    const m = e.message.toLowerCase();
+    if (m.includes("not on whatsapp")) return t("errors.notOnWhatsApp");
+    if (m.includes("invalid phone") || m.includes("bad number") || m.includes("phone number")) return t("errors.badNumber");
+    if (e.status === 409 || m.includes("not connected")) return t("errors.notConnected");
+    if (e.status === 401) return t("errors.unauthorized");
+    return t("errors.server", { message: e.message });
+  }
+  return t("errors.network");
+}
+
+/** "+90 555 000 00 11" → "+905550000011" for comparisons. */
+export function digits(s: string): string {
+  return s.replace(/[^\d]/g, "");
+}
