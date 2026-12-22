@@ -24,6 +24,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/clients"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
@@ -99,6 +100,10 @@ type Deps struct {
 	QuietChanged func()
 	// Clock defaults to time.Now.
 	Clock func() time.Time
+	// Clients serves /api/clients (nil: those routes answer 503).
+	Clients *clients.Manager
+	// BridgePath is the absolute path of pigeonholed, written into stdio client configs.
+	BridgePath string
 }
 
 // API is the control HTTP handler. Use New; call Close on shutdown.
@@ -398,6 +403,7 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/send-queue/{id}/cancel", a.cancelQueued)
 	m.HandleFunc("POST /api/shutdown", a.shutdown)
 	a.extensionRoutes(m)
+	a.clientRoutes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 }
 

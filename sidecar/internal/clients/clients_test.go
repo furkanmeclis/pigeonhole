@@ -1,6 +1,7 @@
 package clients
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,12 +11,23 @@ import (
 	"time"
 )
 
-const (
-	testURL    = "http://127.0.0.1:47821/mcp"
-	testBridge = "/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed"
+const testURL = "http://127.0.0.1:47821/mcp"
+
+var (
+	testBridge = func() string {
+		if runtime.GOOS == "windows" {
+			return `C:\Program Files\Pigeonhole\pigeonholed.exe`
+		}
+		return "/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed"
+	}()
+	testTarget = Target{MCPURL: testURL, BridgePath: testBridge}
 )
 
-var testTarget = Target{MCPURL: testURL, BridgePath: testBridge}
+// jsonText is s as it appears inside a JSON string.
+func jsonText(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b[1 : len(b)-1])
+}
 
 type fixture struct {
 	id       string
@@ -194,7 +206,7 @@ func TestClients(t *testing.T) {
 				}
 				want := testURL
 				if fx.id == "claude-desktop" {
-					want = testBridge
+					want = jsonText(testBridge)
 				}
 				if !strings.Contains(out, want) {
 					t.Fatalf("entry missing:\n%s", out)
@@ -358,7 +370,7 @@ func TestEntries(t *testing.T) {
 	}
 	want := map[string]string{
 		".claude.json": "{\n  \"mcpServers\": {\n    \"pigeonhole\": {\n      \"type\": \"http\",\n      \"url\": \"http://127.0.0.1:47821/mcp\"\n    }\n  }\n}\n",
-		"Library/Application Support/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"pigeonhole\": {\n      \"command\": \"/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed\",\n      \"args\": [\n        \"mcp-stdio\",\n        \"--client-name\",\n        \"Claude Desktop\"\n      ]\n    }\n  }\n}\n",
+		"Library/Application Support/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"pigeonhole\": {\n      \"command\": \"" + jsonText(testBridge) + "\",\n      \"args\": [\n        \"mcp-stdio\",\n        \"--client-name\",\n        \"Claude Desktop\"\n      ]\n    }\n  }\n}\n",
 		".cursor/mcp.json":               "{\n  \"mcpServers\": {\n    \"pigeonhole\": {\n      \"url\": \"http://127.0.0.1:47821/mcp\"\n    }\n  }\n}\n",
 		".config/opencode/opencode.json": "{\n  \"mcp\": {\n    \"pigeonhole\": {\n      \"type\": \"remote\",\n      \"url\": \"http://127.0.0.1:47821/mcp\"\n    }\n  }\n}\n",
 	}
