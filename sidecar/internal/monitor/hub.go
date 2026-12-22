@@ -20,7 +20,20 @@ const (
 	IdleTimeout = 10 * time.Minute
 	BufferSize  = 500
 	MaxPerAgent = 20
+	// ReplayCap bounds a replay (open_monitor since). It stays below BufferSize so live events
+	// arriving right after a full replay do not push replayed events out of the buffer.
+	ReplayCap = 400
+	// ReplayDedupTTL and ReplayDedupMax bound the per-monitor set of replayed keys: a live
+	// Publish of an event that was already replayed (saved before the replay read, published
+	// after it) is skipped once within this window.
+	ReplayDedupTTL = 60 * time.Second
+	ReplayDedupMax = 500
 )
+
+// evKey identifies an event for de-duplication.
+type evKey struct{ chat, id, typ string }
+
+func keyOf(e model.Event) evKey { return evKey{e.Chat, e.ID, e.Type} }
 
 var (
 	ErrNotFound = errors.New("monitor not found")
@@ -48,8 +61,9 @@ type mon struct {
 	opened, last       time.Time
 	buf                []model.Event
 	dropped            int
-	excludeOwn         bool   // drop from_me events (Options.ExcludeOwn)
-	cursor             string // last event id handed to the agent (SetCursor)
+	excludeOwn         bool                // drop from_me events (Options.ExcludeOwn)
+	cursor             string              // last event id handed to the agent (SetCursor)
+	replayed           map[evKey]time.Time // replayed keys -> expiry (Prepend/Publish de-dup)
 	waiting            bool
 	closed             bool
 	notify             chan struct{} // cap 1, signalled on publish
@@ -133,12 +147,19 @@ func (h *Hub) Publish(ev model.Event, projectIDs []string) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	now := h.clock()
 	for _, m := range h.mons {
 		if _, ok := set[m.project]; !ok {
 			continue
 		}
 		if m.excludeOwn && ev.FromMe {
 			continue
+		}
+		if exp, ok := m.replayed[keyOf(ev)]; ok {
+			delete(m.replayed, keyOf(ev))
+			if now.Before(exp) {
+				continue // already delivered by the replay
+			}
 		}
 		if len(m.buf) >= BufferSize {
 			// Drop the oldest by re-slicing (O(1)); the dropped slots are zeroed so their
@@ -159,40 +180,56 @@ func (h *Hub) Publish(ev model.Event, projectIDs []string) {
 
 // Prepend queues evs (oldest first) ahead of the monitor's buffered live events, e.g. events
 // replayed from storage on open. Own events are filtered like Publish does, and an event
-// already buffered (same chat, id and type) is skipped. Returns how many were queued; 0 if
-// the monitor does not exist. The buffer may exceed BufferSize until the next Publish.
-func (h *Hub) Prepend(monitorID string, evs []model.Event) int {
-	type key struct{ chat, id, typ string }
+// already buffered (same chat, id and type) is skipped. The keys of the queued events are
+// remembered for ReplayDedupTTL (at most ReplayDedupMax, newest kept) so that a later Publish
+// of the same event is not delivered twice. Returns the events actually queued; nil if the
+// monitor does not exist. Callers keep evs within ReplayCap.
+func (h *Hub) Prepend(monitorID string, evs []model.Event) []model.Event {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	m, ok := h.mons[monitorID]
 	if !ok {
-		return 0
+		return nil
 	}
-	have := make(map[key]struct{}, len(m.buf))
+	have := make(map[evKey]struct{}, len(m.buf))
 	for _, e := range m.buf {
-		have[key{e.Chat, e.ID, e.Type}] = struct{}{}
+		have[keyOf(e)] = struct{}{}
 	}
-	add := make([]model.Event, 0, len(evs)+len(m.buf))
+	var add []model.Event
 	for _, e := range evs {
 		if m.excludeOwn && e.FromMe {
 			continue
 		}
-		if _, dup := have[key{e.Chat, e.ID, e.Type}]; dup {
+		if _, dup := have[keyOf(e)]; dup {
 			continue
 		}
 		add = append(add, e)
 	}
-	n := len(add)
-	if n == 0 {
-		return 0
+	if len(add) == 0 {
+		return nil
 	}
-	m.buf = append(add, m.buf...)
+	now := h.clock()
+	if m.replayed == nil {
+		m.replayed = map[evKey]time.Time{}
+	}
+	for k, exp := range m.replayed {
+		if !now.Before(exp) {
+			delete(m.replayed, k)
+		}
+	}
+	from := max(0, len(add)-ReplayDedupMax) // the newest are the likeliest to be re-published
+	for _, e := range add[from:] {
+		if len(m.replayed) >= ReplayDedupMax {
+			break
+		}
+		m.replayed[keyOf(e)] = now.Add(ReplayDedupTTL)
+	}
+	m.buf = append(append(make([]model.Event, 0, len(add)+len(m.buf)), add...), m.buf...)
 	select {
 	case m.notify <- struct{}{}:
 	default:
 	}
-	return n
+	return add
 }
 
 // SetCursor records the id of the last event handed to the agent; "" keeps the current one.

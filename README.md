@@ -191,7 +191,7 @@ MCP server configuration lives.
 |---------------------|---------------------------------------------------------------------------------|
 | `hello`             | Introduce the session (required first call). Returns projects, write permission and limits. |
 | `list_projects`     | List the agent's projects and their member chats. Each member has a `chat` value that every other tool accepts as is. |
-| `open_monitor`      | Open a monitor on a project and return a `monitor_id`. Optional `since` (a message id or an RFC 3339 time) first replays stored messages after that point, up to 500; optional `include_own: false` hides messages sent from the linked account. |
+| `open_monitor`      | Open a monitor on a project and return a `monitor_id`. Optional `since` first replays stored messages: those stored after a message id (such as the last `cursor`) or timestamped after an RFC 3339 time, up to 400; optional `include_own: false` hides messages sent from the linked account. |
 | `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s). Returns a `cursor` (the last delivered event id). |
 | `close_monitor`     | Close a monitor. Monitors idle for 10 minutes close on their own; reopen with `since` set to the last `cursor` to miss nothing. |
 | `get_history`       | Stored message history of a chat in one of the agent's projects.                |
@@ -202,8 +202,10 @@ MCP server configuration lives.
 | `mark_read`         | Send a read receipt. Only when explicitly called. Optional `chat` must match the message's chat. |
 
 A chat can be written as `+905321234567`, `905321234567`, `…@s.whatsapp.net`, `…@g.us` or `…@lid`.
-Replay with `since` covers stored messages and reactions; an edited or deleted message is replayed
-in its current state, not as a separate edit or delete event.
+Replay with `since` covers new messages and reactions only. Edits and deletions of messages from
+before `since` are not replayed; a replayed message shows its current text. An edit or deletion id
+used as `since` resolves to the edited message's own row. If more than 400 messages qualify, the
+newest 400 are replayed and `truncated` is set: fetch the rest with `get_history`.
 
 ## Safety model
 

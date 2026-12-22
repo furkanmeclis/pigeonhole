@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -282,10 +281,6 @@ func (d *DB) Retain(ctx context.Context, now time.Time) error {
 	return d.removeFiles(files)
 }
 
-// AfterAllRows as MessagesAfter's afterRow means "strictly after the instant" (no message at
-// exactly afterTS is included).
-const AfterAllRows = int64(math.MaxInt64)
-
 func chatPlaceholders(chats []string) (string, []any) {
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(chats)), ",")
 	args := make([]any, len(chats))
@@ -295,40 +290,51 @@ func chatPlaceholders(chats []string) (string, []any) {
 	return ph, args
 }
 
-// MessagePosition returns the (ts, rowid) position of message id within chats (the most
-// recent one if several chats hold the id). ErrNotFound if it is not stored in any of chats.
-func (d *DB) MessagePosition(ctx context.Context, id string, chats []string) (time.Time, int64, error) {
+// MessageRowID returns the storage position (rowid) of message id within chats (the most
+// recently stored one if several chats hold the id). ErrNotFound if it is not stored in any
+// of chats. Rowids grow with every insert and an upsert keeps its row's rowid, so a rowid
+// orders messages by when Pigeonhole stored them, whatever their WhatsApp timestamp.
+// (The messages table is never VACUUMed in place; VACUUM INTO backups leave it untouched.)
+func (d *DB) MessageRowID(ctx context.Context, id string, chats []string) (int64, error) {
 	if len(chats) == 0 {
-		return time.Time{}, 0, ErrNotFound
+		return 0, ErrNotFound
 	}
 	ph, args := chatPlaceholders(chats)
-	var ts, row int64
-	err := d.R.QueryRowContext(ctx, `SELECT ts, rowid FROM messages WHERE id=? AND chat_jid IN (`+ph+`)
-		ORDER BY ts DESC, rowid DESC LIMIT 1`, append([]any{id}, args...)...).Scan(&ts, &row)
+	var row int64
+	err := d.R.QueryRowContext(ctx, `SELECT rowid FROM messages WHERE id=? AND chat_jid IN (`+ph+`)
+		ORDER BY rowid DESC LIMIT 1`, append([]any{id}, args...)...).Scan(&row)
 	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, 0, ErrNotFound
+		return 0, ErrNotFound
 	}
-	if err != nil {
-		return time.Time{}, 0, err
-	}
-	return fromMS(ts), row, nil
+	return row, err
 }
 
-// MessagesAfter returns stored messages of chats positioned after (afterTS, afterRow) in
-// (ts, rowid) order: the newest `limit` of them, oldest first. more reports that older
-// matching messages were left out. A zero afterTS with afterRow 0 means "from the start".
-func (d *DB) MessagesAfter(ctx context.Context, chats []string, afterTS time.Time, afterRow int64, limit int) ([]model.Event, bool, error) {
+// MessagesAfterRow returns messages of chats stored after rowid row: the newest `limit` of
+// them in storage order (oldest first). more reports that older ones were left out.
+func (d *DB) MessagesAfterRow(ctx context.Context, chats []string, row int64, limit int) ([]model.Event, bool, error) {
 	if len(chats) == 0 || limit <= 0 {
 		return nil, false, nil
 	}
 	ph, args := chatPlaceholders(chats)
-	t := ms(afterTS)
-	if afterTS.IsZero() {
-		t = math.MinInt64
+	return d.newestAscending(ctx, `SELECT `+messageCols+` FROM messages WHERE chat_jid IN (`+ph+`) AND rowid>?
+		ORDER BY rowid DESC LIMIT ?`, append(args, row, limit+1), limit)
+}
+
+// MessagesAfterTime returns messages of chats with a WhatsApp timestamp strictly after ts:
+// the newest `limit` of them in time order (oldest first). more reports that older ones were
+// left out.
+func (d *DB) MessagesAfterTime(ctx context.Context, chats []string, ts time.Time, limit int) ([]model.Event, bool, error) {
+	if len(chats) == 0 || limit <= 0 {
+		return nil, false, nil
 	}
-	q := `SELECT ` + messageCols + ` FROM messages WHERE chat_jid IN (` + ph + `) AND (ts>? OR (ts=? AND rowid>?))
-		ORDER BY ts DESC, rowid DESC LIMIT ?`
-	rows, err := d.R.QueryContext(ctx, q, append(args, t, t, afterRow, limit+1)...)
+	ph, args := chatPlaceholders(chats)
+	return d.newestAscending(ctx, `SELECT `+messageCols+` FROM messages WHERE chat_jid IN (`+ph+`) AND ts>?
+		ORDER BY ts DESC, rowid DESC LIMIT ?`, append(args, ms(ts), limit+1), limit)
+}
+
+// newestAscending runs q (newest first, limit+1 rows) and returns up to limit rows reversed.
+func (d *DB) newestAscending(ctx context.Context, q string, args []any, limit int) ([]model.Event, bool, error) {
+	rows, err := d.R.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, false, err
 	}

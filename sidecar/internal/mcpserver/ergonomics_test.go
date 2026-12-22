@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 )
 
 // Tests for the field-test ergonomics (Task 17): one name for a chat, results that say where
@@ -231,19 +232,19 @@ func TestErgo_SinceCapAndRetention(t *testing.T) {
 	e := newEnv(t)
 	base := time.Now().Add(-2 * time.Hour).Truncate(time.Millisecond)
 	e.saveAt("S0", chatA1, base, false)
-	for i := 1; i <= replayCap+10; i++ {
+	for i := 1; i <= monitor.ReplayCap+10; i++ {
 		e.saveAt(fmt.Sprintf("S%d", i), chatA1, base.Add(time.Duration(i)*time.Second), false)
 	}
 	cs := e.session(e.tokA, true)
 	o := e.open(cs, map[string]any{"project_id": e.p1.ID, "since": "S0"})
-	// The newest replayCap are replayed; the agent fills the gap before them with get_history.
+	// The newest monitor.ReplayCap are replayed; the agent fills the gap before them with get_history.
 	first := fmt.Sprintf("S%d", 11)
-	if o.Replayed != replayCap || !o.Truncated || o.OldestReplayedID != first {
+	if o.Replayed != monitor.ReplayCap || !o.Truncated || o.OldestReplayedID != first {
 		t.Fatalf("open out %+v", o)
 	}
 	var w waitOut
 	decode(t, e.call(cs, "wait_for_messages", map[string]any{"monitor_id": o.MonitorID, "timeout_s": 1}), &w)
-	if len(w.Events) != replayCap || w.Events[0].ID != first || w.Cursor != fmt.Sprintf("S%d", replayCap+10) {
+	if len(w.Events) != monitor.ReplayCap || w.Events[0].ID != first || w.Cursor != fmt.Sprintf("S%d", monitor.ReplayCap+10) {
 		t.Fatalf("got %d events, first %s, cursor %s", len(w.Events), w.Events[0].ID, w.Cursor)
 	}
 
@@ -265,4 +266,31 @@ func TestErgo_ExpiredMonitorSaysHowToResume(t *testing.T) {
 	r := e.call(cs, "wait_for_messages", map[string]any{"monitor_id": "mon_gone", "timeout_s": 1})
 	wantErr(t, r, "monitor not found")
 	wantErr(t, r, "since")
+}
+
+func TestErgo_SinceIDReplaysLateArrivals(t *testing.T) {
+	e := newEnv(t)
+	now := time.Now().Truncate(time.Millisecond)
+	e.saveAt("CUR", chatA1, now, false)
+	e.saveAt("LATE", chatA1, now.Add(-10*time.Minute), false) // older ts, stored after the cursor
+	cs := e.session(e.tokA, true)
+	o := e.open(cs, map[string]any{"project_id": e.p1.ID, "since": "CUR"})
+	var w waitOut
+	decode(t, e.call(cs, "wait_for_messages", map[string]any{"monitor_id": o.MonitorID, "timeout_s": 1}), &w)
+	if got := strings.Join(w.ids(), ","); got != "LATE" || o.Replayed != 1 {
+		t.Fatalf("replayed %s (%+v)", got, o)
+	}
+}
+
+func TestErgo_OldestReplayedIDSkipsFilteredOwn(t *testing.T) {
+	e := newEnv(t)
+	base := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	e.saveAt("S0", chatA1, base, false)
+	e.saveAt("OWN", chatA1, base.Add(time.Second), true)
+	e.saveAt("THEIRS", chatA1, base.Add(2*time.Second), false)
+	cs := e.session(e.tokA, true)
+	o := e.open(cs, map[string]any{"project_id": e.p1.ID, "since": "S0", "include_own": false})
+	if o.Replayed != 1 || o.OldestReplayedID != "THEIRS" {
+		t.Fatalf("open out %+v", o)
+	}
 }

@@ -356,13 +356,13 @@ func TestHub_PrependQueuesBeforeLiveAndDedups(t *testing.T) {
 	id := h.OpenWith("a", "p", Options{ExcludeOwn: true})
 	h.Publish(model.Event{ID: "L1", Chat: "c", Type: "text"}, []string{"p"})
 	h.Publish(model.Event{ID: "R2", Chat: "c", Type: "text"}, []string{"p"}) // also in replay
-	n := h.Prepend(id, []model.Event{
+	q := h.Prepend(id, []model.Event{
 		{ID: "R1", Chat: "c", Type: "text"},
 		{ID: "own", Chat: "c", Type: "text", FromMe: true},
 		{ID: "R2", Chat: "c", Type: "text"},
 	})
-	if n != 1 {
-		t.Fatalf("prepended %d, want 1 (own filtered, R2 already queued)", n)
+	if len(q) != 1 || q[0].ID != "R1" {
+		t.Fatalf("prepended %+v, want only R1 (own filtered, R2 already queued)", q)
 	}
 	b, err := h.Wait(context.Background(), "a", id, time.Millisecond)
 	if err != nil {
@@ -375,7 +375,7 @@ func TestHub_PrependQueuesBeforeLiveAndDedups(t *testing.T) {
 	if strings.Join(got, ",") != "R1,L1,R2" {
 		t.Fatalf("order %v", got)
 	}
-	if h.Prepend("missing", []model.Event{{ID: "x"}}) != 0 {
+	if len(h.Prepend("missing", []model.Event{{ID: "x"}})) != 0 {
 		t.Fatal("prepend to a missing monitor")
 	}
 }
@@ -393,5 +393,62 @@ func TestHub_Cursor(t *testing.T) {
 	h.SetCursor(id, "") // empty never clears a known cursor
 	if c := h.Cursor(id); c != "E9" {
 		t.Fatalf("cursor after empty set %q", c)
+	}
+}
+
+func TestHub_ReplayedThenPublishedDeliveredOnce(t *testing.T) {
+	h, clk := newHub()
+	id := h.Open("a", "p")
+	x := model.Event{ID: "X", Chat: "c", Type: "text"}
+	h.Prepend(id, []model.Event{x})
+	h.Publish(x, []string{"p"}) // saved before the replay read, published after it
+	h.Publish(x, []string{"p"}) // a genuine second publish (e.g. re-sent) is delivered
+	b, err := h.Wait(context.Background(), "a", id, time.Millisecond)
+	if err != nil || len(b.Events) != 2 {
+		t.Fatalf("got %+v %v, want X twice (replay + second publish)", b.Events, err)
+	}
+	// The replayed key expires: after ReplayDedupTTL a publish is delivered again.
+	h.Prepend(id, []model.Event{{ID: "Y", Chat: "c", Type: "text"}})
+	clk.Add(ReplayDedupTTL + time.Second)
+	h.Publish(model.Event{ID: "Y", Chat: "c", Type: "text"}, []string{"p"})
+	b, _ = h.Wait(context.Background(), "a", id, time.Millisecond)
+	if len(b.Events) != 2 {
+		t.Fatalf("after TTL got %d events, want 2", len(b.Events))
+	}
+}
+
+func TestHub_ReplayDedupBounded(t *testing.T) {
+	h, _ := newHub()
+	id := h.Open("a", "p")
+	var evs []model.Event
+	for i := 0; i < ReplayDedupMax+50; i++ {
+		evs = append(evs, model.Event{ID: fmt.Sprintf("E%d", i), Chat: "c", Type: "text"})
+	}
+	h.Prepend(id, evs)
+	h.mu.Lock()
+	n := len(h.mons[id].replayed)
+	h.mu.Unlock()
+	if n > ReplayDedupMax {
+		t.Fatalf("replayed set has %d keys, max %d", n, ReplayDedupMax)
+	}
+}
+
+func TestHub_ReplayCapLeavesRoomForLive(t *testing.T) {
+	if ReplayCap >= BufferSize {
+		t.Fatalf("ReplayCap %d must leave room below BufferSize %d", ReplayCap, BufferSize)
+	}
+	h := New(nil)
+	id := h.Open("a", "p")
+	var evs []model.Event
+	for i := 0; i < ReplayCap; i++ {
+		evs = append(evs, model.Event{ID: fmt.Sprintf("R%d", i), Chat: "c", Type: "text"})
+	}
+	h.Prepend(id, evs)
+	for i := 0; i < BufferSize-ReplayCap-1; i++ {
+		h.Publish(model.Event{ID: fmt.Sprintf("L%d", i), Chat: "c", Type: "text"}, []string{"p"})
+	}
+	b, _ := h.Wait(context.Background(), "a", id, time.Millisecond)
+	if b.Dropped != 0 || b.Events[0].ID != "R0" {
+		t.Fatalf("dropped %d, first %s", b.Dropped, b.Events[0].ID)
 	}
 }

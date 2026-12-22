@@ -35,8 +35,6 @@ const (
 	maxInlineImage = 5 << 20
 	historyDefault = 50
 	historyMax     = 100
-	// replayCap bounds how many stored events open_monitor(since) replays.
-	replayCap = 500
 )
 
 // Error messages shown to agents. They never contain message content.
@@ -412,7 +410,7 @@ func (s *Server) registerTools(ms *mcp.Server) {
 		`{"client":"claude-code","purpose":"answer customer questions in the Acme project"}`, ro), tool(s, "hello", s.hello))
 	mcp.AddTool(ms, add("list_projects", "List your projects and their member chats. Use a member's chat value as is wherever a tool takes chat.",
 		`{}`, ro), tool(s, "list_projects", s.listProjects))
-	mcp.AddTool(ms, add("open_monitor", "Open a monitor on a project; then loop wait_for_messages. since replays stored messages after a message id or RFC 3339 time first (messages and reactions; edits and deletions show as the current state of their message), capped at 500. include_own=false hides messages sent from this account.",
+	mcp.AddTool(ms, add("open_monitor", "Open a monitor on a project; then loop wait_for_messages. since replays stored messages first: those stored after a message id (e.g. your last cursor) or with a timestamp after an RFC 3339 time, capped at 400 (truncated: fill the gap with get_history). Replay covers new messages and reactions only; edits and deletions of messages from before since are not replayed (a replayed message shows its current text). An edit or deletion id used as since resolves to the edited message's own row. include_own=false hides messages sent from this account.",
 		`{"project_id":"prj_…","since":"3EB0…","include_own":false}`, nil), tool(s, "open_monitor", s.openMonitor))
 	mcp.AddTool(ms, add("wait_for_messages", "Long-poll a monitor for new events (default 25 s, max 55 s). Returns cursor, the last delivered event id. Monitors idle for 10 minutes are closed: reopen with open_monitor since=<cursor>.",
 		`{"monitor_id":"mon_…","timeout_s":25}`, ro), tool(s, "wait_for_messages", s.waitForMessages))
@@ -519,7 +517,7 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 	since := strings.TrimSpace(in.Since)
 	var chats []string
 	var afterTS time.Time
-	var afterRow int64
+	afterRow := int64(-1) // -1: time cursor
 	out := monitorOut{}
 	if since != "" {
 		chats, err = s.projectChats(c.ctx, pid)
@@ -527,7 +525,7 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 			return nil, monitorOut{}, err
 		}
 		if t, perr := time.Parse(time.RFC3339Nano, since); perr == nil {
-			afterTS, afterRow = t, store.AfterAllRows
+			afterTS = t
 			if t.Before(s.d.Clock().Add(-s.d.Store.MessageRetention(c.ctx))) {
 				out.Truncated = true // older messages may already be gone
 			}
@@ -535,7 +533,9 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 			if len(since) > maxIDLen {
 				return nil, monitorOut{}, failed(msgUnknownSince)
 			}
-			afterTS, afterRow, err = s.d.Store.MessagePosition(c.ctx, since, chats)
+			// An id cursor positions by storage order, so a message that arrived after the
+			// cursor with an older WhatsApp timestamp is still replayed.
+			afterRow, err = s.d.Store.MessageRowID(c.ctx, since, chats)
 			if errors.Is(err, store.ErrNotFound) {
 				return nil, monitorOut{}, failed(msgUnknownSince)
 			}
@@ -551,9 +551,16 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 		c.note("include_own=false")
 	}
 	if since != "" {
-		// Opened first, then read: a message arriving meanwhile is buffered live and the
-		// replayed copy of it is skipped by Prepend, so nothing falls in between.
-		evs, more, err := s.d.Store.MessagesAfter(c.ctx, chats, afterTS, afterRow, replayCap)
+		// Opened first, then read: a message arriving meanwhile is buffered live (Prepend skips
+		// its replayed copy) or, if it was stored before the read and published after it, the
+		// hub drops the late live copy (replayed-key de-dup), so nothing is lost or doubled.
+		var evs []model.Event
+		var more bool
+		if afterRow >= 0 {
+			evs, more, err = s.d.Store.MessagesAfterRow(c.ctx, chats, afterRow, monitor.ReplayCap)
+		} else {
+			evs, more, err = s.d.Store.MessagesAfterTime(c.ctx, chats, afterTS, monitor.ReplayCap)
+		}
 		if err != nil {
 			s.d.Hub.Close(id)
 			return nil, monitorOut{}, err
@@ -564,10 +571,11 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 				inScope = append(inScope, ev)
 			}
 		}
-		if len(inScope) > 0 {
-			out.OldestReplayedID = inScope[0].ID
+		queued := s.d.Hub.Prepend(id, inScope)
+		if len(queued) > 0 {
+			out.OldestReplayedID = queued[0].ID
 		}
-		out.Replayed = s.d.Hub.Prepend(id, inScope)
+		out.Replayed = len(queued)
 		out.Truncated = out.Truncated || more
 		c.note("replayed=%d", out.Replayed)
 		c.note("truncated=%t", out.Truncated)
