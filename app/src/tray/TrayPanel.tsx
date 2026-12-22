@@ -13,11 +13,12 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Spinner } from "@astryxdesign/core/Spinner";
-import { OctagonPause, Play } from "lucide-react";
+import { Moon, OctagonPause, Play } from "lucide-react";
 
-import { api, USER_ACTOR, type Agent, type AuditEntry, type LimitWindow, type LimitsUsage, type MonitorInfo, type Project, type Status, type WaState } from "../api";
+import { api, USER_ACTOR, type QuietHoursState, type Agent, type AuditEntry, type LimitWindow, type LimitsUsage, type MonitorInfo, type Project, type Status, type WaState } from "../api";
 import { payload, subscribe } from "../events";
 import { jobsLine, type Jobs } from "./jobs";
+import { quietLine } from "./quiet";
 import { usePrefs } from "../prefs";
 import { shell, type ShellState } from "../shell";
 import { ConnectionDot } from "../components/common";
@@ -155,6 +156,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
   const [recent, setRecent] = useState<AuditEntry[] | null>(null);
   const [confirmResume, setConfirmResume] = useState(false);
   const [jobs, setJobs] = useState<Jobs>({ running: 0, queued: 0 });
+  const [queued, setQueued] = useState(0);
   const requests = useConnectRequests();
 
   // Transcription jobs (extension); a sidecar without the extension just leaves the line off.
@@ -201,13 +203,30 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
     }
   }, [onApiError]);
 
+  const loadQueued = useCallback(async () => {
+    try {
+      setQueued((await api.sendQueue()).length);
+    } catch {
+      // keep the last value
+    }
+  }, []);
+
   useEffect(() => {
     void loadAll();
     void loadJobs();
+    void loadQueued();
     return subscribe((ev) => {
       if (ev.event === "open") {
         void loadAll();
         void loadJobs();
+        void loadQueued();
+      } else if (ev.event === "quiet") {
+        const p = payload<QuietHoursState>(ev);
+        if (p?.state) setStatus((s) => (s ? { ...s, quiet: p.state } : s));
+        if (p) setQueued(p.pending);
+      } else if (ev.event === "send_queue") {
+        const p = payload<{ count: number }>(ev);
+        if (p) setQueued(p.count);
       } else if (ev.event === "jobs") {
         const p = payload<Jobs>(ev);
         if (p) setJobs(p);
@@ -229,7 +248,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
         void loadUsage(); // limits may have changed
       }
     });
-  }, [loadAll, loadUsage, loadNames, loadJobs]);
+  }, [loadAll, loadUsage, loadNames, loadJobs, loadQueued]);
 
   // The panel is only useful while open: refresh on focus, poll the send windows while focused.
   useEffect(() => {
@@ -267,6 +286,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
   const resultLabel = (r: string) => (i18n.exists(`audit.results.${r}`) ? t(`audit.results.${r}`) : r);
 
   const jobsText = jobsLine(jobs, t);
+  const quietText = quietLine(status?.quiet, t, lang);
   const kill = status?.kill ?? false;
   const state = status?.state;
 
@@ -329,6 +349,16 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
                 )}
               </VStack>
             </div>
+
+            {quietText && (
+              <HStack gap={1.5} vAlign="center">
+                <Icon icon={Moon} size="sm" />
+                <StackItem size="fill">
+                  <Text weight="medium">{quietText}</Text>
+                </StackItem>
+                {queued > 0 && <Badge label={t("tray.quietQueued", { count: queued })} variant="info" />}
+              </HStack>
+            )}
 
             {jobsText && (
               <HStack>

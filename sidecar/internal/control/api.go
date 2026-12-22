@@ -27,6 +27,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/quiet"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -93,6 +94,11 @@ type Deps struct {
 	Shutdown func()
 	// Keywords receives keyword configuration changes (nil: stored only).
 	Keywords KeywordsSink
+	// QuietChanged runs after the quiet hours configuration changed (the app wakes the send
+	// queue). nil: nothing.
+	QuietChanged func()
+	// Clock defaults to time.Now.
+	Clock func() time.Time
 }
 
 // API is the control HTTP handler. Use New; call Close on shutdown.
@@ -107,13 +113,15 @@ type API struct {
 	mu             sync.Mutex
 	connectedSince *time.Time
 	lastQR         string
+	lastQuietOpen  *bool // last published quiet hours state (TickQuiet)
 
 	mcpPort atomic.Int32
 
-	stateCh chan wa.State
-	stop    chan struct{}
-	once    sync.Once
-	wg      sync.WaitGroup
+	stateCh    chan wa.State
+	expiryWake chan struct{} // RunExpiry: a time limit changed
+	stop       chan struct{}
+	once       sync.Once
+	wg         sync.WaitGroup
 }
 
 // New builds the API and starts its fan-out goroutines (state, QR).
@@ -130,7 +138,10 @@ func New(d Deps) *API {
 	if d.Dropped == nil {
 		d.Dropped = func() uint64 { return 0 }
 	}
-	a := &API{d: d, bus: newBus(), qrb: newBus(), stateCh: make(chan wa.State, 1), stop: make(chan struct{})}
+	if d.Clock == nil {
+		d.Clock = time.Now
+	}
+	a := &API{d: d, bus: newBus(), qrb: newBus(), stateCh: make(chan wa.State, 1), expiryWake: make(chan struct{}, 1), stop: make(chan struct{})}
 	if d.WA.State() == wa.Connected {
 		now := time.Now()
 		a.connectedSince = &now
@@ -366,6 +377,7 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/agents", a.listAgents)
 	m.HandleFunc("POST /api/agents", a.createAgent)
 	m.HandleFunc("POST /api/agents/{id}/revoke", a.revokeAgent)
+	m.HandleFunc("PUT /api/agents/{id}/expiry", a.setAgentExpiry)
 	m.HandleFunc("GET /api/connect-requests", a.listConnect)
 	m.HandleFunc("POST /api/connect-requests/{id}/approve", a.approveConnect)
 	m.HandleFunc("POST /api/connect-requests/{id}/deny", a.denyConnect)
@@ -377,6 +389,10 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/kill", a.kill)
 	m.HandleFunc("GET /api/events", a.events)
 	m.HandleFunc("POST /api/risk-ack", a.riskAck)
+	m.HandleFunc("GET /api/quiet-hours", a.getQuiet)
+	m.HandleFunc("PUT /api/quiet-hours", a.putQuiet)
+	m.HandleFunc("GET /api/send-queue", a.listQueue)
+	m.HandleFunc("POST /api/send-queue/{id}/cancel", a.cancelQueued)
 	m.HandleFunc("POST /api/shutdown", a.shutdown)
 	a.extensionRoutes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
@@ -419,6 +435,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		"version":         a.d.Version,
 		"risk_ack":        ack != "",
 		"mcp_port":        int(a.mcpPort.Load()),
+		"quiet":           quiet.Load(r.Context(), a.d.Store).StateAt(a.now()),
 	})
 }
 
@@ -766,6 +783,9 @@ type agentJSON struct {
 	Auth string `json:"auth"`
 	// Client is the name the client reported when it asked to connect (untrusted text).
 	Client string `json:"client"`
+	// ExpiresAt is when access ends (null = no limit). A revoked agent whose revoked_at is not
+	// before expires_at ran out of time.
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 func toAgentJSON(ag store.Agent) agentJSON {
@@ -777,7 +797,7 @@ func toAgentJSON(ag store.Agent) agentJSON {
 	if auth == store.AuthToken {
 		auth = "manual"
 	}
-	return agentJSON{ag.ID, ag.Name, ag.CanWrite, ag.CreatedAt, ag.RevokedAt, pids, auth, ag.Client}
+	return agentJSON{ag.ID, ag.Name, ag.CanWrite, ag.CreatedAt, ag.RevokedAt, pids, auth, ag.Client, ag.ExpiresAt}
 }
 
 func (a *API) listAgents(w http.ResponseWriter, r *http.Request) {
@@ -796,11 +816,12 @@ func (a *API) listAgents(w http.ResponseWriter, r *http.Request) {
 func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var in struct {
-		Name       string   `json:"name"`
-		ProjectIDs []string `json:"project_ids"`
-		CanWrite   bool     `json:"can_write"`
+		Name       string     `json:"name"`
+		ProjectIDs []string   `json:"project_ids"`
+		CanWrite   bool       `json:"can_write"`
+		ExpiresAt  *time.Time `json:"expires_at"`
 	}
-	if !decode(w, r, &in) {
+	if !decode(w, r, &in) || !a.validExpiry(w, in.ExpiresAt) {
 		return
 	}
 	name, pids, ok := a.validateGrant(w, r, in.Name, in.ProjectIDs)
@@ -813,7 +834,11 @@ func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, err, "create agent")
 		return
 	}
-	a.audit(ctx, "agent.create", ag.ID, "ok", fmt.Sprintf("name=%s can_write=%t projects=%s", ag.Name, ag.CanWrite, strings.Join(ag.ProjectIDs, ",")))
+	if err := a.limitAgent(ctx, &ag, in.ExpiresAt); err != nil {
+		a.internal(w, err, "set agent expiry")
+		return
+	}
+	a.audit(ctx, "agent.create", ag.ID, "ok", fmt.Sprintf("name=%s can_write=%t projects=%s expires_at=%s", ag.Name, ag.CanWrite, strings.Join(ag.ProjectIDs, ","), expiryText(ag.ExpiresAt)))
 	// The plain token is returned here and only here; the DB keeps its SHA-256.
 	writeJSON(w, http.StatusCreated, map[string]any{"agent": toAgentJSON(ag), "token": tok})
 }
@@ -928,11 +953,12 @@ func (a *API) approveConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name       string   `json:"name"`
-		ProjectIDs []string `json:"project_ids"`
-		CanWrite   bool     `json:"can_write"`
+		Name       string     `json:"name"`
+		ProjectIDs []string   `json:"project_ids"`
+		CanWrite   bool       `json:"can_write"`
+		ExpiresAt  *time.Time `json:"expires_at"`
 	}
-	if !decode(w, r, &in) {
+	if !decode(w, r, &in) || !a.validExpiry(w, in.ExpiresAt) {
 		return
 	}
 	name, pids, ok := a.validateGrant(w, r, in.Name, in.ProjectIDs)
@@ -948,7 +974,13 @@ func (a *API) approveConnect(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	a.audit(r.Context(), "connect.approve", ag.ID, "ok", fmt.Sprintf("request=%s client=%q name=%s can_write=%t projects=%s", id, client, ag.Name, ag.CanWrite, strings.Join(ag.ProjectIDs, ",")))
+	// The limit is checked on every use of the agent's tokens, so it applies even to a device
+	// client that polled in between.
+	if err := a.limitAgent(r.Context(), &ag, in.ExpiresAt); err != nil {
+		a.internal(w, err, "set agent expiry")
+		return
+	}
+	a.audit(r.Context(), "connect.approve", ag.ID, "ok", fmt.Sprintf("request=%s client=%q name=%s can_write=%t projects=%s expires_at=%s", id, client, ag.Name, ag.CanWrite, strings.Join(ag.ProjectIDs, ","), expiryText(ag.ExpiresAt)))
 	writeJSON(w, http.StatusOK, map[string]any{"agent": toAgentJSON(ag)})
 }
 
@@ -981,6 +1013,8 @@ func (a *API) revokeAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	a.d.Hub.CloseAgent(id)
 	a.audit(r.Context(), "agent.revoke", id, "ok", "")
+	a.dropAgentSends(r.Context(), id, "agent revoked")
+	a.bus.pub(sseMsg{"agents", map[string]string{"changed": id}})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

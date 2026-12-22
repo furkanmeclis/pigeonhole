@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ func TestOpen_PragmasAndMigrate(t *testing.T) {
 	if err := db.R.QueryRow(`PRAGMA foreign_keys`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("reader foreign_keys=%d err=%v", n, err)
 	}
-	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&n); err != nil || n != 5 {
+	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&n); err != nil || n != latestMigration(t) {
 		t.Fatalf("schema_version=%d err=%v", n, err)
 	}
 	for _, f := range []string{p, p + "-wal", p + "-shm"} {
@@ -73,14 +74,14 @@ func TestOpen_BackupBeforeMigrate(t *testing.T) {
 	}
 
 	old := migrationFS
-	migrationFS = fstest.MapFS{
-		"migrations/001_init.sql":             {Data: mustRead(t, old, "migrations/001_init.sql")},
-		"migrations/002_audit_no_replace.sql": {Data: mustRead(t, old, "migrations/002_audit_no_replace.sql")},
-		"migrations/003_oauth.sql":            {Data: mustRead(t, old, "migrations/003_oauth.sql")},
-		"migrations/004_oauth_reuse.sql":      {Data: mustRead(t, old, "migrations/004_oauth_reuse.sql")},
-		"migrations/005_transcripts.sql":      {Data: mustRead(t, old, "migrations/005_transcripts.sql")},
-		"migrations/006_fake.sql":             {Data: []byte(`CREATE TABLE fake(x INTEGER);`)},
+	latest := latestMigration(t)
+	fake := fstest.MapFS{}
+	ents, _ := fs.ReadDir(old, "migrations")
+	for _, e := range ents {
+		fake["migrations/"+e.Name()] = &fstest.MapFile{Data: mustRead(t, old, "migrations/"+e.Name())}
 	}
+	fake[fmt.Sprintf("migrations/%03d_fake.sql", latest+1)] = &fstest.MapFile{Data: []byte(`CREATE TABLE fake(x INTEGER);`)}
+	migrationFS = fake
 	t.Cleanup(func() { migrationFS = old })
 	db, err = Open(context.Background(), p)
 	if err != nil {
@@ -92,7 +93,7 @@ func TestOpen_BackupBeforeMigrate(t *testing.T) {
 		t.Fatalf("want 1 backup, got %d", len(es))
 	}
 	var v int
-	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 6 {
+	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != latest+1 {
 		t.Fatalf("version=%d err=%v", v, err)
 	}
 }
@@ -158,4 +159,13 @@ func TestAudit_InsertOrReplaceBlocked(t *testing.T) {
 	if _, err := db.W.Exec(`INSERT INTO audit(ts,actor,action) VALUES (3,'b','z')`); err != nil {
 		t.Fatalf("normal insert must still work: %v", err)
 	}
+}
+
+func latestMigration(t *testing.T) int {
+	t.Helper()
+	ms, err := loadMigrations()
+	if err != nil || len(ms) == 0 {
+		t.Fatal(err)
+	}
+	return ms[len(ms)-1].version
 }

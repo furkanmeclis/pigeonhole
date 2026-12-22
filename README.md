@@ -64,6 +64,8 @@ lets through only what you allow.
 - **Privacy and alerts.** Masking of sensitive data in what agents read, and keyword alerts for
   messages you want to know about. Both are off until you turn them on in Settings. See
   [Privacy and alerts](#privacy-and-alerts).
+- **Quiet hours.** A weekly schedule of when agents may send, with an optional queue that
+  sends held messages when sending opens. Off by default. See [Quiet hours](#quiet-hours).
 - **Extensions (optional).** Voice and video transcription on your Mac, with tools you install.
   Off until you turn it on. See [Extensions](#extensions).
 
@@ -220,7 +222,7 @@ MCP server configuration lives.
 
 | Tool                | What it does                                                                    |
 |---------------------|---------------------------------------------------------------------------------|
-| `hello`             | Introduce the session (required first call). Returns projects, write permission and limits. |
+| `hello`             | Introduce the session (required first call). Returns projects, write permission, limits and the quiet hours state (`quiet_hours`: `open`, `until`). |
 | `list_projects`     | List the agent's projects and their member chats. Each member has a `chat` value that every other tool accepts as is. |
 | `open_monitor`      | Open a monitor on a project and return a `monitor_id`. Optional `since` first replays stored messages: those stored after a message id (such as the last `cursor`) or timestamped after an RFC 3339 time, up to 400; optional `include_own: false` hides messages sent from the linked account; optional `alerts_only: true` delivers only messages that matched a keyword alert (and history events). |
 | `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s). Returns a `cursor` (the last delivered event id). |
@@ -303,6 +305,39 @@ Settings → Alerts. Words or phrases you want to know about, such as "urgent" o
   never the message, at most one per chat per minute. Messages from a history sync are marked
   but do not notify.
 - **Audit.** Each live match writes a `keyword.alert` row with the keyword ids only.
+
+## Quiet hours
+
+Settings → Quiet hours. Off by default. A weekly schedule decides when agents may send messages,
+reactions, media and read receipts. Reading is never affected.
+
+- **Schedule.** Per weekday, up to 6 ranges (`HH:MM`–`HH:MM`) in the local time zone of the
+  computer Pigeonhole runs on. A range that ends before it starts runs past midnight
+  (`22:00`–`07:00`; `20:00`–`00:00` ends at midnight). Ranges may not overlap, also across
+  midnight and from Sunday into Monday. Presets ("Weekdays 09:00–18:00", "Every day
+  08:00–22:00") and "copy this day to all days" fill the week; a summary line says in plain
+  words what the schedule means.
+- **Meaning.** One switch: "agents may send only inside these hours" (the default) or "agents may
+  not send inside these hours".
+- **When sending is closed.** `send_message`, `send_reaction`, `send_media` and `mark_read` are
+  refused with an error that says when sending reopens (RFC 3339 and the local time). The
+  permission gate, write permission and the kill switch are checked first, as always.
+- **Queue (option, off by default).** Instead of refusing, a send is queued and the tool answers
+  `queued: true` with `queue_id` and `sends_at`. When sending opens, queued sends go out oldest
+  first, each checked again like a live send: agent still connected and read+write, chat still in
+  its projects, kill switch, rate limits (a rate-limited send waits for the next pass). A send
+  that fails a check is dropped. Queued sends survive a restart (a send that was being sent when
+  the app stopped is never sent twice; it is dropped), expire after 72 hours, are capped at 20
+  per agent and 100 in all, and can be cancelled in Settings. Revoking an agent drops its
+  queued sends.
+- **Audit.** `queue.add`, `queue.sent`, `queue.cancel`, `queue.expire` and `queue.fail` rows
+  record who, which chat and which tool, never the content. The content is stored only while a
+  send waits and is wiped once it is final.
+- **For agents.** `hello` returns `quiet_hours` (`enabled`, `open`, `until`, `mode`, `queue`) and
+  lists `quiet_hours` under `features` while it is on.
+- **Tray.** The tray popover shows "Quiet hours until 09:00" while sending is closed, with the
+  number of queued sends.
+- If the setting cannot be read, sending stays closed until the schedule is saved again.
 
 ## Extensions
 

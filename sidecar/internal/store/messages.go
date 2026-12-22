@@ -443,6 +443,10 @@ func (d *DB) Retain(ctx context.Context, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE ts<?`, msgCut); err != nil {
 		return err
 	}
+	// Finished queued sends (no content left) go with the audit log they are recorded in.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM send_queue WHERE status NOT IN ('pending','sending') AND updated_at<?`, auditCut); err != nil {
+		return err
+	}
 	const setFlag = `INSERT INTO settings(key,value) VALUES ('retention_running',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`
 	if _, err := tx.ExecContext(ctx, setFlag, "1"); err != nil {
 		return err

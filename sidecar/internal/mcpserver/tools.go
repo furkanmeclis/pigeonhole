@@ -23,6 +23,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/quiet"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -59,6 +60,8 @@ type toolErr struct {
 	msg    string // shown to the agent
 	audit  string // audit detail reason ("" = msg)
 	denied bool
+	// retry: the refusal is temporary (rate limit, quiet hours); a queued send stays queued.
+	retry bool
 }
 
 func (e *toolErr) Error() string { return e.msg }
@@ -355,6 +358,8 @@ type helloOut struct {
 	// Notes explain what active extensions and features change in what the agent reads;
 	// omitted when none.
 	Notes []string `json:"notes,omitempty"`
+	// QuietHours is the owner's quiet hours now: whether agents may send, and until when.
+	QuietHours quiet.State `json:"quiet_hours"`
 }
 
 type emptyIn struct{}
@@ -469,6 +474,7 @@ type sendMessageIn struct {
 type sentOut struct {
 	Chat      string `json:"chat"`
 	MessageID string `json:"message_id"`
+	heldOut
 }
 
 // actOut is the result of an action on an existing message.
@@ -476,6 +482,15 @@ type actOut struct {
 	OK        bool   `json:"ok"`
 	Chat      string `json:"chat"`
 	MessageID string `json:"message_id"`
+	heldOut
+}
+
+// heldOut is set when quiet hours held the send back in the queue: it goes out at sends_at
+// (re-checked then) unless the owner cancels it.
+type heldOut struct {
+	Queued  bool       `json:"queued,omitempty"`
+	QueueID string     `json:"queue_id,omitempty"`
+	SendsAt *time.Time `json:"sends_at,omitempty"`
 }
 
 type reactionIn struct {
@@ -521,13 +536,13 @@ func (s *Server) registerTools(ms *mcp.Server) {
 		`{"message_id":"3EB0…"}`, ro), tool(s, "get_transcript", s.getTranscript))
 	mcp.AddTool(ms, add("transcribe", "Queue transcription of an older voice, audio or video message. The result arrives on your monitor as a transcript event. Max 10 per hour.",
 		`{"message_id":"3EB0…"}`, nil), tool(s, "transcribe", s.transcribe))
-	mcp.AddTool(ms, add("send_message", "Send a text message (optionally as a reply). Returns the chat and the new message id. Rate limited.",
+	mcp.AddTool(ms, add("send_message", "Send a text message (optionally as a reply). Returns the chat and the new message id. Rate limited."+quietHint,
 		`{"chat":"+905321234567","text":"Hi","reply_to":"3EB0…"}`, nil), tool(s, "send_message", s.sendMessage))
-	mcp.AddTool(ms, add("send_reaction", "React to a message with an emoji (empty emoji removes). chat is optional; if given it must be the message's chat. Rate limited.",
+	mcp.AddTool(ms, add("send_reaction", "React to a message with an emoji (empty emoji removes). chat is optional; if given it must be the message's chat. Rate limited."+quietHint,
 		`{"chat":"+905321234567","message_id":"3EB0…","emoji":"👍"}`, nil), tool(s, "send_reaction", s.sendReaction))
-	mcp.AddTool(ms, add("send_media", "Send an image, video, audio or document from base64 data or a file in the outbox. Returns the chat and the new message id. Rate limited.",
+	mcp.AddTool(ms, add("send_media", "Send an image, video, audio or document from base64 data or a file in the outbox. Returns the chat and the new message id. Rate limited."+quietHint,
 		`{"chat":"120363000000000001@g.us","path":"report.pdf","caption":"Weekly report"}`, nil), tool(s, "send_media", s.sendMedia))
-	mcp.AddTool(ms, add("mark_read", "Send a read receipt for a message. Only when explicitly appropriate. chat is optional; if given it must be the message's chat.",
+	mcp.AddTool(ms, add("mark_read", "Send a read receipt for a message. Only when explicitly appropriate. chat is optional; if given it must be the message's chat."+quietHint,
 		`{"chat":"+905321234567","message_id":"3EB0…"}`, nil), tool(s, "mark_read", s.markRead))
 }
 
@@ -583,6 +598,11 @@ func (s *Server) hello(c *call, in helloIn) (*mcp.CallToolResult, helloOut, erro
 	if s.d.Keywords != nil && s.d.Keywords.Active(ids) {
 		out.Features = append(out.Features, "keyword_alerts")
 		out.Notes = append(out.Notes, alerts.Note)
+	}
+	out.QuietHours = s.QuietState(c.ctx)
+	if out.QuietHours.Enabled {
+		out.Features = append(out.Features, "quiet_hours")
+		out.Notes = append(out.Notes, quietNote)
 	}
 	return nil, out, nil
 }
@@ -1072,7 +1092,7 @@ func (s *Server) allow(c *call, chat types.JID) error {
 		if secs < 1 {
 			secs = 1
 		}
-		return denied(fmt.Sprintf("rate limited (%s), retry after %ds", rl.Scope, secs))
+		return &toolErr{msg: fmt.Sprintf("rate limited (%s), retry after %ds", rl.Scope, secs), denied: true, retry: true}
 	default:
 		return err
 	}
@@ -1083,6 +1103,9 @@ func (s *Server) allow(c *call, chat types.JID) error {
 func (s *Server) recheckWrite(c *call, chat types.JID, target *model.Event) error {
 	if s.d.Limiter.Killed() {
 		return denied(msgKillSwitch)
+	}
+	if err := s.quietClosed(c); err != nil {
+		return err
 	}
 	if err := s.refreshAgent(c); err != nil {
 		return err
@@ -1187,20 +1210,28 @@ func (s *Server) sendMessage(c *call, in sendMessageIn) (*mcp.CallToolResult, se
 	if n > maxText {
 		return nil, sentOut{}, failed("text too long (max 4096)")
 	}
-	var id string
-	err = s.paced(c, "send_message", chat, reply, true, func() error {
-		var err error
-		id, err = s.d.Sender.SendText(c.ctx, chat, in.Text, reply)
-		if err != nil {
-			return sendErr(err)
-		}
-		return nil
-	})
+	if q, err := s.holdForQuiet(c, "send_message", chat, queuedPayload{Text: in.Text, ReplyTo: eventID(reply)}); q != nil || err != nil {
+		return nil, sentOut{Chat: chat.String(), heldOut: q.out()}, err
+	}
+	id, err := s.deliverText(c, chat, in.Text, reply)
 	if err != nil {
 		return nil, sentOut{}, err
 	}
 	c.note("sent=%s", id)
 	return nil, sentOut{Chat: chat.String(), MessageID: id}, nil
+}
+
+func (s *Server) deliverText(c *call, chat types.JID, text string, reply *model.Event) (string, error) {
+	var id string
+	err := s.paced(c, "send_message", chat, reply, true, func() error {
+		var err error
+		id, err = s.d.Sender.SendText(c.ctx, chat, text, reply)
+		if err != nil {
+			return sendErr(err)
+		}
+		return nil
+	})
+	return id, err
 }
 
 // validEmoji accepts "" (remove) or a short non-ASCII-letter sequence.
@@ -1245,16 +1276,22 @@ func (s *Server) sendReaction(c *call, in reactionIn) (*mcp.CallToolResult, actO
 		return nil, actOut{}, failed("invalid emoji")
 	}
 	c.note("remove=%t", in.Emoji == "")
-	err = s.paced(c, "send_reaction", chat, &ev, false, func() error {
-		if err := s.d.Sender.SendReaction(c.ctx, ev, in.Emoji); err != nil {
+	if q, err := s.holdForQuiet(c, "send_reaction", chat, queuedPayload{MessageID: ev.ID, Emoji: in.Emoji}); q != nil || err != nil {
+		return nil, actOut{OK: q != nil, Chat: chat.String(), MessageID: ev.ID, heldOut: q.out()}, err
+	}
+	if err := s.deliverReaction(c, chat, ev, in.Emoji); err != nil {
+		return nil, actOut{}, err
+	}
+	return nil, actOut{OK: true, Chat: chat.String(), MessageID: ev.ID}, nil
+}
+
+func (s *Server) deliverReaction(c *call, chat types.JID, ev model.Event, emoji string) error {
+	return s.paced(c, "send_reaction", chat, &ev, false, func() error {
+		if err := s.d.Sender.SendReaction(c.ctx, ev, emoji); err != nil {
 			return sendErr(err)
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, actOut{}, err
-	}
-	return nil, actOut{OK: true, Chat: chat.String(), MessageID: ev.ID}, nil
 }
 
 func mediaErr(err error) error {
@@ -1334,20 +1371,29 @@ func (s *Server) sendMedia(c *call, in sendMediaIn) (*mcp.CallToolResult, sentOu
 	c.note("kind=%s", kind)
 	c.note("size=%d", len(data))
 	c.note("caption_len=%d", utf8.RuneCountInString(in.Caption))
-	var id string
-	err = s.paced(c, "send_media", chat, reply, true, func() error {
-		var err error
-		id, err = s.d.Sender.SendMedia(c.ctx, chat, data, kind, mimeType, in.Caption, reply)
-		if err != nil {
-			return sendErr(err)
-		}
-		return nil
-	})
+	p := queuedPayload{Data: data, Kind: kind, Mime: mimeType, Caption: in.Caption, ReplyTo: eventID(reply)}
+	if q, err := s.holdForQuiet(c, "send_media", chat, p); q != nil || err != nil {
+		return nil, sentOut{Chat: chat.String(), heldOut: q.out()}, err
+	}
+	id, err := s.deliverMedia(c, chat, p, reply)
 	if err != nil {
 		return nil, sentOut{}, err
 	}
 	c.note("sent=%s", id)
 	return nil, sentOut{Chat: chat.String(), MessageID: id}, nil
+}
+
+func (s *Server) deliverMedia(c *call, chat types.JID, p queuedPayload, reply *model.Event) (string, error) {
+	var id string
+	err := s.paced(c, "send_media", chat, reply, true, func() error {
+		var err error
+		id, err = s.d.Sender.SendMedia(c.ctx, chat, p.Data, p.Kind, p.Mime, p.Caption, reply)
+		if err != nil {
+			return sendErr(err)
+		}
+		return nil
+	})
+	return id, err
 }
 
 func (s *Server) markRead(c *call, in messageIn) (*mcp.CallToolResult, actOut, error) {
@@ -1376,11 +1422,21 @@ func (s *Server) markRead(c *call, in messageIn) (*mcp.CallToolResult, actOut, e
 	if s.d.Limiter.Killed() {
 		return nil, actOut{}, denied(msgKillSwitch)
 	}
-	if err := s.finalChecks(c, "mark_read", chat, &ev); err != nil {
+	if q, err := s.holdForQuiet(c, "mark_read", chat, queuedPayload{MessageID: ev.ID}); q != nil || err != nil {
+		return nil, actOut{OK: q != nil, Chat: chat.String(), MessageID: ev.ID, heldOut: q.out()}, err
+	}
+	if err := s.deliverRead(c, chat, ev); err != nil {
 		return nil, actOut{}, err
 	}
-	if err := s.d.Sender.MarkRead(c.ctx, ev); err != nil {
-		return nil, actOut{}, sendErr(err)
-	}
 	return nil, actOut{OK: true, Chat: chat.String(), MessageID: ev.ID}, nil
+}
+
+func (s *Server) deliverRead(c *call, chat types.JID, ev model.Event) error {
+	if err := s.finalChecks(c, "mark_read", chat, &ev); err != nil {
+		return err
+	}
+	if err := s.d.Sender.MarkRead(c.ctx, ev); err != nil {
+		return sendErr(err)
+	}
+	return nil
 }

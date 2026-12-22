@@ -22,6 +22,7 @@ import { errorText } from "../util";
 import { AlertsGroup } from "./settings/Alerts";
 import { Group } from "./settings/Group";
 import { PrivacyGroup } from "./settings/Privacy";
+import { QuietHoursGroup } from "./settings/QuietHours";
 
 type NumKey = Exclude<keyof S, "ui_locale" | "ui_theme" | "kill_blocks_reading">;
 
@@ -173,6 +174,8 @@ export default function Settings() {
       <PrivacyGroup projects={projects} />
       <Divider />
       <AlertsGroup projects={projects} />
+      <Divider />
+      <QuietHoursGroup projects={projects} />
       <Divider />
       <Group title={t("settings.startup")} hint={t("settings.startupHint")}>
         <Switch

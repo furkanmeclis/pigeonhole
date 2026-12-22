@@ -243,7 +243,10 @@
       "error": "Hata",
       "denied": "Reddedildi",
       "attempt": "Deneme",
-      "reuse": "Token yeniden kullanıldı: bağlantı kesildi"
+      "reuse": "Token yeniden kullanıldı: bağlantı kesildi",
+      "queued": "Sırada",
+      "expired": "Süresi doldu",
+      "cancelled": "İptal edildi"
     },
     "actions": {
       "hello": "Oturum başladı",
@@ -288,7 +291,13 @@
       "settings.alerts": "Uyarı ayarlarını değiştirdi",
       "keyword.alert": "Kelime uyarısı",
       "fetch_history": "Eski mesajları istedi",
-      "fetch_history.result": "Eski mesajlar geldi"
+      "fetch_history.result": "Eski mesajlar geldi",
+      "settings.quiet": "Sessiz saatleri değiştirdi",
+      "queue.add": "Gönderimi sıraya aldı (sessiz saatler)",
+      "queue.sent": "Sıradaki gönderimi gönderdi",
+      "queue.cancel": "Sıradaki gönderimi iptal etti",
+      "queue.expire": "Sıradaki gönderimin süresi doldu",
+      "queue.fail": "Sıradaki gönderim düşürüldü"
     },
     "notSent": "gönderilmemiş olabilir",
     "transcriptBadge": "Yazıya döküm"
@@ -387,6 +396,58 @@
         "duplicate": "Listede zaten var.",
         "full": "Liste dolu."
       }
+    },
+    "quiet": {
+      "title": "Sessiz saatler",
+      "hint": "Ajanların ne zaman gönderebileceğini belirleyen haftalık plan. Okuma etkilenmez. Saatler bu bilgisayarın saat dilimindedir; başlangıcından önce biten bir aralık gece yarısını geçer.",
+      "broken": "Sessiz saatler ayarı okunamadı, bu yüzden ajanlar gönderemiyor. Düzeltmek için planı yeniden kaydedin.",
+      "enabled": "Sessiz saatler",
+      "enabledHint": "Gönderimi (mesaj, tepki, medya ve okundu bilgisi) bir plana bağlar.",
+      "mode": "Aşağıdaki saatler",
+      "modeAllow": "Ajanlar yalnız bu saatlerde gönderebilir",
+      "modeBlock": "Ajanlar bu saatlerde gönderemez",
+      "queue": "Gönderim kapalıyken sıraya al",
+      "queueHint": "Gönderimleri reddetmek yerine bekletir ve gönderim açılınca kendiliğinden gönderir. O anda yeniden denetlenir (erişim, sınırlar, acil durdurma) ve 72 saat sonra geçersiz olur.",
+      "presets": "Hazır planlar",
+      "preset": {
+        "weekdays": "Hafta içi 09:00–18:00",
+        "everyday": "Her gün 08:00–22:00"
+      },
+      "everyDay": "her gün",
+      "summaryOff": "Sessiz saatler kapalı: ajanlar her zaman gönderebilir.",
+      "summaryNever": "Saat girilmedi: ajanlar hiç gönderemez.",
+      "summaryAlways": "Saat girilmedi: ajanlar her zaman gönderebilir.",
+      "summaryAllow": "Ajanlar şu saatlerde gönderebilir: {{schedule}}.",
+      "summaryBlock": "Ajanlar şu saatlerde gönderemez: {{schedule}}.",
+      "summaryQueue": "Diğer saatlerde gönderimleri sıraya alınır ve gönderim açılınca gider.",
+      "summaryRefuse": "Diğer saatlerde gönderimleri, gönderimin ne zaman açılacağı bildirilerek reddedilir.",
+      "nowOpen": "Gönderim şu an açık.",
+      "nowOpenUntil": "Gönderim şu an açık, {{when}} saatine kadar.",
+      "nowClosed": "Gönderim şu an kapalı.",
+      "nowClosedUntil": "Gönderim şu an kapalı, {{when}} saatine kadar.",
+      "timezone": "Saat dilimi: {{zone}}",
+      "discard": "Değişiklikleri at",
+      "noHours": "Saat yok",
+      "from": "{{day}}, başlangıç",
+      "to": "{{day}}, bitiş",
+      "nextDay": "ertesi gün",
+      "removeRange": "Bu saatleri kaldır",
+      "addRange": "Saat ekle",
+      "copyToAll": "Bu günü tüm günlere kopyala",
+      "problem": {
+        "format": "Saatleri SS:DD biçiminde girin.",
+        "empty": "Bir aralık aynı saatte başlayıp bitemez.",
+        "overlap": "Aralıklar çakışıyor (gece yarısını geçenler dahil).",
+        "tooMany": "Günde en çok {{max}} aralık.",
+        "noRanges": "En az bir aralık ekleyin, yoksa ajanlar hiç gönderemez."
+      },
+      "queued_one": "{{count}} gönderim bekliyor",
+      "queued_other": "{{count}} gönderim bekliyor",
+      "queueAgent": "Ajan",
+      "queueWhat": "İşlem",
+      "queueChat": "Sohbet",
+      "queueSince": "Sıraya alındı",
+      "cancelSend": "İptal et"
     }
   },
   "tray": {
@@ -422,7 +483,11 @@
     "resumeTitle": "Gönderim sürdürülsün mü?",
     "resumeBody": "Yazma izni olan agent'lar limitler içinde yeniden mesaj gönderebilir.",
     "transcribing_one": "{{count}} sesli mesaj yazıya dökülüyor…",
-    "transcribing_other": "{{count}} mesaj yazıya dökülüyor…"
+    "transcribing_other": "{{count}} mesaj yazıya dökülüyor…",
+    "quietUntil": "{{time}} saatine kadar sessiz saatler",
+    "quietNoEnd": "Sessiz saatler: gönderim kapalı",
+    "quietQueued_one": "{{count}} gönderim bekliyor",
+    "quietQueued_other": "{{count}} gönderim bekliyor"
   },
   "contextMenu": {
     "cut": "Kes",

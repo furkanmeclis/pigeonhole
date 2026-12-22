@@ -58,6 +58,11 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   `history_fill_failed` monitor events. Max 3 per hour per agent.
 - Activity marks transcript rows with a badge; the menu-bar panel shows how many messages are
   being transcribed.
+- Quiet hours (Settings → Quiet hours): a weekly schedule (local time, ranges may cross
+  midnight) of when agents may send, or may not. Closed sends are refused with the reopening time
+  or, as an option, queued and sent when sending opens (re-checked then, kept across restarts,
+  expire after 72 hours, cancellable, audited without content). `hello` reports the state; the
+  tray popover shows "Quiet hours until …".
 - Windows 10/11 (x64) support: a system-tray app with the panel placed next to the tray icon on
   any taskbar edge and an icon that follows the light or dark taskbar, a per-user NSIS installer
   with signed in-app updates (`windows-x86_64` in `latest.json`), data under

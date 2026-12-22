@@ -33,6 +33,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/paths"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/quiet"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -282,7 +283,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 	filler := histfill.New(histfill.Deps{Req: client, Store: db, Gate: g, Hub: hub})
 	client.OnHistoryFilled(filler.Filled)
 
-	mcpH := mcpserver.New(mcpserver.Deps{
+	mcpH, mcpSrvInt := mcpserver.NewServer(mcpserver.Deps{
 		Store: db, Gate: g, Hub: hub, Limiter: lim, Sender: client, Media: client,
 		MediaDir: mediaDir, OutboxDir: filepath.Join(home, "outbox"), Log: log,
 		Limits: func() limits.Config { return control.LoadLimits(context.Background(), db) },
@@ -292,6 +293,12 @@ func Run(parent context.Context, cfg Config) (err error) {
 		Redact:      func(ctx context.Context) privacy.Config { return privacy.Load(ctx, db) },
 		Keywords:    alerter,
 		History:     filler,
+		Quiet:       func(ctx context.Context) quiet.Config { return quiet.Load(ctx, db) },
+		OnQueue: func() {
+			if a := ctlAPI.Load(); a != nil {
+				a.PublishQueue()
+			}
+		},
 	})
 	// Agents connect by owner approval (OAuth / device flow) on the MCP listener.
 	broker := oauth.New(oauth.Deps{Store: db, Log: log})
@@ -301,7 +308,8 @@ func Run(parent context.Context, cfg Config) (err error) {
 		Shutdown: cancelRun,
 		Transcribe: &control.TranscribeDeps{Manager: mgr, Runner: runner, ModelsDir: modelsDir,
 			Downloader: &transcribe.Downloader{Dir: modelsDir}},
-		Keywords: alerter,
+		Keywords:     alerter,
+		QuietChanged: mcpSrvInt.WakeQueue,
 	})
 	defer api.Close()
 	ctlAPI.Store(api)
@@ -364,14 +372,22 @@ func Run(parent context.Context, cfg Config) (err error) {
 	}
 
 	var bg sync.WaitGroup
-	bg.Add(2)
+	bg.Add(4)
+	go func() {
+		defer bg.Done()
+		api.RunExpiry(ctx) // time-limited agents: revoked when their limit passes (also at start)
+	}()
+	go func() {
+		defer bg.Done()
+		mcpSrvInt.RunQueue(ctx) // quiet hours: queued sends go out when sending opens
+	}()
 	go func() {
 		defer bg.Done()
 		broker.Run(ctx)
 	}()
 	go func() {
 		defer bg.Done()
-		background(ctx, db, hub, pipe, lim, filepath.Join(home, "backups"), log)
+		background(ctx, db, hub, pipe, lim, api, filepath.Join(home, "backups"), log)
 	}()
 
 	select {
@@ -409,7 +425,7 @@ func serve(s *http.Server, l net.Listener) error {
 
 // background runs the periodic jobs until ctx is done: every minute monitor sweep, held-event
 // release and limiter GC; every hour retention, limiter snapshot and backup rotation.
-func background(ctx context.Context, db *store.DB, hub *monitor.Hub, pipe *wa.Pipeline, lim *limits.Limiter, backups string, log zerolog.Logger) {
+func background(ctx context.Context, db *store.DB, hub *monitor.Hub, pipe *wa.Pipeline, lim *limits.Limiter, api *control.API, backups string, log zerolog.Logger) {
 	hourly := func() {
 		if err := db.Retain(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			log.Error().Err(err).Msg("retention failed")
@@ -432,6 +448,7 @@ func background(ctx context.Context, db *store.DB, hub *monitor.Hub, pipe *wa.Pi
 			hub.Sweep()
 			pipe.ReleaseHeld(ctx)
 			lim.Gc()
+			api.TickQuiet(ctx) // quiet hours opened or closed: tell the UI and the tray
 		case <-hour.C:
 			hourly()
 		}
