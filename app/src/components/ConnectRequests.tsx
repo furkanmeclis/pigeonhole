@@ -10,11 +10,11 @@ import { Code } from "@astryxdesign/core/Code";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { MultiSelector } from "@astryxdesign/core/MultiSelector";
 import { Switch } from "@astryxdesign/core/Switch";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { useToast } from "@astryxdesign/core/Toast";
 
+import { AppDialog } from "../ui/AppDialog";
+import { ProjectPicker } from "./ProjectPicker";
 import { DurationPicker, durationOK, durationToISO, NO_LIMIT, type DurationValue } from "./DurationPicker";
 import { api, type ConnectRequest, type Project } from "../api";
 import { approveRequest, denyRequest, processText, suggestName } from "../connect";
@@ -105,15 +105,55 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
     setPids([]);
     setCanWrite(false);
     setLimit(NO_LIMIT);
-    void api.projects().then((ps) => setProjects(ps.filter((p) => !p.archived)), () => setProjects([]));
+    void api.projects().then(
+      (ps) => setProjects(ps.filter((p) => !p.archived)),
+      () => setProjects([]),
+    );
   }, [id, clientName]);
 
   const close = (o: boolean) => !o && onClose();
   return (
-    <Dialog isOpen={request !== null} onOpenChange={close} purpose="form" width={width}>
+    <AppDialog
+      isOpen={request !== null}
+      onOpenChange={close}
+      width={width}
+      title={t("connect.request.dialogTitle")}
+      footer={
+        request && (
+          <>
+            <Button
+              variant="ghost"
+              label={t("connect.request.deny")}
+              clickAction={async () => {
+                try {
+                  await denyRequest(request.id);
+                  toast({ body: t("connect.request.denied"), type: "info" });
+                } catch (e) {
+                  toast({ body: errorText(e, t), type: "error" });
+                }
+                onClose();
+              }}
+            />
+            <Button
+              variant="primary"
+              label={t("connect.request.approve")}
+              isDisabled={!name.trim() || pids.length === 0 || !durationOK(limit)}
+              clickAction={async () => {
+                try {
+                  await approveRequest(request.id, name.trim(), pids, canWrite, durationToISO(limit));
+                  toast({ body: t("connect.request.approved", { name: name.trim() }), type: "info" });
+                  onClose();
+                } catch (e) {
+                  toast({ body: errorText(e, t), type: "error" });
+                }
+              }}
+            />
+          </>
+        )
+      }
+    >
       {request && (
-        <VStack gap={4}>
-          <DialogHeader title={t("connect.request.dialogTitle")} onOpenChange={close} />
+        <>
           <VStack gap={1}>
             <Text type="supporting" color="secondary">
               {t("connect.request.reported")}
@@ -150,50 +190,11 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
             </VStack>
           )}
           <TextInput label={t("agents.name")} description={t("agents.nameHint")} value={name} onChange={setName} hasAutoFocus />
-          <MultiSelector
-            label={t("agents.projects")}
-            description={t("agents.projectsHint")}
-            options={projects.map((p) => ({ value: p.id, label: p.name }))}
-            value={pids}
-            onChange={setPids}
-            triggerDisplay="badges"
-            hasSearch
-            placeholder={t("agents.pickProjects")}
-            emptyText={t("agents.noProjects")}
-          />
+          <ProjectPicker projects={projects} value={pids} onChange={setPids} />
           <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />
           <DurationPicker value={limit} onChange={setLimit} />
-          <HStack gap={2} hAlign="end">
-            <Button
-              variant="ghost"
-              label={t("connect.request.deny")}
-              clickAction={async () => {
-                try {
-                  await denyRequest(request.id);
-                  toast({ body: t("connect.request.denied"), type: "info" });
-                } catch (e) {
-                  toast({ body: errorText(e, t), type: "error" });
-                }
-                onClose();
-              }}
-            />
-            <Button
-              variant="primary"
-              label={t("connect.request.approve")}
-              isDisabled={!name.trim() || pids.length === 0 || !durationOK(limit)}
-              clickAction={async () => {
-                try {
-                  await approveRequest(request.id, name.trim(), pids, canWrite, durationToISO(limit));
-                  toast({ body: t("connect.request.approved", { name: name.trim() }), type: "info" });
-                  onClose();
-                } catch (e) {
-                  toast({ body: errorText(e, t), type: "error" });
-                }
-              }}
-            />
-          </HStack>
-        </VStack>
+        </>
       )}
-    </Dialog>
+    </AppDialog>
   );
 }
