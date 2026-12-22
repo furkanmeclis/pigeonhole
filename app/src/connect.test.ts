@@ -16,9 +16,10 @@ vi.mock("./events", async (orig) => {
   return { ...real, subscribe: vi.fn(() => () => {}) };
 });
 
-import { ApiError, type AIClient, type ConnectRequest, type SseEvent } from "./api";
+import { ApiError, type Agent, type AIClient, type ConnectRequest, type SseEvent } from "./api";
 import {
   ConnectRequests,
+  agentsForClient,
   approveRequest,
   clientActions,
   clientErrorText,
@@ -256,5 +257,34 @@ describe("detected AI clients", () => {
     expect(clientErrorText(new ApiError(409, "x", { code: "not_installed" }), c, tt)).toContain("notInstalled");
     expect(clientErrorText(new ApiError(500, "boom", { code: "failed" }), c, tt)).toContain("connect.clients.errors.failed");
     expect(clientErrorText(new TypeError("fetch"), c, tt)).toBe("errors.network");
+  });
+});
+
+describe("agentsForClient", () => {
+  const agent = (id: string, client: string, auth: Agent["auth"], revoked = false): Agent => ({
+    id,
+    name: id,
+    can_write: false,
+    created_at: "",
+    revoked_at: revoked ? "2026-01-01T00:00:00Z" : null,
+    project_ids: [],
+    auth,
+    client,
+  });
+  const agents = [
+    agent("desk", "Claude Desktop", "device"),
+    agent("code", "Claude Code (pigeonhole)", "oauth"),
+    agent("codex", "codex", "oauth"),
+    agent("manual", "", "manual"),
+    agent("named", "Claude Desktop", "manual"),
+    agent("old", "Claude Desktop", "device", true),
+    agent("other", "Some Tool", "oauth"),
+  ];
+  it("links only active agents approved through that client", () => {
+    const ids = (c: { id: string; name: string }) => agentsForClient(agents, c).map((a) => a.id);
+    expect(ids({ id: "claude-desktop", name: "Claude Desktop" })).toEqual(["desk"]);
+    expect(ids({ id: "claude-code", name: "Claude Code" })).toEqual(["code"]);
+    expect(ids({ id: "codex", name: "Codex" })).toEqual(["codex"]);
+    expect(ids({ id: "cursor", name: "Cursor" })).toEqual([]);
   });
 });

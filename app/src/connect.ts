@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 
 import type { TFunction } from "i18next";
 
-import { api, ApiError, type AIClient, type ConnectRequest, type RequestProcess, type SseEvent } from "./api";
+import { api, ApiError, type Agent, type AIClient, type ConnectRequest, type RequestProcess, type SseEvent } from "./api";
 import { payload, subscribe } from "./events";
 
 /** The pending list carried by a `connect_requests` event; undefined for other events. */
@@ -227,6 +227,24 @@ export function clientHintKey(id: string): string | null {
 export function sortClients(cs: AIClient[]): AIClient[] {
   const rank = (c: AIClient) => (c.state === "not_installed" ? 1 : 0);
   return cs.map((c, i) => [c, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([c]) => c);
+}
+
+/** A client name without "(…)" suffixes, case, spaces or punctuation: "Claude Code (pigeonhole)" → "claudecode". */
+function clientKey(s: string): string {
+  return s
+    .replace(/\([^)]*\)/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/**
+ * Active agents that were connected through client `c`: approved via OAuth or the stdio
+ * bridge (whose --client-name is the client's name) with the reported client name matching
+ * the client's name or id. Manually created agents are never linked to a client.
+ */
+export function agentsForClient(agents: Agent[], c: Pick<AIClient, "id" | "name">): Agent[] {
+  const keys = new Set([clientKey(c.id), clientKey(c.name)].filter(Boolean));
+  return agents.filter((a) => !a.revoked_at && (a.auth === "oauth" || a.auth === "device") && !!a.client && keys.has(clientKey(a.client)));
 }
 
 /** What went wrong when changing a client's settings, in words. */

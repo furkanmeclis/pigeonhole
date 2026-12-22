@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Card } from "@astryxdesign/core/Card";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
@@ -18,10 +18,11 @@ import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { AppWindow, RefreshCw, SquareCode, SquareTerminal } from "lucide-react";
 
-import { api, controlInfo, type AIClient, type ClientResult, type ClientState } from "../api";
-import { CLIENTS, clientActions, clientErrorText, clientHintKey, clientSetup, sortClients, type ClientAction, type ClientKind } from "../connect";
+import { api, controlInfo, type Agent, type AIClient, type ClientResult, type ClientState } from "../api";
+import { CLIENTS, agentsForClient, clientActions, clientErrorText, clientHintKey, clientSetup, sortClients, type ClientAction, type ClientKind } from "../connect";
 import { ToneIcon } from "../ui/ToneIcon";
 import type { IconComponent, Tone } from "../ui/icons";
+import { errorText } from "../util";
 import { Snippet } from "./common";
 
 const PROMPT_KEY: Record<Exclude<ClientKind, "claude-desktop">, string> = {
@@ -71,6 +72,9 @@ export function ConnectAgent() {
 
 type Done = { id: string; result: ClientResult; removed: boolean };
 
+/** After a Remove: agents connected through that client, offered for revocation (never revoked silently). */
+type Offer = { id: string; agents: Agent[]; busy: boolean; done: boolean; error: string };
+
 function ClientList() {
   const { t } = useTranslation();
   const [clients, setClients] = useState<AIClient[] | null>(null);
@@ -79,6 +83,7 @@ function ClientList() {
   const [done, setDone] = useState<Done | null>(null);
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [offer, setOffer] = useState<Offer | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -99,15 +104,37 @@ function ClientList() {
     setFailed(null);
     setDone(null);
     setConfirming(null);
+    setOffer(null);
     try {
       const result = action === "remove" ? await api.disconnectClient(c.id) : await api.connectClient(c.id, action === "replace");
       setDone({ id: c.id, result, removed: action === "remove" });
+      if (action === "remove") {
+        // The config entry is gone, but the agent it connected keeps its grant until revoked.
+        const linked = agentsForClient(await api.agents().catch((): Agent[] => []), c);
+        if (linked.length > 0) setOffer({ id: c.id, agents: linked, busy: false, done: false, error: "" });
+      }
     } catch (e) {
       setFailed({ id: c.id, text: clientErrorText(e, c, t) });
     } finally {
       setBusy(null);
       await load();
     }
+  };
+
+  const revokeLinked = async () => {
+    if (!offer) return;
+    setOffer({ ...offer, busy: true, error: "" });
+    const left: Agent[] = [];
+    let error = "";
+    for (const a of offer.agents) {
+      try {
+        await api.revokeAgent(a.id);
+      } catch (e) {
+        left.push(a);
+        error = errorText(e, t);
+      }
+    }
+    setOffer({ ...offer, agents: left.length ? left : offer.agents, busy: false, done: left.length === 0, error });
   };
 
   if (!clients) return <Spinner label={t("connect.clients.detecting")} />;
@@ -126,6 +153,9 @@ function ClientList() {
           done={done?.id === c.id ? done : null}
           failed={failed?.id === c.id ? failed.text : ""}
           confirming={confirming === c.id}
+          offer={offer?.id === c.id ? offer : null}
+          onRevoke={() => void revokeLinked()}
+          onDismissOffer={() => setOffer(null)}
           onAction={(a) => (a === "replace" && confirming !== c.id ? setConfirming(c.id) : void run(c, a))}
           onCancel={() => setConfirming(null)}
         />
@@ -141,6 +171,9 @@ function ClientRow({
   done,
   failed,
   confirming,
+  offer,
+  onRevoke,
+  onDismissOffer,
   onAction,
   onCancel,
 }: {
@@ -150,6 +183,9 @@ function ClientRow({
   done: Done | null;
   failed: string;
   confirming: boolean;
+  offer: Offer | null;
+  onRevoke: () => void;
+  onDismissOffer: () => void;
   onAction: (a: ClientAction) => void;
   onCancel: () => void;
 }) {
@@ -161,18 +197,21 @@ function ClientRow({
   return (
     <Card>
       <VStack gap={2}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
+        {/* icon | title, state and path (one line, ellipsized) | actions: the same for every client. */}
+        <div className="ph-client-row">
           <ToneIcon icon={CLIENT_ICON[c.id] ?? SquareTerminal} tone={badge.tone} />
-          <StackItem size="fill">
+          <div className="ph-client-main">
             <VStack gap={0.5}>
               <HStack gap={2} vAlign="center" wrap="wrap">
                 <Text weight="medium">{c.name}</Text>
                 <Badge variant={badge.variant} label={t(`connect.clients.state.${c.state}`)} />
               </HStack>
               {c.state !== "not_installed" && (
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {`${t(`connect.clients.via.${c.transport}`)} · ${c.config_path}`}
-                </Text>
+                <div className="ph-client-path" title={c.config_path}>
+                  <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip={false}>
+                    {`${t(`connect.clients.via.${c.transport}`)} · ${c.config_path}`}
+                  </Text>
+                </div>
               )}
               {c.existing && (c.state === "conflict" || c.state === "outdated") && (
                 <Text type="supporting" color="secondary" maxLines={1}>
@@ -185,22 +224,24 @@ function ClientRow({
                 </Text>
               )}
             </VStack>
-          </StackItem>
-          {busy ? (
-            <Spinner size="sm" label={t("common.loading")} />
-          ) : (
-            actions.map((a, i) => (
-              <Button
-                key={a}
-                size="sm"
-                variant={i === 0 && a !== "remove" ? "primary" : "secondary"}
-                label={label(a)}
-                isDisabled={disabled}
-                onClick={() => onAction(a)}
-              />
-            ))
-          )}
-        </HStack>
+          </div>
+          <HStack gap={1} vAlign="center" hAlign="end">
+            {busy ? (
+              <Spinner size="sm" label={t("common.loading")} />
+            ) : (
+              actions.map((a, i) => (
+                <Button
+                  key={a}
+                  size="sm"
+                  variant={i === 0 && a !== "remove" ? "primary" : "secondary"}
+                  label={label(a)}
+                  isDisabled={disabled}
+                  onClick={() => onAction(a)}
+                />
+              ))
+            )}
+          </HStack>
+        </div>
         {confirming && (
           <Banner
             status="warning"
@@ -233,9 +274,43 @@ function ClientRow({
             collapsible={false}
           />
         )}
+        {offer &&
+          (offer.done ? (
+            <Banner
+              status="success"
+              title={t("connect.clients.revokedLinked", { count: offer.agents.length, names: quotedNames(offer.agents) })}
+              collapsible={false}
+            />
+          ) : (
+            <Banner
+              status="warning"
+              title={t("connect.clients.revokeOffer", { count: offer.agents.length })}
+              description={
+                <VStack gap={1}>
+                  <Text>{t("connect.clients.revokeOfferBody", { count: offer.agents.length, names: quotedNames(offer.agents), client: c.name })}</Text>
+                  {offer.error && (
+                    <Text type="supporting" color="secondary">
+                      {offer.error}
+                    </Text>
+                  )}
+                  {/* Below the text, not beside it: the dialog can be narrow. */}
+                  <HStack gap={1} hAlign="end">
+                    <Button size="sm" variant="ghost" label={t("connect.clients.keepAccess")} isDisabled={offer.busy} onClick={onDismissOffer} />
+                    <Button size="sm" variant="primary" label={t("connect.clients.revokeLinked")} isLoading={offer.busy} onClick={onRevoke} />
+                  </HStack>
+                </VStack>
+              }
+              collapsible={false}
+            />
+          ))}
       </VStack>
     </Card>
   );
+}
+
+/** Agent names as the owner typed them, quoted so a name like "Claude Desktop" reads as a name. */
+function quotedNames(agents: Agent[]): string {
+  return agents.map((a) => `“${a.name}”`).join(", ");
 }
 
 /** The terminal setup: one prompt per client, or the Claude Desktop config snippet. */

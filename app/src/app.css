@@ -651,3 +651,16 @@ html.tray body {
 html.platform-windows.tray .tray-panel {
   border-radius: 8px;
 }
+
+/* Connect dialog client cards (ConnectAgent.tsx): icon | title, state, path | actions. The
+   middle column shrinks (its path ellipsizes) so every card lays out the same. */
+.ph-client-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+.ph-client-main,
+.ph-client-path {
+  min-width: 0;
+}
