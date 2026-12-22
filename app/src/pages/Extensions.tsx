@@ -17,19 +17,16 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { MultiSelector } from "@astryxdesign/core/MultiSelector";
-import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
-import { CheckCircle2, CircleAlert, AudioLines, ShieldCheck } from "lucide-react";
+import { CheckCircle2, CircleAlert, AudioLines } from "lucide-react";
 
 import {
   api,
   type ExtInfo,
   type Project,
-  type RedactConfig,
-  type RedactState,
   type TranscribeConfig,
   type TranscribeState,
   type TranscribeTest,
@@ -37,7 +34,7 @@ import {
 import { payload, subscribe } from "../events";
 import { Snippet } from "../components/common";
 import { errorText } from "../util";
-import { checklist, formatBytes, isRedactState, LANGUAGES, missingFromError, modelLabelKey, toggleCategory, validLanguage } from "./Extensions.logic";
+import { checklist, formatBytes, LANGUAGES, missingFromError, modelLabelKey, validLanguage } from "./Extensions.logic";
 
 const BREW_URL = "https://brew.sh";
 
@@ -94,102 +91,6 @@ function CheckRow({ ok, label, detail, action }: { ok: boolean; label: string; d
   );
 }
 
-/** The sensitive-data masking extension: on/off, projects and categories. */
-function RedactCard({ state, projects, onSaved, fail }: { state: RedactState; projects: Project[]; onSaved: (s: RedactState) => void; fail: (e: unknown) => void }) {
-  const { t } = useTranslation();
-  const toast = useToast();
-  const c = state.config;
-  const [allProjects, setAllProjects] = useState(!c.projects || c.projects.length === 0);
-  const [selected, setSelected] = useState<string[]>(c.projects ?? []);
-  const [cats, setCats] = useState<string[]>(c.categories);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    setAllProjects(!c.projects || c.projects.length === 0);
-    setSelected(c.projects ?? []);
-    setCats(c.categories);
-  }, [c]);
-
-  const put = async (p: Partial<RedactConfig>): Promise<boolean> => {
-    setBusy(true);
-    try {
-      onSaved(await api.putRedact(p));
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  const wantProjects = allProjects ? [] : selected;
-  const dirty =
-    JSON.stringify(wantProjects) !== JSON.stringify(c.projects && c.projects.length > 0 ? c.projects : []) ||
-    JSON.stringify(cats) !== JSON.stringify(c.categories);
-
-  return (
-    <VStack gap={4}>
-      <Card padding={0}>
-        <List density="balanced">
-          <ListItem
-            label={t("extensions.redact.name")}
-            description={t("extensions.redact.description")}
-            startContent={<Icon icon={ShieldCheck} size="sm" />}
-            endContent={
-              <Switch
-                label={t("extensions.enable")}
-                isLabelHidden
-                value={c.enabled}
-                isDisabled={busy}
-                changeAction={async (on) => {
-                  await put({ enabled: on });
-                }}
-              />
-            }
-            isSelected
-          />
-        </List>
-      </Card>
-      <Section title={t("extensions.redact.settings")} hint={t("extensions.redact.settingsHint")}>
-        <Switch label={t("extensions.transcribe.allProjects")} value={allProjects} onChange={setAllProjects} />
-        {!allProjects && (
-          <MultiSelector
-            label={t("extensions.transcribe.projects")}
-            options={projects.filter((p) => !p.archived).map((p) => ({ value: p.id, label: p.name }))}
-            value={selected}
-            onChange={setSelected}
-            triggerDisplay="badges"
-            hasSearch
-            placeholder={t("agents.pickProjects")}
-            emptyText={t("agents.noProjects")}
-          />
-        )}
-        <VStack gap={2}>
-          <Text type="label">{t("extensions.redact.categories")}</Text>
-          {state.categories.map((k) => (
-            <CheckboxInput
-              key={k}
-              label={t(`extensions.redact.cat.${k}`, { defaultValue: k })}
-              description={t(`extensions.redact.catHint.${k}`, { defaultValue: "" })}
-              value={cats.includes(k)}
-              onChange={(on) => setCats(toggleCategory(cats, k, on, state.categories))}
-            />
-          ))}
-        </VStack>
-        <HStack>
-          <Button
-            variant="primary"
-            label={t("common.save")}
-            isDisabled={!dirty || busy || (!allProjects && selected.length === 0)}
-            clickAction={async () => {
-              if (await put({ projects: wantProjects, categories: cats })) toast({ body: t("settings.saved") });
-            }}
-          />
-        </HStack>
-      </Section>
-    </VStack>
-  );
-}
-
 export default function Extensions() {
   const { t } = useTranslation();
   const toast = useToast();
@@ -202,7 +103,6 @@ export default function Extensions() {
   const [test, setTest] = useState<TranscribeTest | null>(null);
   const [testing, setTesting] = useState(false);
   const [langText, setLangText] = useState("");
-  const [red, setRed] = useState<RedactState | null>(null);
   const fail = useCallback((e: unknown) => toast({ body: errorText(e, t), type: "error" }), [t, toast]);
 
   const apply = useCallback((st: TranscribeState) => {
@@ -211,17 +111,11 @@ export default function Extensions() {
     setExts((xs) => (xs ? xs.map((x) => (x.id === "transcribe" ? { ...x, enabled: st.config.enabled } : x)) : xs));
   }, []);
 
-  const applyRedact = useCallback((st: RedactState) => {
-    setRed(st);
-    setExts((xs) => (xs ? xs.map((x) => (x.id === "redact" ? { ...x, enabled: st.config.enabled } : x)) : xs));
-  }, []);
-
   const refresh = useCallback(async () => {
     try {
-      const [xs, st, rd] = await Promise.all([api.extensions(), api.transcribe(), api.redact()]);
+      const [xs, st] = await Promise.all([api.extensions(), api.transcribe()]);
       setExts(xs);
       apply(st);
-      setRed(rd);
     } catch (e) {
       fail(e);
     }
@@ -233,9 +127,8 @@ export default function Extensions() {
     return subscribe((ev) => {
       if (ev.event === "open") void refresh();
       else if (ev.event === "extensions") {
-        const p = payload<TranscribeState | RedactState>(ev);
-        if (isRedactState(p)) applyRedact(p);
-        else if (p) apply(p);
+        const p = payload<TranscribeState>(ev);
+        if (p) apply(p);
       } else if (ev.event === "model_download") {
         const p = payload<TranscribeState["download"]>(ev);
         if (p) {
@@ -247,7 +140,7 @@ export default function Extensions() {
         if (p) setS((cur) => (cur ? { ...cur, jobs: p } : cur));
       }
     });
-  }, [apply, applyRedact, refresh]);
+  }, [apply, refresh]);
 
   const put = async (p: Partial<TranscribeConfig>): Promise<boolean> => {
     setBusy(true);
@@ -275,7 +168,7 @@ export default function Extensions() {
     }
   };
 
-  if (!exts || !s || !draft || !red) return <Spinner size="lg" label={t("common.loading")} />;
+  if (!exts || !s || !draft) return <Spinner size="lg" label={t("common.loading")} />;
 
   const cl = checklist(s);
   const dl = s.download;
@@ -598,9 +491,6 @@ export default function Extensions() {
           </Text>
         )}
       </Section>
-      <Divider />
-
-      <RedactCard state={red} projects={projects} onSaved={applyRedact} fail={fail} />
     </VStack>
   );
 }

@@ -125,6 +125,11 @@ impl Shared {
         self.dirty.notify_one();
     }
 
+    /// Takes the keyword alerts waiting to be posted.
+    pub fn take_alerts(&self) -> Vec<crate::control::KeywordAlert> {
+        std::mem::take(&mut self.tray.lock().unwrap_or_else(|e| e.into_inner()).alerts)
+    }
+
     /// Copy of the tray model; the lock is released before this returns.
     pub fn tray_snapshot(&self) -> TrayModel {
         self.tray.lock().unwrap_or_else(|e| e.into_inner()).clone()

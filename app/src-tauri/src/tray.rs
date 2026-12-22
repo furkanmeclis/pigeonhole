@@ -13,7 +13,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
-use crate::control::{self, PendingRequest};
+use crate::control::{self, KeywordAlert, PendingRequest};
 use crate::i18n::{Lang, Strings};
 use crate::sidecar::Shared;
 
@@ -47,6 +47,8 @@ pub struct TrayModel {
     pub lang: Lang,
     /// Agents waiting for the owner's approval (SSE `connect_requests`).
     pub pending: Vec<PendingRequest>,
+    /// Keyword alerts not yet posted (SSE `keyword_alert`); drained by the renderer.
+    pub alerts: Vec<KeywordAlert>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,6 +265,19 @@ fn notify(app: &AppHandle, m: &TrayModel, r: &PendingRequest) {
     }
 }
 
+/// Posts a keyword alert: the keyword as title, the chat's name as body. Both are plain text.
+fn notify_alert(app: &AppHandle, m: &TrayModel, a: &KeywordAlert) {
+    use tauri_plugin_notification::NotificationExt;
+    let title = m
+        .t()
+        .alert_title
+        .replace("{keyword}", &clean_client(&a.keyword));
+    let body = m.t().alert_body.replace("{chat}", &clean_client(&a.chat));
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        log::warn!("alert notification failed: {e}");
+    }
+}
+
 /// Creates the tray icon and starts the throttled renderer.
 pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
     let snap = shared.tray_snapshot();
@@ -330,6 +345,9 @@ fn render(
         if may_notify(notified, &r.client_name, now) {
             notify(app, &snap, r);
         }
+    }
+    for a in shared.take_alerts() {
+        notify_alert(app, &snap, &a);
     }
     if *last != Some(state) {
         tray.set_icon_templated(Some(icon(state.0, state.1)?))?;

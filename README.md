@@ -52,16 +52,20 @@ lets through only what you allow.
   is and why it connected. That text goes into the audit log.
 - **Live monitor.** Agents open a monitor on a project and long-poll for new events: incoming and
   your own outgoing messages, media, reactions, replies, edits and deletions.
-- **History and media.** Stored history for allowed chats, and media download (images inline,
-  other files by local path).
+- **History and media.** Stored history for allowed chats (also "the last 7 days"), media
+  download (images inline, other files by local path), and older messages fetched from your phone
+  on request for chats that were added later.
 - **Sending, with limits.** Text, replies, reactions and media, only to chats in the agent's
   projects, under rate limits that cannot be turned off.
 - **Kill switch.** One click in the menu bar stops all sending.
 - **Append-only audit log.** Every MCP call (allowed or denied), send, monitor change, project,
   member or agent change and connection event. It cannot be edited or deleted from the UI.
 - **Local-only.** The MCP server and the control API listen on `127.0.0.1` only.
-- **Extensions (optional).** Voice and video transcription on your Mac, and masking of sensitive
-  data in what agents read. Both are off until you turn them on. See [Extensions](#extensions).
+- **Privacy and alerts.** Masking of sensitive data in what agents read, and keyword alerts for
+  messages you want to know about. Both are off until you turn them on in Settings. See
+  [Privacy and alerts](#privacy-and-alerts).
+- **Extensions (optional).** Voice and video transcription on your Mac, with tools you install.
+  Off until you turn it on. See [Extensions](#extensions).
 
 ## Screenshots
 
@@ -193,10 +197,11 @@ MCP server configuration lives.
 |---------------------|---------------------------------------------------------------------------------|
 | `hello`             | Introduce the session (required first call). Returns projects, write permission and limits. |
 | `list_projects`     | List the agent's projects and their member chats. Each member has a `chat` value that every other tool accepts as is. |
-| `open_monitor`      | Open a monitor on a project and return a `monitor_id`. Optional `since` first replays stored messages: those stored after a message id (such as the last `cursor`) or timestamped after an RFC 3339 time, up to 400; optional `include_own: false` hides messages sent from the linked account. |
+| `open_monitor`      | Open a monitor on a project and return a `monitor_id`. Optional `since` first replays stored messages: those stored after a message id (such as the last `cursor`) or timestamped after an RFC 3339 time, up to 400; optional `include_own: false` hides messages sent from the linked account; optional `alerts_only: true` delivers only messages that matched a keyword alert (and history events). |
 | `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s). Returns a `cursor` (the last delivered event id). |
 | `close_monitor`     | Close a monitor. Monitors idle for 10 minutes close on their own; reopen with `since` set to the last `cursor` to miss nothing. |
-| `get_history`       | Stored message history of a chat in one of the agent's projects.                |
+| `get_history`       | Stored message history of a chat in one of the agent's projects, oldest first. Optional `since` (RFC 3339) or `days` (1–30) limits it to a period; `more: true` then means older messages of the period were left out (page with `before`). |
+| `fetch_history`     | Ask the linked phone for older messages of an allowed chat, `days` back (1–30, default 7). Returns `status: requested` at once; monitors get `history_filled` (`history.count`) or `history_fill_failed` (`history.reason`) within about a minute. Max 3 per hour per agent, one request per chat at a time. |
 | `get_media`         | Download a message's media. Images up to 5 MB inline, otherwise a local path. With `keyframe` (1-based), returns a still of a transcribed video instead. |
 | `get_transcript`    | Read the stored transcript of a voice, audio or video message (transcription extension). |
 | `transcribe`        | Queue transcription of an older voice, audio or video message; the result arrives on the monitor. Max 10 per hour per agent. |
@@ -211,10 +216,73 @@ before `since` are not replayed; a replayed message shows its current text. An e
 used as `since` resolves to the edited message's own row. If more than 400 messages qualify, the
 newest 400 are replayed and `truncated` is set: fetch the rest with `get_history`.
 
+### Reading a period, and older messages
+
+`get_history` with `days: 7` returns what Pigeonhole stored for the chat in the last week. If the
+chat was added to a project later, older messages were never stored: `fetch_history` asks your
+phone for them (WhatsApp's on-demand history sync, up to 6 requests of 50 messages, anchored on
+the oldest stored message). The answer takes the same path as every other message: only chats in
+an active project are stored. Then call `get_history` again.
+
+- The phone must be online and decides how much it sends. If it does not answer within 60
+  seconds, monitors get `history_fill_failed` with `reason: no_response`; `not_connected` and
+  `send_failed` are reported the same way.
+- With no stored message to anchor on, the request names only the chat and the current time;
+  WhatsApp may answer with nothing in that case.
+- This was tested with fakes; it depends on the phone's behaviour, which cannot be tested here.
+- The kill switch's "also block reading" option blocks `fetch_history` like every read tool, and
+  masking applies to what `get_history` returns.
+
+## Privacy and alerts
+
+Core settings, off by default. Turned on in the app's **Settings** page.
+
+### Sensitive data masking
+
+Settings → Privacy. 
+Masks sensitive values in what agents read: message text, media captions, quoted text and
+transcripts in `wait_for_messages`, `get_history` and `get_transcript`. WhatsApp and Pigeonhole
+keep the original; only the agent's copy is masked. Message ids, chat values and JIDs,
+timestamps and display names are never masked. Note that the chat value of a phone contact
+(`905321234567@s.whatsapp.net`) contains the phone number, and names are shown as WhatsApp
+reports them.
+
+- **Matching.** Digits of any script (Arabic-Indic, full-width, …) count, and numbers split by
+  spaces, dots, dashes, slashes or brackets are joined before checking; letters right next to a
+  number do not hide it. A run of digits that contains a valid value is masked as a whole.
+- **Categories.** On by default: IBANs (any country, checked with the ISO 13616 mod-97 checksum)
+  as `[IBAN]`, Turkish national ID numbers (with their checksum) as `[TCKN]` and card numbers
+  (13–19 digits passing the Luhn check) as `[CARD]`. Off by default: phone numbers (`+…`,
+  `90 5xx…`, `05xx…` and `5xx…`) as `[PHONE]` and e-mail addresses as `[EMAIL]`. Values are replaced whole.
+- **Scope.** All projects or selected ones. A chat is masked for an agent if any of the agent's
+  projects that contain the chat has masking on, as of the moment the agent reads.
+- **For agents.** `hello` lists `masking` under `features` with a short note. The audit log
+  records how many values were masked (`redacted=<n>`), never the values.
+- If the masking setting cannot be read, everything is masked.
+
+### Keyword alerts
+
+Settings → Alerts. Words or phrases you want to know about, such as "urgent" or "refund request".
+
+- **Scope.** Only messages that the permission gate let through and that were stored (chats in an
+  active project) are checked, plus transcripts made by the transcription extension. Each keyword
+  can be limited to projects.
+- **Matching.** Case and diacritics do not matter, Turkish letters included (`İ`, `I` and `ı` all
+  match `i`; `ş` matches `s`). By default a keyword matches whole words only; "anywhere" also
+  matches inside longer words. Spaces inside a phrase match any run of spaces.
+- **For agents.** A matching event carries `alert: {"keywords": [...]}` on monitors of the
+  chat's projects; `open_monitor` with `alerts_only: true` delivers only those. `hello` lists
+  `keyword_alerts` under `features`. Masking still applies to the delivered text; matching runs on
+  the original inside Pigeonhole.
+- **Notification.** Optional (on by default once alerts are on): the keyword and the chat's name,
+  never the message, at most one per chat per minute. Messages from a history sync are marked
+  but do not notify.
+- **Audit.** Each live match writes a `keyword.alert` row with the keyword ids only.
+
 ## Extensions
 
-Extensions are optional features that run on your Mac. They are off by default and are turned on
-in the app's **Extensions** page. With every extension off, agents see exactly the same tools and
+Extensions are optional features that need tools or models on your Mac. They are off by default
+and are turned on in the app's **Extensions** page. With every extension off, agents see exactly the same tools and
 events as without them.
 
 ### Voice and video transcription
@@ -243,28 +311,6 @@ Turns voice messages, audio and videos from allowed chats into text on your Mac,
   because it sends nothing to WhatsApp.
 - **Settings.** Projects, language (automatic or fixed), longest message, parallel jobs, video on
   or off, keyframes. A "Test with a sample" button checks the whole setup.
-
-### Sensitive data masking
-
-Masks sensitive values in what agents read: message text, media captions, quoted text and
-transcripts in `wait_for_messages`, `get_history` and `get_transcript`. WhatsApp and Pigeonhole
-keep the original; only the agent's copy is masked. Message ids, chat values and JIDs,
-timestamps and display names are never masked. Note that the chat value of a phone contact
-(`905321234567@s.whatsapp.net`) contains the phone number, and names are shown as WhatsApp
-reports them.
-
-- **Matching.** Digits of any script (Arabic-Indic, full-width, …) count, and numbers split by
-  spaces, dots, dashes, slashes or brackets are joined before checking; letters right next to a
-  number do not hide it. A run of digits that contains a valid value is masked as a whole.
-- **Categories.** On by default: IBANs (any country, checked with the ISO 13616 mod-97 checksum)
-  as `[IBAN]`, Turkish national ID numbers (with their checksum) as `[TCKN]` and card numbers
-  (13–19 digits passing the Luhn check) as `[CARD]`. Off by default: phone numbers (`+…`,
-  `90 5xx…`, `05xx…` and `5xx…`) as `[PHONE]` and e-mail addresses as `[EMAIL]`. Values are replaced whole.
-- **Scope.** All projects or selected ones. A chat is masked for an agent if any of the agent's
-  projects that contain the chat has masking on, as of the moment the agent reads.
-- **For agents.** `hello` lists `redact` under `extensions` with a short note. The audit log
-  records how many values were masked (`redacted=<n>`), never the values.
-- If the masking setting cannot be read, everything is masked.
 
 ## Safety model
 

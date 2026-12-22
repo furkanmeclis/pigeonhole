@@ -229,20 +229,43 @@ export interface TranscribeState {
   download: DownloadState | null;
 }
 
-export type RedactCategory = "iban" | "tckn" | "card" | "phone" | "email";
+export type MaskingCategory = "iban" | "tckn" | "card" | "phone" | "email";
 
-export interface RedactConfig {
+export interface MaskingConfig {
   enabled: boolean;
   /** Project ids; null or empty = all projects. */
   projects: string[] | null;
   categories: string[];
 }
 
-export interface RedactState {
-  id: "redact";
-  config: RedactConfig;
+/** GET/PUT /api/privacy/masking and the SSE `privacy` event. */
+export interface MaskingState {
+  config: MaskingConfig;
   /** Every category, in display order. */
   categories: string[];
+}
+
+export type KeywordMode = "word" | "contains";
+
+export interface KeywordWord {
+  /** Assigned by the sidecar; omit for a new word. */
+  id?: string;
+  text: string;
+  mode: KeywordMode;
+  /** Project ids; empty = all projects. */
+  projects: string[];
+}
+
+export interface KeywordsConfig {
+  enabled: boolean;
+  notify: boolean;
+  words: KeywordWord[];
+}
+
+/** GET/PUT /api/alerts/keywords and the SSE `alerts` event. */
+export interface KeywordsState {
+  config: KeywordsConfig;
+  max_words: number;
 }
 
 export type TranscribeTest = { ok: true; text: string; languages: string[]; ms: number } | { ok: false; error: string };
@@ -413,8 +436,10 @@ export const api = {
   putTranscribe: (p: Partial<TranscribeConfig>) => request<TranscribeState>("PUT", "/api/extensions/transcribe", p),
   downloadModel: (id: string) => request<{ id: string; status: string }>("POST", `/api/extensions/transcribe/models/${enc(id)}/download`),
   cancelDownload: (id: string) => request<{ ok: boolean }>("DELETE", `/api/extensions/transcribe/models/${enc(id)}/download`),
-  redact: () => request<RedactState>("GET", "/api/extensions/redact"),
-  putRedact: (p: Partial<RedactConfig>) => request<RedactState>("PUT", "/api/extensions/redact", p),
+  masking: () => request<MaskingState>("GET", "/api/privacy/masking"),
+  putMasking: (p: Partial<MaskingConfig>) => request<MaskingState>("PUT", "/api/privacy/masking", p),
+  keywords: () => request<KeywordsState>("GET", "/api/alerts/keywords"),
+  putKeywords: (p: Partial<KeywordsConfig>) => request<KeywordsState>("PUT", "/api/alerts/keywords", p),
   testTranscribe: () => request<TranscribeTest>("POST", "/api/extensions/transcribe/test"),
 };
 

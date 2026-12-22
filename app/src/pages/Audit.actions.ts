@@ -38,7 +38,11 @@ export const ACTIONS = [
   "extension.update",
   "extension.model_download",
   "extension.test",
-  "extension.config",
+  "settings.privacy",
+  "settings.alerts",
+  "keyword.alert",
+  "fetch_history",
+  "fetch_history.result",
 ] as const;
 
 /** Rows about a transcript (the extension's runs and the agent tools that read or request one). */
