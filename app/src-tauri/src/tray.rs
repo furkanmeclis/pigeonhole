@@ -1,0 +1,268 @@
+//! Menu-bar icon and menu. The menu is rebuilt from `TrayModel` whenever it changes, at
+//! most twice per second.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::{DateTime, TimeZone};
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::{AppHandle, Manager};
+
+use crate::control::{self, AuditEntry};
+use crate::sidecar::Shared;
+
+pub const AUDIT_LINES: usize = 15;
+const LINE_MAX: usize = 60;
+const TRAY_ID: &str = "main";
+const RENDER_INTERVAL: Duration = Duration::from_millis(500);
+
+const ID_KILL: &str = "kill";
+const ID_OPEN: &str = "open";
+const ID_QUIT: &str = "quit";
+
+/// What the tray shows; filled by control.rs.
+#[derive(Debug, Default)]
+pub struct TrayModel {
+    pub sidecar_ready: bool,
+    /// WhatsApp state from the sidecar: connected | connecting | waiting_qr | disconnected |
+    /// logged_out.
+    pub state: String,
+    pub monitors: u32,
+    pub kill: bool,
+    /// Newest first.
+    pub audit: VecDeque<AuditEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconState {
+    Connected,
+    Connecting,
+    Qr,
+    Disconnected,
+}
+
+impl TrayModel {
+    pub fn icon_state(&self) -> IconState {
+        if !self.sidecar_ready {
+            return IconState::Connecting;
+        }
+        match self.state.as_str() {
+            "connected" => IconState::Connected,
+            "connecting" | "" => IconState::Connecting,
+            "waiting_qr" => IconState::Qr,
+            _ => IconState::Disconnected,
+        }
+    }
+
+    pub fn status_line(&self) -> String {
+        if !self.sidecar_ready {
+            return "Servis başlatılıyor…".into();
+        }
+        let s = match self.state.as_str() {
+            "connected" => "Bağlı",
+            "connecting" | "" => "Bağlanıyor…",
+            "waiting_qr" => "QR bekliyor",
+            "logged_out" => "Oturum kapalı",
+            _ => "Bağlı değil",
+        };
+        format!("WhatsApp: {s}")
+    }
+}
+
+fn icon_bytes(s: IconState) -> &'static [u8] {
+    match s {
+        IconState::Connected => include_bytes!("../icons/tray/connected@2x.png"),
+        IconState::Connecting => include_bytes!("../icons/tray/connecting@2x.png"),
+        IconState::Qr => include_bytes!("../icons/tray/qr@2x.png"),
+        IconState::Disconnected => include_bytes!("../icons/tray/disconnected@2x.png"),
+    }
+}
+
+fn icon(s: IconState) -> tauri::Result<Image<'static>> {
+    Image::from_bytes(icon_bytes(s))
+}
+
+/// "HH:MM aktör · eylem · hedef" in the given time zone, truncated to 60 characters.
+pub fn format_audit_line<Tz: TimeZone>(e: &AuditEntry, tz: &Tz) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let hhmm = DateTime::parse_from_rfc3339(&e.ts)
+        .map(|t| t.with_timezone(tz).format("%H:%M").to_string())
+        .unwrap_or_else(|_| "--:--".into());
+    let mut parts = vec![e.actor.as_str(), e.action.as_str()];
+    if !e.target.is_empty() {
+        parts.push(e.target.as_str());
+    }
+    truncate(&format!("{hhmm} {}", parts.join(" · ")), LINE_MAX)
+}
+
+/// Truncates to at most `max` characters, ending with "…" when shortened. Control
+/// characters become spaces (menu items are single-line).
+pub fn truncate(s: &str, max: usize) -> String {
+    let s: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    if s.chars().count() <= max {
+        return s;
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(app, "status", m.status_line(), false, None::<&str>)?)?;
+    let monitors = if m.sidecar_ready { m.monitors.to_string() } else { "–".into() };
+    menu.append(&MenuItem::with_id(app, "monitors", format!("Açık monitör: {monitors}"), false, None::<&str>)?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    if m.audit.is_empty() {
+        menu.append(&MenuItem::with_id(app, "audit-empty", "Kayıt yok", false, None::<&str>)?)?;
+    }
+    for (i, e) in m.audit.iter().take(AUDIT_LINES).enumerate() {
+        let line = format_audit_line(e, &chrono::Local);
+        menu.append(&MenuItem::with_id(app, format!("audit-{i}"), line, false, None::<&str>)?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&CheckMenuItem::with_id(app, ID_KILL, "Gönderimi durdur", m.sidecar_ready, m.kill, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, ID_OPEN, "Pencereyi aç", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, ID_QUIT, "Çıkış", true, None::<&str>)?)?;
+    Ok(menu)
+}
+
+/// Creates the tray icon and starts the throttled renderer.
+pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
+    let (menu, state) = {
+        let m = shared.tray_model();
+        (build_menu(app, &m)?, m.icon_state())
+    };
+    TrayIconBuilder::with_id(TRAY_ID)
+        .icon_templated(icon(state)?)
+        .tooltip("WA Gate")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(on_menu_event)
+        .build(app)?;
+    log::info!("tray built");
+
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut last = Some(state);
+        loop {
+            shared.dirty.notified().await;
+            if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                match render(&app, &tray, &shared, &mut last) {
+                    Ok(()) => log::debug!("tray rendered"),
+                    Err(e) => log::error!("tray render failed: {e}"),
+                }
+            }
+            tokio::time::sleep(RENDER_INTERVAL).await;
+        }
+    });
+    Ok(())
+}
+
+fn render(app: &AppHandle, tray: &TrayIcon, shared: &Shared, last: &mut Option<IconState>) -> tauri::Result<()> {
+    let (menu, state, status) = {
+        let m = shared.tray_model();
+        (build_menu(app, &m)?, m.icon_state(), m.status_line())
+    };
+    tray.set_menu(Some(menu))?;
+    if *last != Some(state) {
+        tray.set_icon_templated(Some(icon(state)?))?;
+        *last = Some(state);
+        log::info!("tray: {status}");
+    }
+    Ok(())
+}
+
+fn on_menu_event(app: &AppHandle, ev: MenuEvent) {
+    match ev.id().as_ref() {
+        ID_OPEN => crate::show_main_window(app),
+        ID_QUIT => app.exit(0),
+        ID_KILL => {
+            let shared = app.state::<Arc<Shared>>().inner().clone();
+            let on = {
+                let mut m = shared.tray_model();
+                m.kill = !m.kill;
+                m.kill
+            };
+            shared.dirty.notify_one();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = control::set_kill(&shared, on).await {
+                    log::error!("kill switch request failed: {e}");
+                    shared.tray_model().kill = !on;
+                    shared.dirty.notify_one();
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::FixedOffset;
+
+    fn entry(ts: &str, actor: &str, action: &str, target: &str) -> AuditEntry {
+        AuditEntry {
+            id: 1,
+            ts: ts.into(),
+            actor: actor.into(),
+            action: action.into(),
+            target: target.into(),
+            result: "ok".into(),
+            detail: String::new(),
+        }
+    }
+
+    #[test]
+    fn audit_line_format() {
+        let ist = FixedOffset::east_opt(3 * 3600).unwrap();
+        let e = entry("2026-12-22T10:05:09.123456Z", "claude-code", "send_text", "905551112233@s.whatsapp.net");
+        assert_eq!(format_audit_line(&e, &ist), "13:05 claude-code · send_text · 905551112233@s.whatsapp.net");
+        let e = entry("2026-12-22T23:59:00+03:00", "user", "kill_switch", "");
+        assert_eq!(format_audit_line(&e, &ist), "23:59 user · kill_switch");
+        let e = entry("bogus", "user", "x", "");
+        assert_eq!(format_audit_line(&e, &ist), "--:-- user · x");
+    }
+
+    #[test]
+    fn audit_line_truncation() {
+        let utc = FixedOffset::east_opt(0).unwrap();
+        let e = entry("2026-12-22T10:00:00Z", "ajan-çok-uzun-adlı", "send_media", &"ğ".repeat(80));
+        let line = format_audit_line(&e, &utc);
+        assert_eq!(line.chars().count(), 60);
+        assert!(line.ends_with('…'));
+        assert!(line.starts_with("10:00 ajan-çok-uzun-adlı · send_media · ğğ"));
+        assert_eq!(truncate("abc", 60), "abc");
+        assert_eq!(truncate("a\nb", 60), "a b");
+        assert_eq!(truncate(&"x".repeat(61), 60).chars().count(), 60);
+        assert_eq!(truncate(&"x".repeat(60), 60), "x".repeat(60));
+    }
+
+    #[test]
+    fn icon_and_status_mapping() {
+        let mut m = TrayModel::default();
+        assert_eq!(m.icon_state(), IconState::Connecting);
+        assert_eq!(m.status_line(), "Servis başlatılıyor…");
+        m.sidecar_ready = true;
+        for (s, i, l) in [
+            ("connected", IconState::Connected, "WhatsApp: Bağlı"),
+            ("connecting", IconState::Connecting, "WhatsApp: Bağlanıyor…"),
+            ("waiting_qr", IconState::Qr, "WhatsApp: QR bekliyor"),
+            ("disconnected", IconState::Disconnected, "WhatsApp: Bağlı değil"),
+            ("logged_out", IconState::Disconnected, "WhatsApp: Oturum kapalı"),
+        ] {
+            m.state = s.into();
+            assert_eq!(m.icon_state(), i, "{s}");
+            assert_eq!(m.status_line(), l);
+        }
+        for s in [IconState::Connected, IconState::Connecting, IconState::Qr, IconState::Disconnected] {
+            assert!(icon(s).is_ok());
+        }
+    }
+}

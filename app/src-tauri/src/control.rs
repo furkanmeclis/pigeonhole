@@ -1,0 +1,295 @@
+//! Control API client (http://127.0.0.1:<control_port>/api, `X-Control-Token`, no Origin
+//! header) and the `/api/events` SSE consumer that keeps the tray model live.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde::Deserialize;
+
+use crate::sidecar::{Backoff, Ports, Shared};
+use crate::tray::AUDIT_LINES;
+
+/// Audit entry as returned by GET /api/audit and the SSE `audit` event.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct AuditEntry {
+    #[serde(default)]
+    pub id: i64,
+    pub ts: String,
+    #[serde(default)]
+    pub actor: String,
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub result: String,
+    #[serde(default)]
+    pub detail: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Status {
+    pub state: String,
+    #[serde(default)]
+    pub monitors: u32,
+    #[serde(default)]
+    pub kill: bool,
+}
+
+#[derive(Deserialize)]
+struct StateEvent {
+    state: String,
+}
+
+#[derive(Deserialize)]
+struct MonitorsEvent {
+    count: u32,
+}
+
+/// Heartbeats arrive every 15 s; a silent stream for this long is treated as dead.
+const STREAM_IDLE: Duration = Duration::from_secs(45);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn url(p: Ports, path: &str) -> String {
+    format!("http://127.0.0.1:{}{}", p.control_port, path)
+}
+
+pub async fn get_status(s: &Shared, p: Ports) -> Result<Status, String> {
+    s.http
+        .get(url(p, "/api/status"))
+        .header("X-Control-Token", s.token())
+        .timeout(REQUEST_TIMEOUT)
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.without_url().to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn get_audit(s: &Shared, p: Ports, limit: usize) -> Result<Vec<AuditEntry>, String> {
+    s.http
+        .get(url(p, &format!("/api/audit?limit={limit}")))
+        .header("X-Control-Token", s.token())
+        .timeout(REQUEST_TIMEOUT)
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.without_url().to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn set_kill(s: &Shared, on: bool) -> Result<(), String> {
+    let p = s.ports().ok_or("sidecar not ready")?;
+    s.http
+        .post(url(p, "/api/kill"))
+        .header("X-Control-Token", s.token())
+        .json(&serde_json::json!({ "on": on }))
+        .timeout(REQUEST_TIMEOUT)
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.without_url().to_string())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// SSE parsing
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SseEvent {
+    pub event: String,
+    pub data: String,
+}
+
+/// Incremental text/event-stream parser (event + data fields; comments ignored).
+#[derive(Default)]
+pub struct SseParser {
+    buf: Vec<u8>,
+    event: String,
+    data: Vec<String>,
+}
+
+impl SseParser {
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
+        self.buf.extend_from_slice(chunk);
+        let mut out = Vec::new();
+        while let Some(i) = self.buf.iter().position(|&b| b == b'\n') {
+            let raw: Vec<u8> = self.buf.drain(..=i).collect();
+            let line = String::from_utf8_lossy(&raw);
+            let line = line.trim_end_matches(['\n', '\r']);
+            if line.is_empty() {
+                if !self.data.is_empty() {
+                    let event = if self.event.is_empty() { "message".to_string() } else { std::mem::take(&mut self.event) };
+                    out.push(SseEvent { event, data: self.data.join("\n") });
+                }
+                self.event.clear();
+                self.data.clear();
+                continue;
+            }
+            if line.starts_with(':') {
+                continue; // comment / heartbeat
+            }
+            let (field, value) = match line.split_once(':') {
+                Some((f, v)) => (f, v.strip_prefix(' ').unwrap_or(v)),
+                None => (line, ""),
+            };
+            match field {
+                "event" => self.event = value.to_string(),
+                "data" => self.data.push(value.to_string()),
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
+// ---------------------------------------------------------------------------
+// event loop
+
+/// Keeps the tray model in sync with the sidecar: waits for ports, fills from
+/// /api/status + /api/audit, then follows /api/events; reconnects with backoff and restarts
+/// whenever the sidecar (ports) changes.
+pub fn start_events(shared: Arc<Shared>) {
+    tauri::async_runtime::spawn(async move {
+        let mut ports_rx = shared.subscribe_ports();
+        let mut backoff = Backoff::new(1, 30);
+        loop {
+            let current = *ports_rx.borrow_and_update();
+            let Some(p) = current else {
+                if ports_rx.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            };
+            tokio::select! {
+                r = follow(&shared, p, &mut backoff) => {
+                    if let Err(e) = r {
+                        log::warn!("control events: {e}");
+                    }
+                    let d = backoff.next_delay();
+                    tokio::select! {
+                        _ = tokio::time::sleep(d) => {}
+                        r = ports_rx.changed() => if r.is_err() { return },
+                    }
+                }
+                r = ports_rx.changed() => if r.is_err() { return },
+            }
+        }
+    });
+}
+
+async fn follow(s: &Shared, p: Ports, backoff: &mut Backoff) -> Result<(), String> {
+    let resp = s
+        .http
+        .get(url(p, "/api/events"))
+        .header("X-Control-Token", s.token())
+        .header("Accept", "text/event-stream")
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.without_url().to_string())?;
+
+    // Initial fill after subscribing so nothing between fill and stream is lost.
+    let st = get_status(s, p).await?;
+    let mut audit = get_audit(s, p, AUDIT_LINES).await?;
+    audit.truncate(AUDIT_LINES);
+    {
+        let mut m = s.tray_model();
+        m.state = st.state;
+        m.monitors = st.monitors;
+        m.kill = st.kill;
+        m.audit = audit.into();
+    }
+    s.dirty.notify_one();
+    backoff.reset();
+    log::info!("control events connected");
+
+    let mut stream = resp.bytes_stream();
+    let mut parser = SseParser::default();
+    loop {
+        let chunk = match tokio::time::timeout(STREAM_IDLE, stream.next()).await {
+            Err(_) => return Err("event stream idle; reconnecting".into()),
+            Ok(None) => return Err("event stream closed".into()),
+            Ok(Some(Err(e))) => return Err(e.without_url().to_string()),
+            Ok(Some(Ok(c))) => c,
+        };
+        let events = parser.push(&chunk);
+        if events.is_empty() {
+            continue;
+        }
+        {
+            let mut m = s.tray_model();
+            for ev in events {
+                apply(&mut m, &ev);
+            }
+        }
+        s.dirty.notify_one();
+    }
+}
+
+fn apply(m: &mut crate::tray::TrayModel, ev: &SseEvent) {
+    match ev.event.as_str() {
+        "state" => {
+            if let Ok(v) = serde_json::from_str::<StateEvent>(&ev.data) {
+                m.state = v.state;
+            }
+        }
+        "monitors" => {
+            if let Ok(v) = serde_json::from_str::<MonitorsEvent>(&ev.data) {
+                m.monitors = v.count;
+            }
+        }
+        "audit" => {
+            if let Ok(e) = serde_json::from_str::<AuditEntry>(&ev.data) {
+                if e.action == "kill_switch" && e.result == "ok" {
+                    m.kill = e.detail == "on";
+                }
+                m.audit.push_front(e);
+                m.audit.truncate(AUDIT_LINES);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sse_parser_events_and_heartbeat() {
+        let mut p = SseParser::default();
+        let mut got = p.push(b"event: state\ndata: {\"state\":\"connected\"}\n\n: heartbeat\n\nevent: moni");
+        got.extend(p.push(b"tors\r\ndata: {\"count\":2}\r\n\r\n"));
+        assert_eq!(
+            got,
+            vec![
+                SseEvent { event: "state".into(), data: "{\"state\":\"connected\"}".into() },
+                SseEvent { event: "monitors".into(), data: "{\"count\":2}".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn apply_updates_model() {
+        let mut m = crate::tray::TrayModel::default();
+        apply(&mut m, &SseEvent { event: "state".into(), data: "{\"state\":\"waiting_qr\"}".into() });
+        apply(&mut m, &SseEvent { event: "monitors".into(), data: "{\"count\":3}".into() });
+        let a = r#"{"id":1,"ts":"2026-12-22T10:00:00Z","actor":"user","action":"kill_switch","target":"","result":"ok","detail":"on"}"#;
+        apply(&mut m, &SseEvent { event: "audit".into(), data: a.into() });
+        assert_eq!(m.state, "waiting_qr");
+        assert_eq!(m.monitors, 3);
+        assert!(m.kill);
+        assert_eq!(m.audit.len(), 1);
+        for _ in 0..20 {
+            apply(&mut m, &SseEvent { event: "audit".into(), data: a.replace("\"on\"", "\"off\"") });
+        }
+        assert!(!m.kill);
+        assert_eq!(m.audit.len(), AUDIT_LINES);
+    }
+}
