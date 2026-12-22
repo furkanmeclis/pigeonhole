@@ -1,6 +1,6 @@
 // Command wagated is the WA Gate sidecar.
 //
-//	wagated serve [--control-token-env NAME] [--log-level info]
+//	wagated serve [--control-token-env NAME] [--log-level info] [--exit-on-stdin-eof]
 //	wagated mcp-stdio [--token wag_...]   (or env WAGATE_AGENT_TOKEN)
 //	wagated version
 package main
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -48,16 +49,33 @@ func main() {
 	os.Exit(code)
 }
 
+// watchStdin reads r until EOF or an error, then calls stop. When the parent process dies
+// its end of the pipe closes, so the sidecar shuts down instead of being orphaned.
+func watchStdin(r io.Reader, stop func()) {
+	_, _ = io.Copy(io.Discard, r)
+	stop()
+}
+
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: wagated serve [--control-token-env NAME] [--log-level LEVEL] | wagated mcp-stdio [--token TOKEN] | wagated version")
+	fmt.Fprintln(os.Stderr, "usage: wagated serve [--control-token-env NAME] [--log-level LEVEL] [--exit-on-stdin-eof] | wagated mcp-stdio [--token TOKEN] | wagated version")
 }
 
 func serve(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	tokenEnv := fs.String("control-token-env", "WAGATE_CONTROL_TOKEN", "environment variable holding the control API token (>= 32 chars)")
 	level := fs.String("log-level", "info", "log level: trace|debug|info|warn|error")
+	stdinEOF := fs.Bool("exit-on-stdin-eof", false, "shut down gracefully when stdin reaches EOF (used by the desktop shell so the sidecar never outlives it)")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *stdinEOF {
+		// The parent owns our stdout/stderr pipes too. Once it is gone, a log write would
+		// raise SIGPIPE and kill us mid-shutdown; ignore it so writes just fail.
+		signal.Ignore(syscall.SIGPIPE)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		go watchStdin(os.Stdin, cancel)
 	}
 	lvl, err := zerolog.ParseLevel(*level)
 	if err != nil {
