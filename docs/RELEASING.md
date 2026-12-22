@@ -4,22 +4,33 @@ All builds happen on GitHub Actions. Nothing is built, signed or notarized on a 
 
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) is the pull request gate (jobs
   `sidecar` and `app`, plus `windows`, which is not a required check yet).
-- [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds the universal macOS
-  app (job `build`), then the Windows x64 installer (job `build-windows`):
-  - **Tag push `vX.Y.Z`:** signed, notarized and stapled build. It creates a **draft** GitHub
-    Release named `Pigeonhole vX.Y.Z` with the DMG, the updater bundle (`.app.tar.gz` + `.sig`)
-    and `latest.json`.
-  - **Manual run** (*Actions → Release → Run workflow*): test build uploaded as a workflow
-    artifact. With `sign` off (default) it is unsigned. With `sign` on it is signed and
-    notarized. Neither creates a release.
-  - **Windows:** after the macOS job, `build-windows` builds the per-user NSIS installer
-    (`Pigeonhole_X.Y.Z_x64-setup.exe`). On a tag push it adds the installer, its updater
-    signature (`.exe.sig`, made with the same `TAURI_SIGNING_PRIVATE_KEY`) and the
-    `windows-x86_64` entry of `latest.json` to the same draft. Manual runs upload the installer
-    as an artifact. There is no Windows code-signing certificate, so the installer is not
-    Authenticode-signed and SmartScreen warns on first run; the release notes say so. Adding a
-    certificate later means setting `bundle.windows.certificateThumbprint` or a `signCommand`
-    in `app/src-tauri/tauri.windows.conf.json` and the matching secrets.
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds macOS once per
+  architecture (job `macos`: `aarch64-apple-darwin` and `x86_64-apple-darwin`, both on the Apple
+  Silicon runner, x86_64 cross-compiled) and the Windows x64 installer (job `windows`) in parallel:
+  - **Tag push `vX.Y.Z`:** signed, notarized and stapled Mac builds and an updater-signed Windows
+    installer. When all three pass, job `release` creates a **draft** GitHub Release named
+    `Pigeonhole X.Y.Z` with exactly these files (the job fails on anything else, so no sidecar
+    binaries or other stray files reach the release):
+
+    | File                                         | What it is                                   |
+    |----------------------------------------------|----------------------------------------------|
+    | `Pigeonhole_X.Y.Z_aarch64.dmg`               | macOS, Apple Silicon                         |
+    | `Pigeonhole_X.Y.Z_x64.dmg`                   | macOS, Intel                                 |
+    | `Pigeonhole_X.Y.Z_x64-setup.exe`             | Windows 10/11 x64, per-user NSIS installer   |
+    | `Pigeonhole_X.Y.Z_{aarch64,x64}.app.tar.gz` + `.sig` | macOS update bundles (in-app updater) |
+    | `Pigeonhole_X.Y.Z_x64-setup.exe.sig`         | Windows update signature (the installer is the update) |
+    | `latest.json`                                | Update manifest: `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64` |
+
+    The release notes are short: the `### Highlights` bullets of the version's `CHANGELOG.md`
+    entry, two install lines and a link to the full changelog at the tag
+    ([`scripts/release-notes.sh`](../scripts/release-notes.sh)). There is no generated commit list.
+  - **Manual run** (*Actions → Release → Run workflow*): unsigned DMGs and installer uploaded as
+    workflow artifacts only. No secrets are used, no release is created, no updater files.
+  - **Windows:** there is no Windows code-signing certificate, so the installer is not
+    Authenticode-signed and SmartScreen warns on first run; the release notes say so. The updater
+    signature (`.exe.sig`) is made with the same `TAURI_SIGNING_PRIVATE_KEY`. Adding a certificate
+    later means setting `bundle.windows.certificateThumbprint` or a `signCommand` in
+    `app/src-tauri/tauri.windows.conf.json` and the matching secrets.
 
 ## One-time setup
 
@@ -196,7 +207,10 @@ and Dependabot security updates.
    `tauri.conf.json` value).
 
 2. **Update `CHANGELOG.md`:** rename *Unreleased* to `[X.Y.Z] - YYYY-MM-DD` and add a fresh,
-   empty *Unreleased* section.
+   empty *Unreleased* section. The entry must start with a `### Highlights` section of 1–6 short
+   bullets (3–6 is the aim): they become the release notes and the in-app update notes. The
+   workflow stops before building if they are missing. Preview the notes with
+   `bash scripts/release-notes.sh X.Y.Z`.
 
 3. **Open a pull request**, let CI pass and merge it:
 
@@ -216,11 +230,12 @@ and Dependabot security updates.
 
    The workflow fails early if the tag does not match both version files.
 
-5. **Review the draft.** When the *Release* workflow is green, open the draft release. Check
-   that it has the `.dmg`, `.app.tar.gz`, `.app.tar.gz.sig`, `_x64-setup.exe`,
-   `_x64-setup.exe.sig` and `latest.json`, and that `latest.json` lists `darwin-aarch64`,
-   `darwin-x86_64` and `windows-x86_64`. Download the DMG and test it on a Mac, and the installer
-   on Windows. Paste the changelog section into the release notes.
+5. **Review the draft.** When the *Release* workflow is green, open the draft release. It
+   should list the two DMGs, the `_x64-setup.exe` and the updater files from the table above, and
+   nothing else; the notes are the highlights, the install lines and the changelog link. Check
+   that `latest.json` lists `darwin-aarch64`, `darwin-x86_64` and `windows-x86_64`. Download each
+   DMG and test it on a Mac of that kind (or at least one under Rosetta for the Intel one), and
+   the installer on Windows.
 
 6. **Publish** the draft. Only a published, non-prerelease release is served by
    `https://github.com/furkanmeclis/pigeonhole/releases/latest/download/latest.json`, so
@@ -231,8 +246,8 @@ through a pull request and tag again. Never publish a draft from a failed run.
 
 ## Test builds
 
-*Actions → Release → Run workflow*, choose the branch, leave `sign` off for a quick unsigned
-build or turn it on to test signing and notarization. The DMG is attached to the workflow run as
-an artifact for 14 days. Unsigned builds need a right-click → *Open* the first time. The Windows
-installer is attached as a second artifact (`…-windows-x64`); SmartScreen asks for *More info →
-Run anyway*.
+*Actions → Release → Run workflow* and choose the branch. The build is unsigned and not
+notarized; the two DMGs and the Windows installer are attached to the workflow run as artifacts
+(`pigeonhole-X.Y.Z-unsigned-macos-aarch64`, `…-macos-x64`, `…-windows-x64`) for 14 days.
+Unsigned Mac builds need a right-click → *Open* the first time; SmartScreen asks for *More info →
+Run anyway* on Windows. Signing and notarization run only on a tag push.
