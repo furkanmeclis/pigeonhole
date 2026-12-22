@@ -6,6 +6,9 @@
 mod control;
 mod export;
 mod i18n;
+// macOS only (AppKit): the popover as a non-activating NSPanel.
+#[cfg(target_os = "macos")]
+mod panel;
 mod popover;
 mod sidecar;
 // macOS only (AppKit); its pure logic is unit-tested everywhere.
@@ -240,6 +243,15 @@ pub fn run() {
                 match w.ns_window() {
                     Ok(p) => titlebar::install(p),
                     Err(e) => log::warn!("titlebar: no NSWindow: {e}"),
+                }
+            }
+
+            // The popover is a menu-bar panel that also shows over full-screen apps (panel.rs).
+            #[cfg(target_os = "macos")]
+            if let Some(w) = app.get_webview_window(popover::LABEL) {
+                match w.ns_window() {
+                    Ok(p) => panel::install(p),
+                    Err(e) => log::warn!("panel: no NSWindow: {e}"),
                 }
             }
 

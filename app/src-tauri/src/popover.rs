@@ -3,6 +3,7 @@
 //! under it in the macOS menu bar, above it on a Windows taskbar at the bottom of the screen
 //! (beside it when the taskbar is on the left or right, below it when it is at the top). It
 //! hides again when it loses focus, on Escape (the page calls `hide_tray`) or on a second click.
+//! On macOS the window is a non-activating panel that joins full-screen spaces (panel.rs).
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -123,11 +124,7 @@ pub fn hide(app: &AppHandle) {
 /// Used when a notification is clicked.
 pub fn show(app: &AppHandle) {
     match app.get_webview_window(LABEL) {
-        Some(w) if w.is_visible().unwrap_or(false) => {
-            #[cfg(target_os = "macos")]
-            let _ = app.show();
-            let _ = w.set_focus();
-        }
+        Some(w) if w.is_visible().unwrap_or(false) => front(&w),
         Some(_) => toggle(app, None),
         None => log::warn!("popover window missing"),
     }
@@ -192,11 +189,28 @@ pub fn toggle(app: &AppHandle, anchor: Option<Rect>) {
         let (x, y) = place(anchor, edge, WIDTH, HEIGHT, screen, m.scale_factor());
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
-    // An accessory app (no Dock icon) must be activated for its window to take focus.
+    front(&w);
+}
+
+/// Shows the panel and gives it keyboard focus.
+///
+/// macOS: the window is a non-activating NSPanel (panel.rs) that joins every space; ordering
+/// it front and making it key does not activate the app, which would switch away from a
+/// full-screen space. Windows: show and focus as before.
+fn front(w: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
-    let _ = app.show();
-    let _ = w.show();
-    let _ = w.set_focus();
+    match w.ns_window() {
+        Ok(p) => crate::panel::show(p),
+        Err(e) => {
+            log::warn!("popover: no NSWindow: {e}");
+            let _ = w.show();
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
 }
 
 #[cfg(test)]
