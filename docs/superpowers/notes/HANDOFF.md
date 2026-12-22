@@ -38,3 +38,22 @@ Branch to work on: `wip/task18-oauth` (based on `feat/ui`, which is based on `fe
 - Layout notes: `docs/superpowers/notes/2026-12-22-context.md`
 - Field test: `docs/superpowers/notes/2026-12-22-field-test.md`
 - Task briefs and reports: `docs/superpowers/tasks/`
+
+## Update from the cloud session (22.12.2026, evening)
+
+- Branch to continue from: `feat/extensions`, which includes everything below. PR #3 (draft, CI only) targets
+  `wip/task18-oauth`; PR #2 (draft, CI only) targets `feat/v1`. Both are green on macOS CI. Nothing was merged or
+  tagged, and no release was made.
+- Task 18 fix round 2 (N1–N5) is done. The final whole-branch review was done and fixed: sender-checked edits and
+  revokes, a cross-process refresh lock, fail-closed gate reload, per-chat message lookup, SHA-pinned workflow
+  actions, reserved agent names, and the daily send window saved after each send.
+- New owner setting: "kill switch also blocks reading" (`kill_blocks_reading`), off by default.
+- Owner decision: the extensions (plan Tasks 1–11, all done, reviewed and fixed) ship IN 0.0.1. There is no 0.0.2
+  bump.
+- Owner checks still needed on the Mac:
+  - real-account OAuth (a curl request should show as "macOS system tool")
+  - `PIGEONHOLE_KEYCHAIN_TEST=1 go test ./internal/keychain`
+  - the Extensions page: file chooser, brew.sh link, real model download, "Test with a sample"
+  - a real voice note and video end to end, with the tray line
+  - the right-click menu and title-bar double-click from Task 17
+- After that, per the owner: final approval, then merge into main, tag v0.0.1 and run the release workflow.
