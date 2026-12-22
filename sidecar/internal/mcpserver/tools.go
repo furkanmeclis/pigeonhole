@@ -344,6 +344,8 @@ type helloOut struct {
 	Projects []projectRef `json:"projects"`
 	CanWrite bool         `json:"can_write"`
 	Limits   limitsOut    `json:"limits"`
+	// Extensions lists extensions active for any of the agent's projects; omitted when none.
+	Extensions []string `json:"extensions,omitempty"`
 }
 
 type emptyIn struct{}
@@ -417,6 +419,12 @@ type messageIn struct {
 	Chat      string `json:"chat,omitempty" jsonschema:"optional: the chat the message is in; if given it must match"`
 }
 
+type mediaIn struct {
+	MessageID string `json:"message_id" jsonschema:"message id from an event"`
+	Chat      string `json:"chat,omitempty" jsonschema:"optional: the chat the message is in; if given it must match"`
+	Keyframe  int    `json:"keyframe,omitempty" jsonschema:"optional: 1-based keyframe of a transcribed video (see transcript.keyframes) instead of the media file"`
+}
+
 type mediaOut struct {
 	Chat      string `json:"chat"`
 	MessageID string `json:"message_id"`
@@ -479,8 +487,12 @@ func (s *Server) registerTools(ms *mcp.Server) {
 		`{"monitor_id":"mon_…"}`, nil), tool(s, "close_monitor", s.closeMonitor))
 	mcp.AddTool(ms, add("get_history", "Stored message history of a chat in one of your projects.",
 		`{"project_id":"prj_…","chat":"+905321234567","limit":50}`, ro), tool(s, "get_history", s.getHistory))
-	mcp.AddTool(ms, add("get_media", "Download a message's media. Images up to 5 MB are returned inline; otherwise a local file path with metadata.",
+	mcp.AddTool(ms, add("get_media", "Download a message's media. Images up to 5 MB are returned inline; otherwise a local file path with metadata. keyframe returns a still image of a transcribed video instead.",
 		`{"message_id":"3EB0…"}`, ro), tool(s, "get_media", s.getMedia))
+	mcp.AddTool(ms, add("get_transcript", "Read the stored transcript of a voice, audio or video message (Pigeonhole transcription extension). Video transcripts have timed segments with a language per segment.",
+		`{"message_id":"3EB0…"}`, ro), tool(s, "get_transcript", s.getTranscript))
+	mcp.AddTool(ms, add("transcribe", "Queue transcription of an older voice, audio or video message. The result arrives on your monitor as a transcript event. Max 10 per hour.",
+		`{"message_id":"3EB0…"}`, nil), tool(s, "transcribe", s.transcribe))
 	mcp.AddTool(ms, add("send_message", "Send a text message (optionally as a reply). Returns the chat and the new message id. Rate limited.",
 		`{"chat":"+905321234567","text":"Hi","reply_to":"3EB0…"}`, nil), tool(s, "send_message", s.sendMessage))
 	mcp.AddTool(ms, add("send_reaction", "React to a message with an emoji (empty emoji removes). chat is optional; if given it must be the message's chat. Rate limited.",
@@ -528,8 +540,13 @@ func (s *Server) hello(c *call, in helloIn) (*mcp.CallToolResult, helloOut, erro
 	out := helloOut{Agent: c.agent.Name, CanWrite: c.agent.CanWrite, Projects: []projectRef{},
 		Limits: limitsOut{AgentPerMinute: cfg.AgentPerMin, AgentPerHour: cfg.AgentPerHour, ChatPerHour: cfg.ChatPerHour,
 			AccountPerDay: cfg.AccountPerDay, WaitDefaultS: int(monitor.DefaultWait / time.Second), WaitMaxS: int(monitor.MaxWait / time.Second)}}
+	ids := make([]string, 0, len(ps))
 	for _, p := range ps {
 		out.Projects = append(out.Projects, projectRef{ID: p.ID, Name: p.Name})
+		ids = append(ids, p.ID)
+	}
+	if s.d.Transcriber != nil && s.d.Transcriber.Enabled(ids) {
+		out.Extensions = []string{"transcribe"}
 	}
 	return nil, out, nil
 }
@@ -847,7 +864,7 @@ func insideDir(dir, p string) bool {
 	return err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel)
 }
 
-func (s *Server) getMedia(c *call, in messageIn) (*mcp.CallToolResult, mediaOut, error) {
+func (s *Server) getMedia(c *call, in mediaIn) (*mcp.CallToolResult, mediaOut, error) {
 	c.target = clip(strings.TrimSpace(in.MessageID), maxIDLen)
 	ids, err := s.agentProjectIDs(c)
 	if err != nil {
@@ -865,6 +882,9 @@ func (s *Server) getMedia(c *call, in messageIn) (*mcp.CallToolResult, mediaOut,
 	c.note("message=%s", ev.ID)
 	if ev.Media == nil || ev.Revoked || ev.Media.Kind == "" {
 		return nil, mediaOut{}, failed("message has no media")
+	}
+	if in.Keyframe != 0 {
+		return s.keyframe(c, ev, chat, in.Keyframe)
 	}
 	path := ev.Media.Path
 	if path == "" {

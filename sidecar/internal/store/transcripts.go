@@ -210,3 +210,21 @@ func (d *DB) removeDirs(dirs []string) error {
 	}
 	return errors.Join(errs...)
 }
+
+// TranscriptState returns the transcript row of (chat, id): status is "none" when there is
+// no row; t is filled for done, failed and cancelled; keyframeDir as stored.
+func (d *DB) TranscriptState(ctx context.Context, chat, id string) (status string, t model.Transcript, keyframeDir string, err error) {
+	var body string
+	err = d.R.QueryRowContext(ctx, `SELECT status, body, keyframe_dir FROM transcripts WHERE chat_jid=? AND id=?`, chat, id).Scan(&status, &body, &keyframeDir)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "none", model.Transcript{}, "", nil
+	}
+	if err != nil {
+		return "", model.Transcript{}, "", err
+	}
+	if status == "pending" {
+		return status, model.Transcript{}, keyframeDir, nil
+	}
+	t, err = decodeTranscript(status, body)
+	return status, t, keyframeDir, err
+}

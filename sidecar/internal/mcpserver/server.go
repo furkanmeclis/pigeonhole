@@ -67,6 +67,14 @@ type Deps struct {
 	// not WhatsApp accepted it). The app persists the account/day window there, so a
 	// restart cannot reset the daily cap.
 	AfterSend func()
+	// Transcriber is the transcription extension (*transcribe.Manager); nil = unavailable.
+	Transcriber Transcriber
+}
+
+// Transcriber queues transcriptions and tells whether the extension applies to projects.
+type Transcriber interface {
+	Enqueue(ctx context.Context, chat, id string) error
+	Enabled(projectIDs []string) bool
 }
 
 const (
@@ -116,6 +124,10 @@ type Server struct {
 
 	// afterAttempt is a test seam run right after the send_attempt audit row is written.
 	afterAttempt atomic.Pointer[func()]
+
+	txMu    sync.Mutex
+	txCalls map[string][]time.Time // agent id -> transcribe calls in the last hour
+	txNow   func() time.Time       // test seam; nil = time.Now
 }
 
 // denyState coalesces auth-denial audit rows: at most one row per actor per minute.

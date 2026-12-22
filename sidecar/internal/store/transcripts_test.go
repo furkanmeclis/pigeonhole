@@ -267,3 +267,22 @@ func TestMessageInChat(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTranscriptState(t *testing.T) {
+	db, p := openTemp(t)
+	now := time.Now()
+	voiceMsg(t, db, "v1", now)
+	if s, _, _, err := db.TranscriptState(ctx, chat, "v1"); s != "none" || err != nil {
+		t.Fatalf("%s %v", s, err)
+	}
+	db.PutTranscriptPending(ctx, chat, "v1", "video", now)
+	if s, _, _, _ := db.TranscriptState(ctx, chat, "v1"); s != "pending" {
+		t.Fatal(s)
+	}
+	kf := mkKeyframeDir(t, p, "v1.kf")
+	db.FinishTranscript(ctx, chat, "v1", model.Transcript{Status: "done", Text: "x"}, kf, now)
+	s, tr, dir, err := db.TranscriptState(ctx, chat, "v1")
+	if s != "done" || tr.Text != "x" || dir != kf || err != nil {
+		t.Fatalf("%s %+v %s %v", s, tr, dir, err)
+	}
+}

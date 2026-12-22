@@ -181,6 +181,7 @@ type env struct {
 	srvInt    *Server
 	// afterSends counts Deps.AfterSend calls.
 	afterSends atomic.Int32
+	tx         *fakeTx
 }
 
 func (e *env) setSleepHook(f func()) {
@@ -198,7 +199,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	e := &env{t: t, db: db, snd: &fakeSender{}, md: &fakeMedia{data: pngBytes, db: db},
+	e := &env{t: t, db: db, snd: &fakeSender{}, md: &fakeMedia{data: pngBytes, db: db}, tx: &fakeTx{},
 		outbox: filepath.Join(dir, "outbox"), mediaDir: filepath.Join(dir, "media")}
 	for _, d := range []string{e.outbox, e.mediaDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -255,8 +256,9 @@ func newEnv(t *testing.T) *env {
 			}
 			return nil
 		},
-		RevokePoll: 20 * time.Millisecond,
-		AfterSend:  func() { e.afterSends.Add(1) },
+		RevokePoll:  20 * time.Millisecond,
+		AfterSend:   func() { e.afterSends.Add(1) },
+		Transcriber: e.tx,
 	})
 	e.srv = httptest.NewServer(h)
 	e.srvInt = h.(*authHandler).s
