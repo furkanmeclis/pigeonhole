@@ -1,6 +1,8 @@
 package oauth
 
 import (
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/peerproc"
+
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -133,22 +135,34 @@ func loopbackRedirect(u string) bool {
 	return false
 }
 
-func (b *Broker) allowRegistration() bool {
+func (b *Broker) allowRegistration() bool { return b.allow(&b.regTimes) }
+
+// allow is a sliding one-minute window of RegistrationsPerMinute events.
+func (b *Broker) allow(times *[]time.Time) bool {
 	now := b.d.Clock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	keep := b.regTimes[:0]
-	for _, t := range b.regTimes {
+	keep := (*times)[:0]
+	for _, t := range *times {
 		if now.Sub(t) < time.Minute {
 			keep = append(keep, t)
 		}
 	}
-	b.regTimes = keep
-	if len(b.regTimes) >= RegistrationsPerMinute {
+	*times = keep
+	if len(*times) >= RegistrationsPerMinute {
 		return false
 	}
-	b.regTimes = append(b.regTimes, now)
+	*times = append(*times, now)
 	return true
+}
+
+// identify names the peer process of r, or nil (display only).
+func (b *Broker) identify(r *http.Request) *peerproc.Info {
+	p, err := b.d.Identify(r)
+	if err != nil {
+		return nil
+	}
+	return &p
 }
 
 func (b *Broker) register(w http.ResponseWriter, r *http.Request) {
@@ -183,6 +197,17 @@ func (b *Broker) register(w http.ResponseWriter, r *http.Request) {
 		b.d.Log.Error().Err(err).Msg("oauth: register")
 		oauthErr(w, http.StatusInternalServerError, "server_error", "")
 		return
+	}
+	if p := b.identify(r); p != nil {
+		b.mu.Lock()
+		if len(b.clientProc) >= maxClientProc {
+			for k := range b.clientProc { // drop an arbitrary old entry
+				delete(b.clientProc, k)
+				break
+			}
+		}
+		b.clientProc[c.ID] = *p
+		b.mu.Unlock()
 	}
 	b.audit(store.Entry{Actor: AuditActor, Action: "oauth.register", Target: c.ID, Result: "ok", Detail: "client=" + quote(name)})
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -243,8 +268,16 @@ func (b *Broker) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	b.mu.Unlock()
 	if req == nil {
+		key, kerr := randToken()
+		if kerr != nil {
+			renderPage(w, http.StatusInternalServerError, pageData{Lang: lang, State: "error", Message: msg(lang, "internal")})
+			return
+		}
 		req, err = b.newRequest(KindOAuth, c.ID, c.Name, func(x *request) {
-			x.redirectURI, x.state, x.challenge = redirect, state, challenge
+			x.redirectURI, x.state, x.challenge, x.statusKey = redirect, state, challenge, key
+			if p, ok := b.clientProc[c.ID]; ok {
+				x.process = &p
+			}
 		})
 		if errors.Is(err, ErrTooMany) {
 			renderPage(w, http.StatusTooManyRequests, pageData{Lang: lang, State: "error", Message: msg(lang, "tooMany")})
@@ -255,8 +288,13 @@ func (b *Broker) authorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Only this browser may learn the outcome (and the code): status polling needs the cookie.
+	http.SetCookie(w, &http.Cookie{Name: statusCookie(req.id), Value: req.statusKey, Path: "/oauth",
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(PendingTTL/time.Second) + 120})
 	renderPage(w, http.StatusOK, pageData{Lang: lang, State: "pending", Client: req.clientName, Code: req.match, RequestID: req.id, Message: msg(lang, "approveIn")})
 }
+
+func statusCookie(id string) string { return "ph_authz_" + id }
 
 // validResource accepts the MCP endpoint on a loopback host.
 func validResource(s string) bool {
@@ -298,7 +336,12 @@ func (b *Broker) authorizeStatus(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("request")
 	b.mu.Lock()
 	req, ok := b.reqs[id]
-	if !ok || req.kind != KindOAuth {
+	var key string
+	if c, err := r.Cookie(statusCookie(id)); err == nil {
+		key = c.Value
+	}
+	if !ok || req.kind != KindOAuth || req.statusKey == "" ||
+		subtle.ConstantTimeCompare([]byte(key), []byte(req.statusKey)) != 1 {
 		b.mu.Unlock()
 		writeJSON(w, http.StatusNotFound, map[string]string{"status": StatusExpired})
 		return
@@ -444,14 +487,21 @@ func (b *Broker) deviceStart(w http.ResponseWriter, r *http.Request) {
 		oauthErr(w, http.StatusBadRequest, "invalid_request", "invalid form")
 		return
 	}
+	if !b.allow(&b.devTimes) {
+		b.audit(store.Entry{Actor: AuditActor, Action: "connect.request", Result: "denied", Detail: "device requests rate limited"})
+		w.Header().Set("Retry-After", "60")
+		oauthErr(w, http.StatusTooManyRequests, "slow_down", "too many connection requests")
+		return
+	}
 	dc, err := randToken()
 	if err != nil {
 		oauthErr(w, http.StatusInternalServerError, "server_error", "")
 		return
 	}
 	dh := sha256Hex(dc)
+	proc := b.identify(r)
 	req, err := b.newRequest(KindDevice, "", CleanClientName(r.PostForm.Get("client_name")), func(x *request) {
-		x.deviceHash = dh
+		x.deviceHash, x.process = dh, proc
 		b.devices[dh] = x
 	})
 	if errors.Is(err, ErrTooMany) {
@@ -468,7 +518,7 @@ func (b *Broker) deviceStart(w http.ResponseWriter, r *http.Request) {
 		"user_code":        req.match,
 		"verification_uri": Base(r) + PathDevice,
 		"expires_in":       int(PendingTTL / time.Second),
-		"interval":         int(DeviceInterval / time.Second),
+		"interval":         max(1, int(b.d.DeviceInterval/time.Second)),
 	})
 }
 
@@ -483,10 +533,17 @@ func (b *Broker) deviceGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, ag := req.status, req.agent
+	now := b.d.Clock()
+	tooFast := status == StatusPending && !req.lastPoll.IsZero() && now.Sub(req.lastPoll) < b.d.DeviceInterval/2
+	req.lastPoll = now
 	if status == StatusApproved || status == StatusDenied || status == StatusExpired {
 		delete(b.devices, dh) // single use
 	}
 	b.mu.Unlock()
+	if tooFast { // RFC 8628 §3.5: polling faster than the interval
+		oauthErr(w, http.StatusBadRequest, "slow_down", "poll at most every interval seconds")
+		return
+	}
 	switch status {
 	case StatusPending:
 		oauthErr(w, http.StatusBadRequest, "authorization_pending", "approve the request in Pigeonhole")

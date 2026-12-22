@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"strings"
@@ -99,7 +100,9 @@ func TestApp_OAuthRoundTrip(t *testing.T) {
 		t.Fatalf("create project: %d", c)
 	}
 	mcpURL := fmt.Sprintf("http://127.0.0.1:%d/mcp", r.mcp)
-	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// The "browser": keeps the authorize page's cookie, which status polling requires.
+	jar, _ := cookiejar.New(nil)
+	noRedirect := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 	var agentID string
 	fetcher := func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
@@ -136,7 +139,7 @@ func TestApp_OAuthRoundTrip(t *testing.T) {
 		agentID = appr.Agent.ID
 		// The page's poll now yields the redirect back to the client.
 		var st struct{ Status, Redirect string }
-		resp, err = http.Get(fmt.Sprintf("http://127.0.0.1:%d/oauth/authorize/status?request=%s", r.mcp, reqID))
+		resp, err = noRedirect.Get(fmt.Sprintf("http://127.0.0.1:%d/oauth/authorize/status?request=%s", r.mcp, reqID))
 		if err != nil {
 			return nil, err
 		}

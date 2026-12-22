@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/peerproc"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
@@ -71,7 +73,8 @@ func newEnv(t *testing.T) *env {
 	b.Routes(mux)
 	e.srv = httptest.NewServer(mux)
 	t.Cleanup(e.srv.Close)
-	e.cli = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	jar, _ := cookiejar.New(nil)
+	e.cli = &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return e
 }
 
@@ -638,5 +641,178 @@ func TestRefreshReuseRevokesFamily(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no reuse audit row: %+v", es)
+	}
+}
+
+// Status polling (which hands out the code) needs the cookie the authorize page set: another
+// local process that learns the request id gets nothing.
+func TestStatusRequiresPageCookie(t *testing.T) {
+	e := newEnv(t)
+	f := e.startAuthorize("c")
+	e.approve(f.requestID)
+	resp, err := http.Get(e.url(PathAuthorizeStatus + "?request=" + f.requestID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&m)
+	resp.Body.Close()
+	if resp.StatusCode != 404 || m["redirect"] != "" {
+		t.Fatalf("status without cookie: %d %v", resp.StatusCode, m)
+	}
+	// Wrong cookie value: same.
+	req, _ := http.NewRequest("GET", e.url(PathAuthorizeStatus+"?request="+f.requestID), nil)
+	req.AddCookie(&http.Cookie{Name: "ph_authz_" + f.requestID, Value: "guess"})
+	resp, _ = http.DefaultClient.Do(req)
+	resp.Body.Close()
+	if resp.StatusCode != 404 {
+		t.Fatalf("status with wrong cookie: %d", resp.StatusCode)
+	}
+	// The page's own browser (cookie jar) still gets the redirect, and the code works.
+	q := codeFrom(t, e.status(f)["redirect"])
+	if code, m := e.exchange(f, q.Get("code"), nil); code != 200 {
+		t.Fatalf("exchange %d %v", code, m)
+	}
+	// The cookie is HttpOnly, SameSite=Strict, scoped to /oauth.
+	resp, _ = http.Get(e.authorizeURL(e.startAuthorizeFlow("d"), nil))
+	resp.Body.Close()
+	var ck *http.Cookie
+	for _, c := range resp.Cookies() {
+		if strings.HasPrefix(c.Name, "ph_authz_") {
+			ck = c
+		}
+	}
+	if ck == nil || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/oauth" {
+		t.Fatalf("cookie %+v", ck)
+	}
+}
+
+// startAuthorizeFlow registers a client and returns its flow without opening the page.
+func (e *env) startAuthorizeFlow(name string) flow {
+	e.t.Helper()
+	_, reg := e.register(name, redirect)
+	f := flow{clientID: reg["client_id"].(string), state: "s"}
+	f.verifier, f.challenge = verifier()
+	return f
+}
+
+func TestDeviceRateLimitAndSlowDown(t *testing.T) {
+	e := newEnv(t)
+	start := func() (int, map[string]any) { return e.postForm(PathDevice, url.Values{"client_name": {"b"}}) }
+	code, m := start()
+	if code != 200 {
+		t.Fatalf("start %d %v", code, m)
+	}
+	dc := m["device_code"].(string)
+	poll := func() string {
+		_, m := e.postForm(PathToken, url.Values{"grant_type": {GrantDevice}, "device_code": {dc}})
+		s, _ := m["error"].(string)
+		return s
+	}
+	if got := poll(); got != "authorization_pending" {
+		t.Fatal(got)
+	}
+	if got := poll(); got != "slow_down" {
+		t.Fatalf("fast poll: %s", got)
+	}
+	e.clock.Add(DeviceInterval)
+	if got := poll(); got != "authorization_pending" {
+		t.Fatalf("after interval: %s", got)
+	}
+	// 10 device requests per minute, even when each is answered at once.
+	for _, v := range e.b.Pending() {
+		_ = e.b.Deny(v.ID)
+	}
+	for i := 1; i < RegistrationsPerMinute; i++ {
+		code, m := start()
+		if code != 200 {
+			t.Fatalf("start %d: %d %v", i, code, m)
+		}
+		for _, v := range e.b.Pending() {
+			_ = e.b.Deny(v.ID)
+		}
+	}
+	if code, m := start(); code != 429 {
+		t.Fatalf("11th device request: %d %v", code, m)
+	}
+	e.clock.Add(time.Minute)
+	if code, _ := start(); code != 200 {
+		t.Fatalf("after a minute: %d", code)
+	}
+}
+
+// The process behind a request is recorded for the dialog: the device requester itself, and
+// for OAuth the process that registered the client (the browser opens the page).
+func TestRequestProcessInfo(t *testing.T) {
+	e := newEnv(t)
+	n := 0
+	e.b.d.Identify = func(*http.Request) (peerproc.Info, error) {
+		n++
+		return peerproc.Info{PID: 100 + n, Path: "/Applications/Claude.app/Contents/MacOS/Claude", App: "/Applications/Claude.app", TeamID: "TEAM", Signed: true}, nil
+	}
+	f := e.startAuthorize("c") // register: n=1
+	v := e.b.Pending()
+	if len(v) != 1 || v[0].Process == nil || v[0].Process.PID != 101 || v[0].Process.App != "/Applications/Claude.app" {
+		t.Fatalf("oauth process %+v", v)
+	}
+	_ = e.b.Deny(f.requestID)
+	e.postForm(PathDevice, url.Values{"client_name": {"b"}}) // n=2
+	v = e.b.Pending()
+	if len(v) != 1 || v[0].Process == nil || v[0].Process.PID != 102 {
+		t.Fatalf("device process %+v", v)
+	}
+	// Unknown process: null, and the request still works.
+	e.b.d.Identify = func(*http.Request) (peerproc.Info, error) { return peerproc.Info{}, peerproc.ErrUnknown }
+	_ = e.b.Deny(v[0].ID)
+	e.postForm(PathDevice, url.Values{"client_name": {"b"}})
+	v = e.b.Pending()
+	if len(v) != 1 || v[0].Process != nil {
+		t.Fatalf("unknown process %+v", v)
+	}
+	b, _ := json.Marshal(v[0])
+	if !strings.Contains(string(b), `"process":null`) {
+		t.Fatalf("json %s", b)
+	}
+}
+
+// Redirect URIs: only exact loopback http URIs, matched exactly at authorize and token time.
+func TestRedirectEdgeCases(t *testing.T) {
+	e := newEnv(t)
+	for _, u := range []string{
+		"http://127.0.0.1@evil.example/cb",
+		"http://localhost.evil.example/cb",
+		"http://[::1]:x/cb",
+		"http://evil.example/cb",
+		"https://127.0.0.1/cb",
+		"http://127.0.0.1:5555/cb#frag",
+		"http://user:pw@127.0.0.1:5555/cb",
+	} {
+		if code, m := e.register("c", u); code != 400 {
+			t.Errorf("%s accepted: %d %v", u, code, m)
+		}
+	}
+	for _, u := range []string{"http://127.0.0.1:5555/cb", "http://localhost:5555/cb", "http://[::1]:5555/cb"} {
+		if code, m := e.register("c", u); code != 201 {
+			t.Errorf("%s refused: %d %v", u, code, m)
+		}
+	}
+	// Port or path mismatch at authorize time: an error page, never a redirect.
+	f := e.startAuthorizeFlow("c")
+	for _, bad := range []string{"http://127.0.0.1:5556/callback", "http://127.0.0.1:5555/callback/x", "http://127.0.0.1:5555/Callback"} {
+		resp, err := e.cli.Get(e.authorizeURL(f, func(v url.Values) { v.Set("redirect_uri", bad) }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 400 || resp.Header.Get("Location") != "" {
+			t.Errorf("authorize with %s: %d %q", bad, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+	// Mismatch at token time.
+	f = e.startAuthorize("c")
+	e.approve(f.requestID)
+	q := codeFrom(t, e.status(f)["redirect"])
+	if code, m := e.exchange(f, q.Get("code"), func(v url.Values) { v.Set("redirect_uri", "http://127.0.0.1:5556/callback") }); code != 400 || m["error"] != "invalid_grant" {
+		t.Fatalf("token redirect mismatch: %d %v", code, m)
 	}
 }

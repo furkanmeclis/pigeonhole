@@ -9,6 +9,10 @@
 package oauth
 
 import (
+	"net/http"
+
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/peerproc"
+
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -101,6 +105,13 @@ type request struct {
 
 	// device flow
 	deviceHash string
+	lastPoll   time.Time
+
+	// process: the local process that asked (device) or registered the client (oauth);
+	// nil if unknown. Untrusted display information only.
+	process *peerproc.Info
+	// statusKey: the authorize page's cookie secret; status polling requires it.
+	statusKey string
 }
 
 // View is a pending request as shown to the owner.
@@ -111,6 +122,8 @@ type View struct {
 	Code       string    `json:"code"`
 	CreatedAt  time.Time `json:"created_at"`
 	ExpiresAt  time.Time `json:"expires_at"`
+	// Process is the local program behind the request (null if unknown). Display only.
+	Process *peerproc.Info `json:"process"`
 }
 
 // Deps are the broker's collaborators.
@@ -119,6 +132,11 @@ type Deps struct {
 	Log   zerolog.Logger
 	// Clock defaults to time.Now.
 	Clock func() time.Time
+	// Identify names the local process behind a request (display only). Defaults to
+	// peerproc.FromRequest.
+	Identify func(*http.Request) (peerproc.Info, error)
+	// DeviceInterval is the device-flow polling interval. Defaults to DeviceInterval.
+	DeviceInterval time.Duration
 }
 
 // Broker holds pending requests (in memory: they never outlive the process) and issues
@@ -131,15 +149,27 @@ type Broker struct {
 	codes    map[string]*request // authorization code -> request
 	devices  map[string]*request // sha256(device_code) -> request
 	regTimes []time.Time
-	onChange []func([]View)
+	devTimes []time.Time
+	// clientProc: the process that registered each client (display only, bounded).
+	clientProc map[string]peerproc.Info
+	onChange   []func([]View)
 }
+
+// maxClientProc bounds clientProc; registrations are rate limited anyway.
+const maxClientProc = 256
 
 // New builds a broker.
 func New(d Deps) *Broker {
 	if d.Clock == nil {
 		d.Clock = time.Now
 	}
-	return &Broker{d: d, reqs: map[string]*request{}, codes: map[string]*request{}, devices: map[string]*request{}}
+	if d.Identify == nil {
+		d.Identify = peerproc.FromRequest
+	}
+	if d.DeviceInterval <= 0 {
+		d.DeviceInterval = DeviceInterval
+	}
+	return &Broker{d: d, reqs: map[string]*request{}, codes: map[string]*request{}, devices: map[string]*request{}, clientProc: map[string]peerproc.Info{}}
 }
 
 // OnChange registers fn, called (outside any lock) with the pending list whenever it changes.
@@ -177,7 +207,7 @@ func (b *Broker) pendingLocked() []View {
 	out := []View{}
 	for _, r := range b.reqs {
 		if r.status == StatusPending {
-			out = append(out, View{ID: r.id, Kind: r.kind, ClientName: r.clientName, Code: r.match, CreatedAt: r.created, ExpiresAt: r.expires})
+			out = append(out, View{ID: r.id, Kind: r.kind, ClientName: r.clientName, Code: r.match, CreatedAt: r.created, ExpiresAt: r.expires, Process: r.process})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

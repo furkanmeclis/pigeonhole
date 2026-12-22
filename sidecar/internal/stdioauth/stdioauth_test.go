@@ -48,7 +48,7 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(func() { db.Close() })
 	pr, _ := db.CreateProject(ctx, "P", "")
-	b := oauth.New(oauth.Deps{Store: db, Log: zerolog.Nop()})
+	b := oauth.New(oauth.Deps{Store: db, Log: zerolog.Nop(), DeviceInterval: 10 * time.Millisecond})
 	mux := http.NewServeMux()
 	b.Routes(mux)
 	e := &env{t: t, db: db, b: b, kc: &keychain.Memory{}, project: pr.ID}
