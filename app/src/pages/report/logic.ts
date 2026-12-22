@@ -7,13 +7,7 @@ import type { Report, ReportBucket, ReportTotals } from "../../api";
 export type Metric = "read" | "sent" | "reactions" | "alerts" | "denied";
 export const METRICS: Metric[] = ["read", "sent", "reactions", "alerts", "denied"];
 
-/** A round axis maximum at or above n (1, 2, 5 × 10^k), at least 1. */
-export function niceMax(n: number): number {
-  if (n <= 1) return 1;
-  const p = 10 ** Math.floor(Math.log10(n));
-  for (const m of [1, 2, 5, 10]) if (m * p >= n) return m * p;
-  return 10 * p;
-}
+export { niceMax } from "../../ui/charts/scale";
 
 /** Chart bar label: "09" for hours, "Mon 22" for days. */
 export function bucketLabel(b: ReportBucket, kind: Report["bucket"], lang: string): string {

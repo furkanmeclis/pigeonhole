@@ -14,6 +14,7 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
+  ArrowRight,
   BellRing,
   BookOpen,
   Bot,
@@ -29,15 +30,20 @@ import {
 
 import { useApp } from "../App";
 import { setAuditPrefilter, type AuditPrefilter } from "../auditFilter";
-import { api, type Project, type Report as ReportData, type ReportAgent, type ReportChat, type ReportRangeName } from "../api";
-import { BarChart } from "../components/BarChart";
+import { api, type Project, type Report as ReportData, type ReportAgent, type ReportBucket, type ReportChat, type ReportRangeName } from "../api";
+import { BarChart, Sparkline, StackedBar, type Series } from "../ui/charts";
+import { ToneIcon } from "../ui/ToneIcon";
+import type { Tone } from "../ui/icons";
 import { subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { errorText, formatDateTime } from "../util";
 import { DailySummary } from "./report/DailySummary";
 import { bucketLabel, isoDay, METRICS, reportCSV, type Metric } from "./report/logic";
 
-type SummaryCard = { key: string; icon: ComponentType; value: number; filter?: AuditPrefilter };
+type SummaryCard = { key: string; icon: ComponentType; tone: Tone; value: number; spark?: Metric; filter?: AuditPrefilter };
+
+/** Each chart metric's color: the same in the bar chart, the sparklines and the mix bar. */
+export const METRIC_SERIES: Record<Metric, Series> = { read: "blue", sent: "teal", reactions: "purple", alerts: "orange", denied: "red" };
 
 /** Activity report: counts from the activity log only (never content), per period, agent and chat. */
 export default function Report() {
@@ -99,21 +105,27 @@ export default function Report() {
   if (!rep) return <Spinner size="lg" />;
   const tot = rep.totals;
   const cards: SummaryCard[] = [
-    { key: "agents", icon: Bot, value: tot.agents },
-    { key: "read", icon: BookOpen, value: tot.read },
-    { key: "sent", icon: SendHorizontal, value: tot.sent, filter: { action: "send_message" } },
-    { key: "reactions", icon: SmilePlus, value: tot.reactions, filter: { action: "send_reaction" } },
-    { key: "alerts", icon: BellRing, value: tot.alerts, filter: { action: "keyword.alert" } },
-    { key: "denied", icon: ShieldX, value: tot.denied },
-    { key: "quiet", icon: MoonStar, value: tot.quiet_refused + tot.queued, filter: { action: "queue.add" } },
-    { key: "transcriptions", icon: Mic, value: tot.transcriptions, filter: { action: "transcribe.run" } },
-    { key: "masked", icon: EyeOff, value: tot.masked },
+    { key: "agents", icon: Bot, tone: "accent", value: tot.agents },
+    { key: "read", icon: BookOpen, tone: "accent", value: tot.read, spark: "read" },
+    { key: "sent", icon: SendHorizontal, tone: "success", value: tot.sent, spark: "sent", filter: { action: "send_message" } },
+    { key: "reactions", icon: SmilePlus, tone: "accent", value: tot.reactions, spark: "reactions", filter: { action: "send_reaction" } },
+    { key: "alerts", icon: BellRing, tone: "warning", value: tot.alerts, spark: "alerts", filter: { action: "keyword.alert" } },
+    { key: "denied", icon: ShieldX, tone: "error", value: tot.denied, spark: "denied" },
+    { key: "quiet", icon: MoonStar, tone: "warning", value: tot.quiet_refused + tot.queued, filter: { action: "queue.add" } },
+    { key: "transcriptions", icon: Mic, tone: "secondary", value: tot.transcriptions, filter: { action: "transcribe.run" } },
+    { key: "masked", icon: EyeOff, tone: "secondary", value: tot.masked },
   ];
-  const bars = rep.buckets.map((b) => {
-    const label = bucketLabel(b, rep.bucket, lang);
-    const when = rep.bucket === "hour" ? `${label}:00` : new Intl.DateTimeFormat(lang, { dateStyle: "medium" }).format(new Date(b.start));
-    return { label, value: b[metric], title: t("report.chart.barTitle", { when, count: b[metric], metric: t(`report.metric.${metric}`) }) };
-  });
+  const when = (start: string) => {
+    if (rep.bucket === "hour") return `${bucketLabel({ start } as ReportBucket, "hour", lang)}:00`;
+    return new Intl.DateTimeFormat(lang, { weekday: "short", day: "numeric", month: "short" }).format(new Date(start));
+  };
+  const bars = rep.buckets.map((b) => ({
+    label: bucketLabel(b, rep.bucket, lang),
+    value: b[metric],
+    title: t("report.chart.barTitle", { when: when(b.start), count: b[metric], metric: t(`report.metric.${metric}`) }),
+  }));
+  const spark = (m: Metric) =>
+    rep.buckets.map((b) => ({ value: b[m], title: t("report.chart.barTitle", { when: when(b.start), count: b[m], metric: t(`report.metric.${m}`) }) }));
   const empty = tot.calls === 0 && tot.alerts === 0 && tot.transcriptions === 0;
 
   return (
@@ -156,22 +168,39 @@ export default function Report() {
       <div className="ph-report-cards">
         {cards.map((c) => (
           <Card key={c.key} padding={3}>
-            <VStack gap={1}>
-              <HStack gap={1.5} vAlign="center">
-                <Icon icon={c.icon} size="sm" />
+            <VStack gap={1.5}>
+              <HStack gap={2} vAlign="center">
+                <ToneIcon icon={c.icon} tone={c.tone} />
                 <Text type="supporting" color="secondary">
                   {t(`report.card.${c.key}`)}
                 </Text>
               </HStack>
-              <Text size="2xl" weight="semibold" hasTabularNumbers>
-                {c.value.toLocaleString(lang)}
-              </Text>
+              <HStack gap={2} vAlign="end">
+                <StackItem size="fill">
+                  <Text size="2xl" weight="semibold" hasTabularNumbers>
+                    {c.value.toLocaleString(lang)}
+                  </Text>
+                </StackItem>
+                {c.spark && c.value > 0 && (
+                  <Sparkline
+                    points={spark(c.spark)}
+                    series={METRIC_SERIES[c.spark]}
+                    width={80}
+                    height={28}
+                    label={t("report.sparkLabel", { metric: t(`report.metric.${c.spark}`) })}
+                  />
+                )}
+              </HStack>
               {c.key === "quiet" && (
                 <Text type="supporting" color="secondary">
                   {t("report.card.quietSplit", { refused: tot.quiet_refused, queued: tot.queued })}
                 </Text>
               )}
-              {c.filter && c.value > 0 && <Button size="sm" variant="ghost" label={t("report.showActivity")} onClick={() => activity(c.filter ?? {})} />}
+              {c.filter && c.value > 0 && (
+                <HStack>
+                  <Button size="sm" variant="ghost" label={t("report.showActivity")} icon={<Icon icon={ArrowRight} />} onClick={() => activity(c.filter ?? {})} />
+                </HStack>
+              )}
             </VStack>
           </Card>
         ))}
@@ -184,6 +213,16 @@ export default function Report() {
       ) : (
         <>
           <Card>
+            <VStack gap={2}>
+              <Heading level={3}>{t("report.mix.title")}</Heading>
+              <StackedBar
+                label={t("report.mix.title")}
+                format={(n) => n.toLocaleString(lang)}
+                segments={METRICS.map((m) => ({ key: m, label: t(`report.metric.${m}`), value: tot[m], series: METRIC_SERIES[m] }))}
+              />
+            </VStack>
+          </Card>
+          <Card>
             <VStack gap={3}>
               <HStack gap={2} vAlign="center" wrap="wrap">
                 <StackItem size="fill">
@@ -195,7 +234,7 @@ export default function Report() {
                   ))}
                 </SegmentedControl>
               </HStack>
-              <BarChart bars={bars} metric={metric} label={t("report.chart.label", { metric: t(`report.metric.${metric}`) })} />
+              <BarChart bars={bars} series={METRIC_SERIES[metric]} label={t("report.chart.label", { metric: t(`report.metric.${metric}`) })} />
             </VStack>
           </Card>
 
@@ -210,6 +249,20 @@ export default function Report() {
                 density="compact"
                 columns={[
                   { key: "name", header: t("report.agents.name"), renderCell: (a: ReportAgent) => <Text weight="medium">{a.name}</Text> },
+                  {
+                    key: "trend",
+                    header: t("report.agents.trend"),
+                    width: pixel(110),
+                    renderCell: (a: ReportAgent) =>
+                      a.series?.length > 1 ? (
+                        <Sparkline
+                          width={90}
+                          height={22}
+                          label={t("report.agents.trendLabel", { name: a.name })}
+                          points={a.series.map((v, i) => ({ value: v, title: t("report.agents.trendPoint", { when: when(rep.buckets[i]?.start ?? ""), count: v }) }))}
+                        />
+                      ) : null,
+                  },
                   ...num<ReportAgent>(["calls", "read", "sent", "reactions", "denied", "masked"], t),
                   { key: "last", header: t("report.last"), width: pixel(150), renderCell: (a: ReportAgent) => <Text type="supporting">{formatDateTime(a.last, lang)}</Text> },
                   {

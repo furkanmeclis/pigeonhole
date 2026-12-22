@@ -12,6 +12,7 @@ import { api } from "../api";
 import { useApp } from "../App";
 import { usePrefs } from "../prefs";
 import { ConnectionDot, QrPanel } from "../components/common";
+import { SendLimits } from "../components/SendLimits";
 import { errorText, formatDateTime } from "../util";
 
 export default function Connection() {
@@ -76,6 +77,7 @@ export default function Connection() {
           <QrPanel onConnected={onConnected} />
         </Card>
       )}
+      {linked && <SendLimits />}
       <AlertDialog
         isOpen={confirmLogout}
         onOpenChange={setConfirmLogout}

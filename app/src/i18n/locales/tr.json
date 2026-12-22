@@ -123,7 +123,9 @@
     "connect": "Bağlan",
     "logout": "Bu Mac'in bağlantısını kaldır",
     "logoutTitle": "Bu Mac'in WhatsApp bağlantısı kaldırılsın mı?",
-    "logoutBody": "Yeni bir QR kodu taratana kadar agent'lar erişimi kaybeder. Projeler, agent'lar ve kayıtlı mesajlar korunur."
+    "logoutBody": "Yeni bir QR kodu taratana kadar agent'lar erişimi kaybeder. Projeler, agent'lar ve kayıtlı mesajlar korunur.",
+    "limitsTitle": "Şu anki gönderim limitleri",
+    "limitsHint": "Agent'ların her pencereden ne kadar kullandığı. Dolan pencere, yer açılana kadar gönderimleri reddeder."
   },
   "projects": {
     "new": "Yeni proje",
@@ -217,7 +219,6 @@
       "httpTitle": "Streamable HTTP",
       "done": "Token'ı kaydettim"
     },
-    "via": "Bağlantı",
     "auth": {
       "manual": "Elle token",
       "oauth": "Onay",
@@ -253,7 +254,9 @@
       "remove": "Sınırı kaldır",
       "saved": "Erişim artık {{when}} tarihinde bitiyor.",
       "removed": "Süre sınırı kaldırıldı."
-    }
+    },
+    "week": "Son 7 gün",
+    "weekLabel": "{{name}}: son 7 günde {{count}} araç çağrısı"
   },
   "audit": {
     "time": "Zaman",
@@ -720,7 +723,10 @@
     "agents": {
       "title": "Agent'a göre",
       "name": "Agent",
-      "empty": "Agent etkinliği yok"
+      "empty": "Agent etkinliği yok",
+      "trend": "Eğilim",
+      "trendLabel": "{{name}} adlı agent'ın bu dönemdeki araç çağrıları",
+      "trendPoint": "{{when}}: {{count}} çağrı"
     },
     "chats": {
       "title": "Sohbete göre",
@@ -754,6 +760,10 @@
       "sent_other": "{{count}} gönderildi",
       "alerts_one": "{{count}} uyarı",
       "alerts_other": "{{count}} uyarı"
+    },
+    "sparkLabel": "Bu dönemde {{metric}} eğilimi",
+    "mix": {
+      "title": "Etkinlik dağılımı"
     }
   }
 }

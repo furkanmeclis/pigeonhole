@@ -123,7 +123,9 @@
     "connect": "Connect",
     "logout": "Unlink this Mac",
     "logoutTitle": "Unlink this Mac from WhatsApp?",
-    "logoutBody": "Agents lose access until you scan a new QR code. Projects, agents and stored messages are kept."
+    "logoutBody": "Agents lose access until you scan a new QR code. Projects, agents and stored messages are kept.",
+    "limitsTitle": "Send limits right now",
+    "limitsHint": "How much of each window agents have used. A full window refuses sends until it frees up."
   },
   "projects": {
     "new": "New project",
@@ -217,7 +219,6 @@
       "httpTitle": "Streamable HTTP",
       "done": "I saved the token"
     },
-    "via": "Connected via",
     "auth": {
       "manual": "Manual token",
       "oauth": "Approval",
@@ -253,7 +254,9 @@
       "remove": "Remove the limit",
       "saved": "Access now ends {{when}}.",
       "removed": "The time limit was removed."
-    }
+    },
+    "week": "Last 7 days",
+    "weekLabel": "{{name}}: {{count}} tool calls in the last 7 days"
   },
   "audit": {
     "time": "Time",
@@ -720,7 +723,10 @@
     "agents": {
       "title": "By agent",
       "name": "Agent",
-      "empty": "No agent activity"
+      "empty": "No agent activity",
+      "trend": "Trend",
+      "trendLabel": "Tool calls by {{name}} in this period",
+      "trendPoint": "{{when}}: {{count}} calls"
     },
     "chats": {
       "title": "By chat",
@@ -754,6 +760,10 @@
       "sent_other": "{{count}} sent",
       "alerts_one": "{{count}} alert",
       "alerts_other": "{{count}} alerts"
+    },
+    "sparkLabel": "{{metric}} trend in this period",
+    "mix": {
+      "title": "Activity mix"
     }
   }
 }

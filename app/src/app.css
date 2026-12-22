@@ -67,32 +67,10 @@ html.tray body {
   flex-shrink: 0;
   white-space: nowrap;
 }
-/* Send windows: a 2x2 grid of compact rows (label and value on one line, thin bar). */
-.tray-quotas {
-  display: grid;
+/* Send windows: a 2x2 grid of compact usage bars. */
+.ph-usage-grid.tray-quotas {
   grid-template-columns: 1fr 1fr;
-  gap: 8px 14px;
-}
-.tray-quota {
-  min-width: 0;
-}
-.tray-bar {
-  height: 4px;
-  margin-top: 3px;
-  border-radius: 2px;
-  overflow: hidden;
-  background: var(--color-background-muted);
-}
-.tray-bar > div {
-  height: 100%;
-  border-radius: 2px;
-  background: var(--color-icon-primary);
-}
-.tray-bar-warn > div {
-  background: var(--color-icon-warning);
-}
-.tray-bar-full > div {
-  background: var(--color-icon-error);
+  gap: 10px 14px;
 }
 .tray-attempt {
   display: inline-flex;
@@ -106,10 +84,37 @@ html.tray body {
   min-width: 96px;
 }
 
-/* Report: a plain SVG bar chart; colors come from the theme's data palette. */
+/* Chart kit (src/ui/charts): plain SVG colored by the theme's data tokens. */
+.ph-chart-box {
+  position: relative;
+}
 .ph-chart {
   display: block;
   overflow: visible;
+  --ph-series: var(--color-data-categorical-blue);
+}
+.ph-chart[data-series="teal"],
+[data-series="teal"] {
+  --ph-series: var(--color-data-categorical-teal);
+}
+.ph-chart[data-series="purple"],
+[data-series="purple"] {
+  --ph-series: var(--color-data-categorical-purple);
+}
+.ph-chart[data-series="orange"],
+[data-series="orange"] {
+  --ph-series: var(--color-data-categorical-orange);
+}
+.ph-chart[data-series="red"],
+[data-series="red"] {
+  --ph-series: var(--color-data-categorical-red);
+}
+.ph-chart[data-series="neutral"],
+[data-series="neutral"] {
+  --ph-series: var(--color-data-neutral);
+}
+[data-series="blue"] {
+  --ph-series: var(--color-data-categorical-blue);
 }
 .ph-chart-grid {
   stroke: var(--color-border);
@@ -121,28 +126,125 @@ html.tray body {
   font-size: 11px;
 }
 .ph-chart-fill {
-  fill: var(--color-data-categorical-blue, var(--color-accent));
+  fill: var(--ph-series);
+  transition: opacity var(--duration-fast, 120ms);
 }
 .ph-chart-hit {
   fill: transparent;
 }
+.ph-chart-bar {
+  outline: none;
+}
 .ph-chart-bar.is-clickable {
   cursor: pointer;
 }
-.ph-chart-bar:hover .ph-chart-fill {
-  opacity: 0.8;
+.ph-chart:has(.ph-chart-bar.is-active) .ph-chart-bar:not(.is-active) .ph-chart-fill {
+  opacity: 0.45;
 }
-.ph-chart[data-metric="sent"] .ph-chart-fill {
-  fill: var(--color-data-categorical-teal, var(--color-accent));
+.ph-chart-bar:focus-visible .ph-chart-hit {
+  stroke: var(--focus-outline-color);
+  stroke-width: 2;
 }
-.ph-chart[data-metric="reactions"] .ph-chart-fill {
-  fill: var(--color-data-categorical-purple, var(--color-accent));
+.ph-chart-tip {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, calc(-100% - 8px));
+  padding: 4px 8px;
+  border-radius: var(--radius-inner);
+  background: var(--color-background-inverted);
+  color: var(--color-background-body);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-med);
 }
-.ph-chart[data-metric="alerts"] .ph-chart-fill {
-  fill: var(--color-data-categorical-orange, var(--color-accent));
+.ph-chart-tip[data-side="start"] {
+  transform: translate(-12px, calc(-100% - 8px));
 }
-.ph-chart[data-metric="denied"] .ph-chart-fill {
-  fill: var(--color-data-categorical-red, var(--color-accent));
+.ph-chart-tip[data-side="end"] {
+  transform: translate(calc(-100% + 12px), calc(-100% - 8px));
+}
+.ph-spark-line {
+  fill: none;
+  stroke: var(--ph-series);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ph-spark-area {
+  fill: var(--ph-series);
+  opacity: 0.14;
+}
+.ph-spark-dot {
+  fill: var(--ph-series);
+  stroke: var(--color-background-card);
+  stroke-width: 1.5;
+}
+/* Stacked bar with its legend. */
+.ph-stack-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--color-track);
+}
+.ph-stack-seg {
+  min-width: 3px;
+  background: var(--ph-series);
+}
+.ph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ph-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ph-legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ph-series);
+}
+/* Send-limit usage bars: mint, amber from 80 %, coral at the cap. */
+.ph-usage {
+  min-width: 0;
+}
+.ph-usage-track {
+  height: 6px;
+  margin-top: 4px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--color-track);
+}
+.ph-usage-fill {
+  height: 100%;
+  min-width: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-success);
+  transition: width var(--duration-medium, 300ms);
+}
+.ph-usage[data-level="warn"] .ph-usage-fill {
+  background: var(--color-warning);
+}
+.ph-usage[data-level="full"] .ph-usage-fill {
+  background: var(--color-error);
+}
+.ph-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px 20px;
+}
+.ph-nowrap {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* Report: summary cards in a responsive grid. */
@@ -150,4 +252,38 @@ html.tray body {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 12px;
+}
+
+/* Tone chip (src/ui/ToneIcon): an icon on a soft tint of its meaning. */
+.ph-tone {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-inner);
+  background: var(--color-accent-muted);
+}
+.ph-tone[data-size="md"] {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-element);
+}
+.ph-tone[data-size="lg"] {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-container);
+}
+.ph-tone[data-tone="success"] {
+  background: var(--color-success-muted);
+}
+.ph-tone[data-tone="warning"] {
+  background: var(--color-warning-muted);
+}
+.ph-tone[data-tone="error"] {
+  background: var(--color-error-muted);
+}
+.ph-tone[data-tone="secondary"] {
+  background: var(--color-background-muted);
 }

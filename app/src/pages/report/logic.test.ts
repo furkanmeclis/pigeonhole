@@ -34,7 +34,7 @@ describe("report helpers", () => {
       bucket: "hour",
       totals: { ...zero, sent: 2 },
       buckets: [{ start: "2026-12-22T09:00:00Z", read: 1, sent: 2, reactions: 0, alerts: 0, denied: 0 }],
-      agents: [{ name: "=bot", calls: 1, read: 1, sent: 2, reactions: 0, denied: 0, masked: 0, last: "x" }],
+      agents: [{ name: "=bot", calls: 1, read: 1, sent: 2, reactions: 0, denied: 0, masked: 0, last: "x", series: [1] }],
       chats: [{ chat: "1@s.whatsapp.net", read: 1, sent: 2, reactions: 0, alerts: 0, calls: 3, last: "x" }],
     };
     const csv = reportCSV(rep, () => 'Ali, "the" boss');
