@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestSaveMessage_UpsertAndRoundTrip(t *testing.T) {
 		t.Fatalf("h=%v err=%v", h, err)
 	}
 	g := h[0]
-	if g.ID != "m1" || !g.FromMe || !g.TS.Equal(ts) || g.Sender != e.Sender || g.Media == nil || *g.Media != *e.Media ||
+	if g.ID != "m1" || !g.FromMe || !g.TS.Equal(ts) || g.Sender != e.Sender || g.Media == nil || !reflect.DeepEqual(g.Media, e.Media) ||
 		g.Quoted == nil || *g.Quoted != *e.Quoted || g.Text != "hi" {
 		t.Fatalf("got %+v media=%+v", g, g.Media)
 	}

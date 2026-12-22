@@ -25,12 +25,15 @@ type Event struct {
 }
 
 // Media describes an attachment. Path is a local absolute path and never serialized.
+// Raw is the serialized whatsmeow media sub-message (e.g. a *waE2E.ImageMessage) holding the
+// keys needed to download the file later; it is never serialized either.
 type Media struct {
 	Kind    string `json:"kind"`
 	Mime    string `json:"mime,omitempty"`
 	Size    int64  `json:"size,omitempty"`
 	Caption string `json:"caption,omitempty"`
 	Path    string `json:"-"`
+	Raw     []byte `json:"-"`
 }
 
 // Quoted is the message being replied to.

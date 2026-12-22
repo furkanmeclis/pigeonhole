@@ -50,14 +50,16 @@ func Normalize(evt *events.Message) (model.Event, bool) {
 	}
 
 	if evt.IsEdit {
-		// Edit wrapper without a ProtocolMessage: best effort, keyed on own ID.
+		// EditedMessage without a ProtocolMessage: keyed on Info.ID. Live edits carry a
+		// ProtocolMessage (handled above); whatsmeow's ParseWebMessage strips it for history
+		// edits but sets Info.ID to the target, so this branch is still correct there.
 		ev.Type, ev.Edited, ev.Text = "edit", true, textOf(m)
 		return ev, true
 	}
 
 	if mi := mediaOf(m); mi != nil {
 		ev.Type = mi.typ
-		ev.Media = &model.Media{Kind: mi.kind, Mime: mi.mime, Size: mi.size, Caption: mi.caption}
+		ev.Media = &model.Media{Kind: mi.kind, Mime: mi.mime, Size: mi.size, Caption: mi.caption, Raw: marshalRaw(mi.msg)}
 		ev.Text = mi.caption
 		ev.Quoted = quotedOf(mi.ctx)
 		return ev, true

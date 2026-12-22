@@ -28,10 +28,12 @@ func b2i(b bool) int {
 //
 //   - type "reaction": stored as its own row (type=reaction, reaction_target/emoji).
 //   - type "edit": ev.ID is the target message; updates its text and sets edited=1.
-//   - type "revoke": ev.ID is the target message; sets revoked=1, clears text and
-//     caption, and deletes its media file.
+//   - type "revoke": ev.ID is the target message; sets revoked=1, clears text, caption and
+//     raw media keys, and deletes its media file.
 //
+// Edits and revokes never change the target row's sender (in groups an admin may revoke).
 // An edit/revoke whose target is unknown is stored as its own row.
+// Media.Raw is stored in raw_media_key; an upsert without Raw keeps the stored value.
 func (d *DB) SaveMessage(ctx context.Context, ev model.Event) error {
 	switch ev.Type {
 	case "edit", "revoke":
@@ -58,8 +60,8 @@ func (d *DB) upsertMessage(ctx context.Context, x execer, ev model.Event) error 
 		r = *ev.Reaction
 	}
 	_, err := x.ExecContext(ctx, `INSERT INTO messages(id,chat_jid,sender_jid,from_me,ts,type,text,quoted_id,quoted_text,quoted_sender,
-		reaction_target,reaction_emoji,edited,revoked,media_kind,media_mime,media_size,media_caption,media_path)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		reaction_target,reaction_emoji,edited,revoked,media_kind,media_mime,media_size,media_caption,media_path,raw_media_key)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(chat_jid,id) DO UPDATE SET
 		  sender_jid=excluded.sender_jid, from_me=excluded.from_me, ts=excluded.ts, type=excluded.type,
 		  text=CASE WHEN messages.revoked=1 THEN '' WHEN messages.edited=1 AND excluded.edited=0 THEN messages.text ELSE excluded.text END,
@@ -68,10 +70,20 @@ func (d *DB) upsertMessage(ctx context.Context, x execer, ev model.Event) error 
 		  edited=MAX(messages.edited,excluded.edited), revoked=MAX(messages.revoked,excluded.revoked),
 		  media_kind=excluded.media_kind, media_mime=excluded.media_mime, media_size=excluded.media_size,
 		  media_caption=CASE WHEN messages.revoked=1 THEN '' WHEN messages.edited=1 AND excluded.edited=0 THEN messages.media_caption ELSE excluded.media_caption END,
-		  media_path=CASE WHEN messages.revoked=1 THEN '' WHEN excluded.media_path!='' THEN excluded.media_path ELSE messages.media_path END`,
+		  media_path=CASE WHEN messages.revoked=1 THEN '' WHEN excluded.media_path!='' THEN excluded.media_path ELSE messages.media_path END,
+		  raw_media_key=CASE WHEN messages.revoked=1 OR excluded.revoked=1 THEN NULL
+		    WHEN excluded.raw_media_key IS NOT NULL THEN excluded.raw_media_key ELSE messages.raw_media_key END`,
 		ev.ID, ev.Chat, ev.Sender, b2i(ev.FromMe), ms(ev.TS), ev.Type, ev.Text, q.ID, q.Text, q.Sender,
-		r.TargetID, r.Emoji, b2i(ev.Edited), b2i(ev.Revoked), m.Kind, m.Mime, m.Size, m.Caption, m.Path)
+		r.TargetID, r.Emoji, b2i(ev.Edited), b2i(ev.Revoked), m.Kind, m.Mime, m.Size, m.Caption, m.Path, rawArg(m.Raw, ev.Revoked))
 	return err
+}
+
+// rawArg maps empty raw media keys (and any on a revoked event) to SQL NULL.
+func rawArg(raw []byte, revoked bool) any {
+	if len(raw) == 0 || revoked {
+		return nil
+	}
+	return raw
 }
 
 func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
@@ -106,7 +118,7 @@ func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE messages SET revoked=1, text='', media_caption='', media_path=''
+		_, err = tx.ExecContext(ctx, `UPDATE messages SET revoked=1, text='', media_caption='', media_path='', raw_media_key=NULL
 			WHERE chat_jid=? AND id=?`, ev.Chat, ev.ID)
 	}
 	if err != nil {
@@ -127,8 +139,7 @@ func (d *DB) History(ctx context.Context, chat string, before time.Time, limit i
 	if limit > maxHistoryLimit {
 		limit = maxHistoryLimit
 	}
-	q := `SELECT id,chat_jid,sender_jid,from_me,ts,type,text,quoted_id,quoted_text,quoted_sender,reaction_target,reaction_emoji,
-		edited,revoked,media_kind,media_mime,media_size,media_caption,media_path FROM messages WHERE chat_jid=?`
+	q := `SELECT ` + messageCols + ` FROM messages WHERE chat_jid=?`
 	args := []any{chat}
 	if !before.IsZero() {
 		q += ` AND ts<?`
@@ -143,25 +154,9 @@ func (d *DB) History(ctx context.Context, chat string, before time.Time, limit i
 	defer rows.Close()
 	var out []model.Event
 	for rows.Next() {
-		var e model.Event
-		var ts int64
-		var fm, ed, rv int
-		var qi, qt, qs, rt, re string
-		var m model.Media
-		if err := rows.Scan(&e.ID, &e.Chat, &e.Sender, &fm, &ts, &e.Type, &e.Text, &qi, &qt, &qs, &rt, &re,
-			&ed, &rv, &m.Kind, &m.Mime, &m.Size, &m.Caption, &m.Path); err != nil {
+		e, err := scanEvent(rows)
+		if err != nil {
 			return nil, err
-		}
-		e.FromMe, e.Edited, e.Revoked, e.TS = fm == 1, ed == 1, rv == 1, fromMS(ts)
-		if m.Kind != "" || m.Caption != "" || m.Path != "" {
-			mm := m
-			e.Media = &mm
-		}
-		if qi != "" {
-			e.Quoted = &model.Quoted{ID: qi, Text: qt, Sender: qs}
-		}
-		if e.Type == "reaction" || rt != "" {
-			e.Reaction = &model.Reaction{TargetID: rt, Emoji: re}
 		}
 		out = append(out, e)
 	}
@@ -172,6 +167,66 @@ func (d *DB) History(ctx context.Context, chat string, before time.Time, limit i
 		out[i], out[j] = out[j], out[i]
 	}
 	return out, nil
+}
+
+const messageCols = `id,chat_jid,sender_jid,from_me,ts,type,text,quoted_id,quoted_text,quoted_sender,reaction_target,reaction_emoji,
+		edited,revoked,media_kind,media_mime,media_size,media_caption,media_path,raw_media_key`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanEvent(s scanner) (model.Event, error) {
+	var e model.Event
+	var ts int64
+	var fm, ed, rv int
+	var qi, qt, qs, rt, re string
+	var m model.Media
+	if err := s.Scan(&e.ID, &e.Chat, &e.Sender, &fm, &ts, &e.Type, &e.Text, &qi, &qt, &qs, &rt, &re,
+		&ed, &rv, &m.Kind, &m.Mime, &m.Size, &m.Caption, &m.Path, &m.Raw); err != nil {
+		return model.Event{}, err
+	}
+	if len(m.Raw) == 0 {
+		m.Raw = nil
+	}
+	e.FromMe, e.Edited, e.Revoked, e.TS = fm == 1, ed == 1, rv == 1, fromMS(ts)
+	if m.Kind != "" || m.Caption != "" || m.Path != "" || m.Raw != nil {
+		e.Media = &m
+	}
+	if qi != "" {
+		e.Quoted = &model.Quoted{ID: qi, Text: qt, Sender: qs}
+	}
+	if e.Type == "reaction" || rt != "" {
+		e.Reaction = &model.Reaction{TargetID: rt, Emoji: re}
+	}
+	return e, nil
+}
+
+// MessageByID returns the stored message with id. Message IDs are only unique per chat; if
+// several chats hold the id, the most recent one is returned. ErrNotFound if absent.
+// Callers must still check the returned Chat against the permission gate.
+func (d *DB) MessageByID(ctx context.Context, id string) (model.Event, error) {
+	row := d.R.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id=? ORDER BY ts DESC, rowid DESC LIMIT 1`, id)
+	e, err := scanEvent(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Event{}, ErrNotFound
+	}
+	return e, err
+}
+
+// SetMediaPath records the local path of a downloaded media file for (chat, id).
+// It returns ErrNotFound if the message is absent or revoked.
+func (d *DB) SetMediaPath(ctx context.Context, chat, id, path string) error {
+	res, err := d.W.ExecContext(ctx, `UPDATE messages SET media_path=? WHERE chat_jid=? AND id=? AND revoked=0`, path, chat, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (d *DB) daysSetting(ctx context.Context, key string, def int) int {
