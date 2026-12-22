@@ -17,12 +17,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/rs/zerolog"
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/transcribe"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/mcpserver"
@@ -268,20 +270,40 @@ func Run(parent context.Context, cfg Config) (err error) {
 	pipe := &wa.Pipeline{Gate: g, Store: db, Hub: hub, Log: log}
 	client.SetPipeline(pipe) // fills Namer and LIDMap
 
+	// Transcription extension (off by default): runs after the gate, on stored messages only.
+	mediaDir := filepath.Join(home, "media")
+	modelsDir := filepath.Join(home, "models")
+	runner := transcribe.Runner{Home: home}
+	var ctlAPI atomic.Pointer[control.API] // set below; job counts go to its SSE stream
+	mgr := transcribe.NewManager(transcribe.Deps{
+		Store: db, Gate: g, Hub: hub, Media: client, MediaDir: mediaDir, Home: home,
+		Seconds: wa.MediaSeconds, Engine: transcribe.NewEngineFactory(runner, modelsDir), Log: log,
+		OnJobs: func(running, queued int) {
+			if a := ctlAPI.Load(); a != nil {
+				a.PublishJobs(running, queued)
+			}
+		},
+	})
+	pipe.Ext = mgr
+
 	mcpH := mcpserver.New(mcpserver.Deps{
 		Store: db, Gate: g, Hub: hub, Limiter: lim, Sender: client, Media: client,
-		MediaDir: filepath.Join(home, "media"), OutboxDir: filepath.Join(home, "outbox"), Log: log,
+		MediaDir: mediaDir, OutboxDir: filepath.Join(home, "outbox"), Log: log,
 		Limits: func() limits.Config { return control.LoadLimits(context.Background(), db) },
 		// Persist the account/day window after each counted send (also hourly and on exit).
-		AfterSend: func() { snapshotLimiter(context.Background(), db, lim, log) },
+		AfterSend:   func() { snapshotLimiter(context.Background(), db, lim, log) },
+		Transcriber: mgr,
 	})
 	// Agents connect by owner approval (OAuth / device flow) on the MCP listener.
 	broker := oauth.New(oauth.Deps{Store: db, Log: log})
 	api := control.New(control.Deps{
 		Store: db, WA: client, Gate: g, Hub: hub, Limiter: lim, Connect: broker,
 		Dropped: pipe.Dropped, Token: cfg.ControlToken, Version: cfg.Version, Log: log, Ctx: ctx,
+		Transcribe: &control.TranscribeDeps{Manager: mgr, Runner: runner, ModelsDir: modelsDir,
+			Downloader: &transcribe.Downloader{Dir: modelsDir}},
 	})
 	defer api.Close()
+	ctlAPI.Store(api)
 
 	mcpL, mcpPort, err := ListenPreferred(ctx, db, "mcp_port", cfg.MCPPort)
 	if err != nil {
@@ -330,6 +352,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 	}
 	log.Info().Int("mcp_port", mcpPort).Int("control_port", ctlPort).Msg("pigeonholed serving")
 
+	mgr.Start(ctx) // requeues interrupted jobs; before WhatsApp delivers new messages
 	if client.Paired() {
 		go func() {
 			if err := client.Start(ctx); err != nil {
@@ -369,6 +392,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 		}
 	}
 	bg.Wait()
+	mgr.Wait() // workers stop on ctx; their subprocess groups are killed
 	snapshotLimiter(context.Background(), db, lim, log)
 	log.Info().Msg("pigeonholed stopped")
 	return err // deferred: RemoveRuntime, api.Close, client.Close (disconnect), db.Close

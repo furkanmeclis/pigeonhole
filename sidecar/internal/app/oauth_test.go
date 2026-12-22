@@ -204,3 +204,58 @@ func TestApp_OAuthRoundTrip(t *testing.T) {
 		t.Fatal("call succeeded after revoke")
 	}
 }
+
+type bearer struct {
+	tok string
+	rt  http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.tok)
+	return b.rt.RoundTrip(r)
+}
+
+// TestApp_ExtensionOffKeepsPipelineBehaviour: with default settings the transcription
+// extension is wired but off; hello reports no extensions and the extension API answers.
+func TestApp_ExtensionOffKeepsPipelineBehaviour(t *testing.T) {
+	r := startApp(t)
+	var proj struct {
+		ID string `json:"id"`
+	}
+	r.control("POST", "/api/projects", map[string]any{"name": "P", "color": "", "notes": ""}, &proj)
+	var ag struct {
+		Token string `json:"token"`
+	}
+	if c := r.control("POST", "/api/agents", map[string]any{"name": "a", "project_ids": []string{proj.ID}}, &ag); c != 201 || ag.Token == "" {
+		t.Fatalf("create agent: %d", c)
+	}
+	var exts []struct {
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+	}
+	if c := r.control("GET", "/api/extensions", nil, &exts); c != 200 || len(exts) != 1 || exts[0].ID != "transcribe" || exts[0].Enabled {
+		t.Fatalf("extensions: %d %+v", c, exts)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cl := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil)
+	cs, err := cl.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: fmt.Sprintf("http://127.0.0.1:%d/mcp", r.mcp),
+		HTTPClient: &http.Client{Transport: bearer{ag.Token, http.DefaultTransport}}, DisableStandaloneSSE: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "hello", Arguments: map[string]any{"client": "t", "purpose": "test"}})
+	if err != nil || res.IsError {
+		t.Fatalf("hello: %v %+v", err, res)
+	}
+	b, _ := json.Marshal(res)
+	if strings.Contains(string(b), "extensions") || !strings.Contains(string(b), proj.ID) {
+		t.Fatalf("hello: %s", b)
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "transcribe", Arguments: map[string]any{"message_id": "X"}})
+	if err != nil || !res.IsError {
+		t.Fatalf("transcribe while off: %v %+v", err, res)
+	}
+}

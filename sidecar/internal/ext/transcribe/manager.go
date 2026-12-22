@@ -550,23 +550,32 @@ func sanitizeName(s string) string {
 // (configured paths first) and resolves the model in modelsDir, or the custom model file.
 func NewEngineFactory(r Runner, modelsDir string) func(Config) (*Engine, error) {
 	return func(c Config) (*Engine, error) {
-		d := Discover(context.Background(), r, c.WhisperPath, c.FFmpegPath)
-		if !d.Whisper.Found || !d.FFmpeg.Found {
-			return nil, &JobError{Code: CodeToolMissing}
-		}
-		var path string
-		if c.Model == "custom" {
-			if err := CheckCustomModel(c.ModelPath); err != nil {
-				return nil, &JobError{Code: CodeModelMissing, Err: err}
-			}
-			path = c.ModelPath
-		} else {
-			mi, ok := ModelByID(c.Model)
-			if !ok || !Present(modelsDir, mi) {
-				return nil, &JobError{Code: CodeModelMissing}
-			}
-			path = ModelPath(modelsDir, mi)
-		}
-		return &Engine{Runner: r, Whisper: d.Whisper.Path, FFmpeg: d.FFmpeg.Path, Model: path, ModelID: c.Model}, nil
+		return EngineFor(r, modelsDir, Discover(context.Background(), r, c.WhisperPath, c.FFmpegPath), c)
 	}
+}
+
+// ModelFile returns the model file configuration c uses, if it is ready: a downloaded and
+// verified catalog model in modelsDir, or a custom model file that passes CheckCustomModel.
+func ModelFile(modelsDir string, c Config) (string, bool) {
+	if c.Model == "custom" {
+		return c.ModelPath, CheckCustomModel(c.ModelPath) == nil
+	}
+	mi, ok := ModelByID(c.Model)
+	if !ok || !Present(modelsDir, mi) {
+		return "", false
+	}
+	return ModelPath(modelsDir, mi), true
+}
+
+// EngineFor builds an engine from a discovery result; a *JobError (tool_missing or
+// model_missing) when something is missing.
+func EngineFor(r Runner, modelsDir string, d Discovery, c Config) (*Engine, error) {
+	if !d.Whisper.Found || !d.FFmpeg.Found {
+		return nil, &JobError{Code: CodeToolMissing}
+	}
+	path, ok := ModelFile(modelsDir, c)
+	if !ok {
+		return nil, &JobError{Code: CodeModelMissing}
+	}
+	return &Engine{Runner: r, Whisper: d.Whisper.Path, FFmpeg: d.FFmpeg.Path, Model: path, ModelID: c.Model}, nil
 }

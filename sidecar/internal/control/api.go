@@ -86,6 +86,8 @@ type Deps struct {
 	Heartbeat time.Duration
 	// MonitorPoll is how often /api/events checks the open monitor count (<= 0: 2s).
 	MonitorPoll time.Duration
+	// Transcribe serves /api/extensions* (nil: those routes answer 404).
+	Transcribe *TranscribeDeps
 }
 
 // API is the control HTTP handler. Use New; call Close on shutdown.
@@ -94,6 +96,8 @@ type API struct {
 	h   http.Handler
 	bus *bus // events for /api/events
 	qrb *bus // events for /api/qr
+
+	ext extState
 
 	mu             sync.Mutex
 	connectedSince *time.Time
@@ -368,6 +372,7 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/kill", a.kill)
 	m.HandleFunc("GET /api/events", a.events)
 	m.HandleFunc("POST /api/risk-ack", a.riskAck)
+	a.extensionRoutes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 }
 
