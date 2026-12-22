@@ -6,7 +6,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { Table, pixel } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { Selector } from "@astryxdesign/core/Selector";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -175,6 +175,8 @@ export default function Audit() {
             {
               key: "action",
               header: t("audit.action"),
+              // Keeps a readable floor; a narrow window scrolls the table sideways inside its card.
+              width: proportional(1, { minWidth: 240 }),
               // Agent-provided text (hello client/purpose) is rendered as plain text, never HTML.
               renderCell: (e: AuditEntry) => (
                 <HStack gap={2} vAlign="start">

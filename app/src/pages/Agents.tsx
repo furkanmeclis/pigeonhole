@@ -10,7 +10,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Token } from "@astryxdesign/core/Token";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
-import { Table, pixel } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { MultiSelector } from "@astryxdesign/core/MultiSelector";
 import { Switch } from "@astryxdesign/core/Switch";
@@ -117,6 +117,7 @@ export default function Agents() {
             {
               key: "name",
               header: t("agents.name"),
+              width: proportional(1, { minWidth: 180 }),
               renderCell: (a: Agent) => (
                 <HStack gap={1.5} vAlign="center">
                   <StatusDot variant={a.revoked_at ? "neutral" : "success"} label={a.revoked_at ? t("agents.revoked") : t("agents.active")} />
@@ -135,6 +136,7 @@ export default function Agents() {
             {
               key: "projects",
               header: t("agents.projects"),
+              width: proportional(1, { minWidth: 140 }),
               renderCell: (a: Agent) => (
                 <HStack gap={1} wrap="wrap">
                   {a.project_ids.map((id) => (

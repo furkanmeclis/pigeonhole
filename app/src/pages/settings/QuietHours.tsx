@@ -12,7 +12,7 @@ import { Token } from "@astryxdesign/core/Token";
 import { Banner } from "@astryxdesign/core/Banner";
 import { FieldStatus } from "@astryxdesign/core/FieldStatus";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Table, pixel } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { useToast } from "@astryxdesign/core/Toast";
 import { CalendarClock, Copy, Moon, Plus, Send, X } from "lucide-react";
 
@@ -252,9 +252,9 @@ function QueuedSends({ projects, lang }: { projects: Project[]; lang: string }) 
           data={items}
           idKey="id"
           columns={[
-            { key: "agent", header: t("settings.quiet.queueAgent"), renderCell: (q: QueuedSend) => <Text weight="medium">{q.agent}</Text> },
-            { key: "tool", header: t("settings.quiet.queueWhat"), renderCell: (q: QueuedSend) => <Text>{t(`audit.actions.${q.tool}`)}</Text> },
-            { key: "chat", header: t("settings.quiet.queueChat"), renderCell: (q: QueuedSend) => <Text>{chatName(q.chat)}</Text> },
+            { key: "agent", header: t("settings.quiet.queueAgent"), width: proportional(1, { minWidth: 120 }), renderCell: (q: QueuedSend) => <Text weight="medium">{q.agent}</Text> },
+            { key: "tool", header: t("settings.quiet.queueWhat"), width: proportional(1, { minWidth: 140 }), renderCell: (q: QueuedSend) => <Text>{t(`audit.actions.${q.tool}`)}</Text> },
+            { key: "chat", header: t("settings.quiet.queueChat"), width: proportional(1, { minWidth: 140 }), renderCell: (q: QueuedSend) => <Text>{chatName(q.chat)}</Text> },
             {
               key: "created_at",
               header: t("settings.quiet.queueSince"),

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { VStack } from "@astryxdesign/core/Layout";
 import { Card } from "@astryxdesign/core/Card";
 import { Text } from "@astryxdesign/core/Text";
-import { Table, pixel } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { useToast } from "@astryxdesign/core/Toast";
 
@@ -58,10 +58,10 @@ export default function Monitors() {
           data={mons ?? []}
           idKey="id"
           columns={[
-            { key: "agent_id", header: t("monitors.agent"), renderCell: (m: MonitorInfo) => <Text weight="medium">{agent(m.agent_id)}</Text> },
-            { key: "project_id", header: t("monitors.project"), renderCell: (m: MonitorInfo) => <Text>{project(m.project_id)}</Text> },
-            { key: "opened_at", header: t("monitors.opened"), renderCell: (m: MonitorInfo) => <Text type="supporting">{formatTime(m.opened_at, lang)}</Text> },
-            { key: "last_active", header: t("monitors.lastActive"), renderCell: (m: MonitorInfo) => <Text type="supporting">{formatTime(m.last_active, lang)}</Text> },
+            { key: "agent_id", header: t("monitors.agent"), width: proportional(1, { minWidth: 140 }), renderCell: (m: MonitorInfo) => <Text weight="medium">{agent(m.agent_id)}</Text> },
+            { key: "project_id", header: t("monitors.project"), width: proportional(1, { minWidth: 140 }), renderCell: (m: MonitorInfo) => <Text>{project(m.project_id)}</Text> },
+            { key: "opened_at", header: t("monitors.opened"), width: proportional(1, { minWidth: 130 }), renderCell: (m: MonitorInfo) => <Text type="supporting">{formatTime(m.opened_at, lang)}</Text> },
+            { key: "last_active", header: t("monitors.lastActive"), width: proportional(1, { minWidth: 130 }), renderCell: (m: MonitorInfo) => <Text type="supporting">{formatTime(m.last_active, lang)}</Text> },
             { key: "buffered", header: t("monitors.buffered"), align: "end", width: pixel(120), renderCell: (m: MonitorInfo) => <Text hasTabularNumbers>{m.buffered}</Text> },
           ]}
           emptyState={<EmptyState icon={<ToneIcon icon={Radar} tone="secondary" size="lg" />} title={t("monitors.emptyTitle")} description={t("monitors.emptyBody")} isCompact />}

@@ -9,7 +9,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Token } from "@astryxdesign/core/Token";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { Table, pixel } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -219,6 +219,7 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
               {
                 key: "display_name",
                 header: t("projects.memberName"),
+                width: proportional(1, { minWidth: 160 }),
                 renderCell: (m: Member) => <Text weight="medium">{m.display_name || t("projects.unnamed")}</Text>,
               },
               {

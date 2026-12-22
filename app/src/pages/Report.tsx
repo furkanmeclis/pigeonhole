@@ -9,7 +9,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { DateRangeInput } from "@astryxdesign/core/DateRangeInput";
 import type { DateRange, ISODateString } from "@astryxdesign/core/Calendar";
-import { Table, pixel } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
@@ -243,7 +243,7 @@ export default function Report() {
                 idKey="name"
                 density="compact"
                 columns={[
-                  { key: "name", header: t("report.agents.name"), renderCell: (a: ReportAgent) => <Text weight="medium">{a.name}</Text> },
+                  { key: "name", header: t("report.agents.name"), width: proportional(1, { minWidth: 140 }), renderCell: (a: ReportAgent) => <Text weight="medium">{a.name}</Text> },
                   {
                     key: "trend",
                     header: t("report.agents.trend"),
@@ -285,7 +285,7 @@ export default function Report() {
                 idKey="chat"
                 density="compact"
                 columns={[
-                  { key: "chat", header: t("report.chats.chat"), renderCell: (c: ReportChat) => <Text weight="medium">{chatName(c.chat)}</Text> },
+                  { key: "chat", header: t("report.chats.chat"), width: proportional(1, { minWidth: 160 }), renderCell: (c: ReportChat) => <Text weight="medium">{chatName(c.chat)}</Text> },
                   ...num<ReportChat>(["read", "sent", "reactions", "alerts", "calls"], t),
                   { key: "last", header: t("report.last"), width: pixel(150), renderCell: (c: ReportChat) => <Text type="supporting">{formatDateTime(c.last, lang)}</Text> },
                   {
