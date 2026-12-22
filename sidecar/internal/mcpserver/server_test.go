@@ -1389,7 +1389,9 @@ func TestMCP_KillSwitchBlocksReading(t *testing.T) {
 		{"get_media", map[string]any{"message_id": "X"}},
 		{"send_message", map[string]any{"chat": chatA1, "text": "x"}},
 	} {
-		wantErr(t, e.call(cs, tool.name, tool.args), "Agent access is paused by the owner.")
+		r := e.call(cs, tool.name, tool.args)
+		wantErr(t, r, "Agent access is paused by the owner.")
+		wantErr(t, r, "Do not retry")
 		if a := e.lastAudit("agent-a", tool.name); a.Result != "denied" {
 			t.Fatalf("%s audit %+v", tool.name, a)
 		}
