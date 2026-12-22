@@ -11,6 +11,8 @@
 //! - Minimize: minimizes the window;
 //! - No Action: does nothing.
 //!
+//! In full screen the event passes through untouched (AppKit handles it).
+//!
 //! Only the window passed to [`install`] is affected; the menu-bar popover has no title bar
 //! and is never zoomed.
 
@@ -39,6 +41,12 @@ pub fn action_for(pref: Option<&str>) -> Action {
         Some("None") => Action::Nothing,
         _ => Action::Zoom,
     }
+}
+
+/// Whether the monitor takes a click: a double-click in the title bar of a window that is not
+/// in full screen (there AppKit's own title-bar handling applies).
+pub fn takes_double_click(full_screen: bool, click_count: isize, in_title_bar: bool) -> bool {
+    !full_screen && click_count == 2 && in_title_bar
 }
 
 /// Within a couple of points: AppKit rounds frames.
@@ -88,10 +96,12 @@ mod mac {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSWindow, NSWindowButton};
+    use objc2_app_kit::{
+        NSEvent, NSEventMask, NSEventType, NSWindow, NSWindowButton, NSWindowStyleMask,
+    };
     use objc2_foundation::{ns_string, NSPoint, NSRect, NSSize, NSUserDefaults};
 
-    use super::{action_for, toggle, Action, Rect};
+    use super::{action_for, takes_double_click, toggle, Action, Rect};
 
     thread_local! {
         /// The frame before the last zoom (main thread only, like every AppKit call here).
@@ -175,9 +185,12 @@ mod mac {
             let e = unsafe { ev.as_ref() };
             let ty = e.r#type();
             if e.windowNumber() != number
-                || e.clickCount() != 2
                 || !(ty == NSEventType::LeftMouseDown || ty == NSEventType::LeftMouseUp)
-                || !in_title_bar(&win, e.locationInWindow())
+                || !takes_double_click(
+                    win.styleMask().contains(NSWindowStyleMask::FullScreen),
+                    e.clickCount(),
+                    in_title_bar(&win, e.locationInWindow()),
+                )
             {
                 return ev.as_ptr();
             }
@@ -207,6 +220,18 @@ mod tests {
         h: 944.0,
     };
     const DEF: (f64, f64) = (960.0, 680.0);
+
+    #[test]
+    fn only_title_bar_double_clicks_outside_full_screen_are_taken() {
+        assert!(takes_double_click(false, 2, true));
+        assert!(
+            !takes_double_click(true, 2, true),
+            "full screen: AppKit handles it"
+        );
+        assert!(!takes_double_click(false, 1, true));
+        assert!(!takes_double_click(false, 3, true));
+        assert!(!takes_double_click(false, 2, false));
+    }
 
     #[test]
     fn action_follows_the_system_setting() {

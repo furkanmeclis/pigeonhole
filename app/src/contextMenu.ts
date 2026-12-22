@@ -17,6 +17,8 @@ export type MenuPlan = "skip" | "default" | "none" | { items: MenuItemKey[] };
 export interface TargetInfo {
   editable: boolean;
   readOnly: boolean;
+  /** A password field: its text can never be cut or copied. */
+  password: boolean;
   hasSelection: boolean;
 }
 
@@ -35,11 +37,12 @@ const TEXT_INPUTS = new Set(["", "text", "search", "email", "url", "tel", "passw
 export function describeTarget(target: Element | null, selection: string): TargetInfo {
   const t = target as (Element & { type?: string; readOnly?: boolean; disabled?: boolean; isContentEditable?: boolean }) | null;
   const tag = t?.tagName ?? "";
-  const editable =
-    (tag === "INPUT" && TEXT_INPUTS.has((t?.type ?? "").toLowerCase())) || tag === "TEXTAREA" || t?.isContentEditable === true;
+  const type = (t?.type ?? "").toLowerCase();
+  const editable = (tag === "INPUT" && TEXT_INPUTS.has(type)) || tag === "TEXTAREA" || t?.isContentEditable === true;
   return {
     editable,
     readOnly: editable && (t?.readOnly === true || t?.disabled === true),
+    password: tag === "INPUT" && type === "password",
     hasSelection: selection.trim() !== "",
   };
 }
@@ -48,6 +51,7 @@ export function planContextMenu(t: TargetInfo, o: PlanOptions): MenuPlan {
   if (o.handled) return "skip";
   const fallback = o.debug ? "default" : "none";
   if (!o.native) return fallback;
+  if (t.password) return t.readOnly ? "none" : { items: ["paste", "selectAll"] };
   if (t.editable && !t.readOnly) return { items: ["cut", "copy", "paste", "selectAll"] };
   if (t.editable || t.hasSelection) return { items: ["copy", "selectAll"] };
   return fallback;
@@ -60,7 +64,13 @@ async function popup(items: MenuItemKey[]): Promise<void> {
     items.map((k) => PredefinedMenuItem.new({ item: PREDEFINED[k], text: i18n.t(`contextMenu.${k}`) })),
   );
   const menu = await Menu.new({ items: built });
-  await menu.popup();
+  try {
+    await menu.popup(); // resolves once the menu is dismissed
+  } finally {
+    // Free the native menu and its items (they are resources held by the Rust side).
+    await menu.close();
+    await Promise.all(built.map((i) => i.close()));
+  }
 }
 
 /** Installs the right-click handler on this window (bubble phase, after React's handlers). */
