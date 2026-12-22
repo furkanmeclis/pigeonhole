@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -378,6 +379,7 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/agents", a.createAgent)
 	m.HandleFunc("POST /api/agents/{id}/revoke", a.revokeAgent)
 	m.HandleFunc("PUT /api/agents/{id}/expiry", a.setAgentExpiry)
+	m.HandleFunc("PUT /api/agents/{id}/projects", a.setAgentProjects)
 	m.HandleFunc("GET /api/report", a.getReport)
 	m.HandleFunc("GET /api/report/notify", a.getReportNotify)
 	m.HandleFunc("PUT /api/report/notify", a.putReportNotify)
@@ -887,6 +889,16 @@ func (a *API) validateGrant(w http.ResponseWriter, r *http.Request, name string,
 		writeErr(w, http.StatusBadRequest, "name is reserved; choose another agent name")
 		return "", nil, false
 	}
+	pids, ok := a.validateProjects(w, r, projectIDs)
+	if !ok {
+		return "", nil, false
+	}
+	return name, pids, true
+}
+
+// validateProjects checks a non-empty set of active projects, writing a 400 on failure. It
+// returns the de-duplicated project ids in request order.
+func (a *API) validateProjects(w http.ResponseWriter, r *http.Request, projectIDs []string) ([]string, bool) {
 	seen := map[string]bool{}
 	pids := projectIDs[:0:0]
 	for _, p := range projectIDs {
@@ -897,12 +909,12 @@ func (a *API) validateGrant(w http.ResponseWriter, r *http.Request, name string,
 	}
 	if len(pids) == 0 {
 		writeErr(w, http.StatusBadRequest, "at least one project required")
-		return "", nil, false
+		return nil, false
 	}
 	active, err := a.d.Store.ListProjects(r.Context(), false)
 	if err != nil {
 		a.internal(w, err, "list projects")
-		return "", nil, false
+		return nil, false
 	}
 	ok := map[string]bool{}
 	for _, p := range active {
@@ -911,10 +923,52 @@ func (a *API) validateGrant(w http.ResponseWriter, r *http.Request, name string,
 	for _, p := range pids {
 		if !ok[p] {
 			writeErr(w, http.StatusBadRequest, "unknown or archived project: "+p)
-			return "", nil, false
+			return nil, false
 		}
 	}
-	return name, pids, true
+	return pids, true
+}
+
+// setAgentProjects is PUT /api/agents/{id}/projects {"project_ids": [...]}: replace an active
+// agent's projects. Takes effect at once: the agent's next call sees the new set, and its
+// monitors on projects it lost are closed (their waiters are told access was revoked).
+func (a *API) setAgentProjects(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var in struct {
+		ProjectIDs []string `json:"project_ids"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	pids, ok := a.validateProjects(w, r, in.ProjectIDs)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	old, err := a.d.Store.SetAgentProjects(ctx, id, pids)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "agent not found or no longer active")
+			return
+		}
+		a.internal(w, err, "set agent projects")
+		return
+	}
+	a.d.Hub.CloseAgentExcept(id, pids)
+	ag, err := a.d.Store.AgentByID(ctx, id)
+	if errors.Is(err, store.ErrRevoked) { // revoked meanwhile
+		writeErr(w, http.StatusNotFound, "agent not found or no longer active")
+		return
+	}
+	if err != nil {
+		a.internal(w, err, "load agent")
+		return
+	}
+	if !slices.Equal(old, ag.ProjectIDs) {
+		a.audit(ctx, "agent.projects", id, "ok", "old="+strings.Join(old, ",")+" new="+strings.Join(ag.ProjectIDs, ","))
+		a.bus.pub(sseMsg{"agents", map[string]string{"changed": id}})
+	}
+	writeJSON(w, http.StatusOK, toAgentJSON(ag))
 }
 
 // ---------------------------------------------------------------------------
