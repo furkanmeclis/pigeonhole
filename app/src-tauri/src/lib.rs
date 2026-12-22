@@ -62,13 +62,30 @@ fn exit_on_signal(app: tauri::AppHandle) {
     });
 }
 
+/// Webviews may only show the app's own bundled UI (or the Vite dev server in debug
+/// builds); anything else is blocked.
+fn allowed_navigation(url: &tauri::Url) -> bool {
+    let dev = cfg!(debug_assertions);
+    matches!(
+        (url.scheme(), url.host_str(), url.port()),
+        ("tauri", Some("localhost"), None) | ("http" | "https", Some("tauri.localhost"), None)
+    ) || (dev && url.scheme() == "http" && url.host_str() == Some("localhost") && url.port() == Some(1420))
+}
+
+fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation-guard")
+        .on_navigation(|_, url| {
+            let ok = allowed_navigation(url);
+            if !ok {
+                log::warn!("blocked navigation to {}", url.origin().ascii_serialization());
+            }
+            ok
+        })
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // reqwest is built with `rustls-no-provider`. Our own requests are plain HTTP to
-    // loopback; install ring (what tauri-plugin-updater uses) so HTTPS clients can build.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-
     let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -81,6 +98,7 @@ pub fn run() {
                 ])
                 .build(),
         )
+        .plugin(navigation_guard())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -120,4 +138,22 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allowed_navigation;
+
+    #[test]
+    fn navigation_allowlist() {
+        let ok = |u: &str| allowed_navigation(&tauri::Url::parse(u).unwrap());
+        assert!(ok("tauri://localhost/index.html"));
+        assert!(ok("http://tauri.localhost/"));
+        assert_eq!(ok("http://localhost:1420/"), cfg!(debug_assertions));
+        assert!(!ok("https://example.com/"));
+        assert!(!ok("http://127.0.0.1:47822/api/status"));
+        assert!(!ok("http://localhost:1421/"));
+        assert!(!ok("file:///etc/passwd"));
+        assert!(!ok("tauri://evil.com/"));
+    }
 }

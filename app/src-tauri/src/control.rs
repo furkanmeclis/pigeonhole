@@ -184,13 +184,16 @@ pub fn start_events(shared: Arc<Shared>) {
 }
 
 async fn follow(s: &Shared, p: Ports, backoff: &mut Backoff) -> Result<(), String> {
-    let resp = s
+    let req = s
         .http
         .get(url(p, "/api/events"))
         .header("X-Control-Token", s.token())
         .header("Accept", "text/event-stream")
-        .send()
+        .send();
+    // The body streams forever, so only the response headers get a deadline.
+    let resp = tokio::time::timeout(REQUEST_TIMEOUT, req)
         .await
+        .map_err(|_| "event stream: no response headers in time".to_string())?
         .and_then(|r| r.error_for_status())
         .map_err(|e| e.without_url().to_string())?;
 
@@ -198,14 +201,12 @@ async fn follow(s: &Shared, p: Ports, backoff: &mut Backoff) -> Result<(), Strin
     let st = get_status(s, p).await?;
     let mut audit = get_audit(s, p, AUDIT_LINES).await?;
     audit.truncate(AUDIT_LINES);
-    {
-        let mut m = s.tray_model();
+    s.update_tray(|m| {
         m.state = st.state;
         m.monitors = st.monitors;
         m.kill = st.kill;
         m.audit = audit.into();
-    }
-    s.dirty.notify_one();
+    });
     backoff.reset();
     log::info!("control events connected");
 
@@ -222,13 +223,11 @@ async fn follow(s: &Shared, p: Ports, backoff: &mut Backoff) -> Result<(), Strin
         if events.is_empty() {
             continue;
         }
-        {
-            let mut m = s.tray_model();
-            for ev in events {
-                apply(&mut m, &ev);
+        s.update_tray(|m| {
+            for ev in &events {
+                apply(m, ev);
             }
-        }
-        s.dirty.notify_one();
+        });
     }
 }
 
@@ -291,5 +290,12 @@ mod tests {
         }
         assert!(!m.kill);
         assert_eq!(m.audit.len(), AUDIT_LINES);
+        // A failed kill_switch attempt must not change the state.
+        let failed = r#"{"id":2,"ts":"2026-12-22T10:00:00Z","actor":"user","action":"kill_switch","target":"","result":"error","detail":"on (not persisted)"}"#;
+        apply(&mut m, &SseEvent { event: "audit".into(), data: failed.into() });
+        assert!(!m.kill);
+        let failed_on = failed.replace("on (not persisted)", "on");
+        apply(&mut m, &SseEvent { event: "audit".into(), data: failed_on });
+        assert!(!m.kill);
     }
 }

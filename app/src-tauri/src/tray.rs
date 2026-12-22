@@ -22,11 +22,15 @@ const RENDER_INTERVAL: Duration = Duration::from_millis(500);
 const ID_KILL: &str = "kill";
 const ID_OPEN: &str = "open";
 const ID_QUIT: &str = "quit";
+const ID_RETRY: &str = "retry";
 
 /// What the tray shows; filled by control.rs.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct TrayModel {
     pub sidecar_ready: bool,
+    /// Our sidecar exited with "already running" and the other instance could not be
+    /// adopted; the supervisor waits for "Yeniden dene".
+    pub already_running: bool,
     /// WhatsApp state from the sidecar: connected | connecting | waiting_qr | disconnected |
     /// logged_out.
     pub state: String,
@@ -46,6 +50,9 @@ pub enum IconState {
 
 impl TrayModel {
     pub fn icon_state(&self) -> IconState {
+        if self.already_running {
+            return IconState::Disconnected;
+        }
         if !self.sidecar_ready {
             return IconState::Connecting;
         }
@@ -58,6 +65,9 @@ impl TrayModel {
     }
 
     pub fn status_line(&self) -> String {
+        if self.already_running {
+            return "Pigeonhole zaten çalışıyor".into();
+        }
         if !self.sidecar_ready {
             return "Servis başlatılıyor…".into();
         }
@@ -112,11 +122,16 @@ pub fn truncate(s: &str, max: usize) -> String {
     out
 }
 
+/// Builds the menu from a model snapshot. Must not be called while holding any Shared lock
+/// (see the locking rule in sidecar.rs).
 fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(app, "status", m.status_line(), false, None::<&str>)?)?;
     let monitors = if m.sidecar_ready { m.monitors.to_string() } else { "–".into() };
     menu.append(&MenuItem::with_id(app, "monitors", format!("Açık monitör: {monitors}"), false, None::<&str>)?)?;
+    if m.already_running {
+        menu.append(&MenuItem::with_id(app, ID_RETRY, "Yeniden dene", true, None::<&str>)?)?;
+    }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     if m.audit.is_empty() {
         menu.append(&MenuItem::with_id(app, "audit-empty", "Kayıt yok", false, None::<&str>)?)?;
@@ -134,10 +149,8 @@ fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>>
 
 /// Creates the tray icon and starts the throttled renderer.
 pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
-    let (menu, state) = {
-        let m = shared.tray_model();
-        (build_menu(app, &m)?, m.icon_state())
-    };
+    let snap = shared.tray_snapshot();
+    let (menu, state) = (build_menu(app, &snap)?, snap.icon_state());
     TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(icon(state)?)
         .tooltip("WA Gate")
@@ -165,10 +178,8 @@ pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
 }
 
 fn render(app: &AppHandle, tray: &TrayIcon, shared: &Shared, last: &mut Option<IconState>) -> tauri::Result<()> {
-    let (menu, state, status) = {
-        let m = shared.tray_model();
-        (build_menu(app, &m)?, m.icon_state(), m.status_line())
-    };
+    let snap = shared.tray_snapshot(); // lock released here, before any tauri call
+    let (menu, state, status) = (build_menu(app, &snap)?, snap.icon_state(), snap.status_line());
     tray.set_menu(Some(menu))?;
     if *last != Some(state) {
         tray.set_icon_templated(Some(icon(state)?))?;
@@ -182,19 +193,23 @@ fn on_menu_event(app: &AppHandle, ev: MenuEvent) {
     match ev.id().as_ref() {
         ID_OPEN => crate::show_main_window(app),
         ID_QUIT => app.exit(0),
+        ID_RETRY => app.state::<Arc<Shared>>().retry.notify_one(),
         ID_KILL => {
             let shared = app.state::<Arc<Shared>>().inner().clone();
-            let on = {
-                let mut m = shared.tray_model();
+            let mut on = false;
+            shared.update_tray(|m| {
                 m.kill = !m.kill;
-                m.kill
-            };
-            shared.dirty.notify_one();
+                on = m.kill;
+            });
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = control::set_kill(&shared, on).await {
                     log::error!("kill switch request failed: {e}");
-                    shared.tray_model().kill = !on;
-                    shared.dirty.notify_one();
+                    // The request may or may not have been applied: show the server's state.
+                    let actual = match shared.ports() {
+                        Some(p) => control::get_status(&shared, p).await.ok().map(|s| s.kill),
+                        None => None,
+                    };
+                    shared.update_tray(|m| m.kill = actual.unwrap_or(!on));
                 }
             });
         }
@@ -261,6 +276,9 @@ mod tests {
             assert_eq!(m.icon_state(), i, "{s}");
             assert_eq!(m.status_line(), l);
         }
+        m.already_running = true;
+        assert_eq!(m.icon_state(), IconState::Disconnected);
+        assert_eq!(m.status_line(), "Pigeonhole zaten çalışıyor");
         for s in [IconState::Connected, IconState::Connecting, IconState::Qr, IconState::Disconnected] {
             assert!(icon(s).is_ok());
         }

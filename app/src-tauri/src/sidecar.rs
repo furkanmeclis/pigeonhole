@@ -1,6 +1,14 @@
 //! Lifecycle of the `wagated serve` sidecar: control token (Keychain), spawn, ready line,
-//! crash restart with exponential backoff, graceful stop on app exit.
+//! crash restart with exponential backoff, adoption of an already-running instance, graceful
+//! stop on app exit.
+//!
+//! LOCKING RULE (whole crate): never call a tauri menu / tray / window / webview API while
+//! holding any of our mutexes (`Shared::tray`, `Shared::child`, `Shared::adopted`). Those
+//! APIs may run synchronously on the main thread, and main-thread handlers (menu clicks)
+//! take the same locks, so holding one across such a call can deadlock. Copy what you need
+//! (`Shared::tray_snapshot`), drop the guard, then call tauri.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -17,9 +25,15 @@ use crate::tray::TrayModel;
 pub const KEYCHAIN_SERVICE: &str = "com.wagate.app";
 pub const KEYCHAIN_ACCOUNT: &str = "control-token";
 const TOKEN_ENV: &str = "WAGATE_CONTROL_TOKEN";
+/// Exact sidecar arguments. `--exit-on-stdin-eof` makes the sidecar stop when our end of
+/// its stdin pipe closes, i.e. when this process dies for any reason.
+pub const SIDECAR_ARGS: [&str; 4] = ["serve", "--control-token-env", TOKEN_ENV, "--exit-on-stdin-eof"];
+/// `wagated serve` exit code: another instance holds the data directory lock.
+pub const EXIT_ALREADY_RUNNING: i32 = 3;
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const HEALTHY_RESET: Duration = Duration::from_secs(5 * 60);
 const STOP_GRACE: Duration = Duration::from_secs(5);
+const ADOPTED_POLL: Duration = Duration::from_secs(2);
 
 /// Ports announced by the sidecar's ready line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,27 +43,39 @@ pub struct Ports {
 }
 
 /// State shared by the sidecar supervisor, the event stream, the tray and commands.
+/// See the locking rule in the module docs.
 pub struct Shared {
     token: String,
     ports: watch::Sender<Option<Ports>>,
     child: Mutex<Option<CommandChild>>,
+    /// Pid of an adopted (not spawned by us) sidecar.
+    adopted: Mutex<Option<u32>>,
     stopping: AtomicBool,
-    pub tray: Mutex<TrayModel>,
+    tray: Mutex<TrayModel>,
     /// Signals the tray renderer that the model changed.
     pub dirty: Notify,
+    /// "Yeniden dene" clicked while another instance blocks us.
+    pub retry: Notify,
     pub http: reqwest::Client,
 }
 
 impl Shared {
     pub fn new(token: String) -> Self {
+        // reqwest is built with `rustls-no-provider` and panics without a process-wide
+        // provider. Our requests are plain HTTP to loopback; install ring (what
+        // tauri-plugin-updater uses). Idempotent: a second install is a no-op error.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let (ports, _) = watch::channel(None);
         Shared {
             token,
             ports,
             child: Mutex::new(None),
+            adopted: Mutex::new(None),
             stopping: AtomicBool::new(false),
             tray: Mutex::new(TrayModel::default()),
             dirty: Notify::new(),
+            retry: Notify::new(),
             http: reqwest::Client::builder()
                 .no_proxy()
                 .connect_timeout(Duration::from_secs(5))
@@ -78,14 +104,27 @@ impl Shared {
         self.child.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn tray_model(&self) -> MutexGuard<'_, TrayModel> {
-        self.tray.lock().unwrap_or_else(|e| e.into_inner())
+    fn adopted(&self) -> MutexGuard<'_, Option<u32>> {
+        self.adopted.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Mutates the tray model and schedules a re-render. `f` must not call tauri APIs.
+    pub fn update_tray(&self, f: impl FnOnce(&mut TrayModel)) {
+        {
+            let mut m = self.tray.lock().unwrap_or_else(|e| e.into_inner());
+            f(&mut m);
+        }
+        self.dirty.notify_one();
+    }
+
+    /// Copy of the tray model; the lock is released before this returns.
+    pub fn tray_snapshot(&self) -> TrayModel {
+        self.tray.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn set_ports(&self, p: Option<Ports>) {
         self.ports.send_replace(p);
-        self.tray_model().sidecar_ready = p.is_some();
-        self.dirty.notify_one();
+        self.update_tray(|m| m.sidecar_ready = p.is_some());
     }
 }
 
@@ -105,6 +144,13 @@ pub fn generate_token() -> String {
 pub fn load_or_create_token() -> String {
     // Debug builds only: WAGATE_DEV_NO_KEYCHAIN=1 keeps tests off the login Keychain.
     if cfg!(debug_assertions) && std::env::var("WAGATE_DEV_NO_KEYCHAIN").as_deref() == Ok("1") {
+        // WAGATE_DEV_CONTROL_TOKEN lets tests share a token with a manually started sidecar.
+        if let Ok(t) = std::env::var("WAGATE_DEV_CONTROL_TOKEN") {
+            if t.len() >= 32 {
+                log::warn!("WAGATE_DEV_NO_KEYCHAIN=1: using WAGATE_DEV_CONTROL_TOKEN");
+                return t;
+            }
+        }
         log::warn!("WAGATE_DEV_NO_KEYCHAIN=1: using an ephemeral control token");
         return generate_token();
     }
@@ -132,7 +178,7 @@ pub fn load_or_create_token() -> String {
 }
 
 // ---------------------------------------------------------------------------
-// ready line and backoff
+// ready line, runtime.json and backoff
 
 #[derive(Deserialize)]
 struct ReadyLine {
@@ -155,6 +201,43 @@ pub fn parse_ready(line: &str) -> Option<Ports> {
         mcp_port: r.mcp_port,
         control_port: r.control_port,
     })
+}
+
+#[derive(Deserialize)]
+struct RuntimeFile {
+    mcp_port: u16,
+    control_port: u16,
+    #[serde(default)]
+    pid: u32,
+}
+
+/// Parses the sidecar's runtime.json into (ports, pid); None if incomplete.
+pub fn parse_runtime(s: &str) -> Option<(Ports, u32)> {
+    let r: RuntimeFile = serde_json::from_str(s).ok()?;
+    if r.mcp_port == 0 || r.control_port == 0 || r.pid == 0 {
+        return None;
+    }
+    Some((
+        Ports {
+            mcp_port: r.mcp_port,
+            control_port: r.control_port,
+        },
+        r.pid,
+    ))
+}
+
+/// The sidecar's data directory: $WAGATE_HOME, else ~/Library/Application Support/WA Gate
+/// (must match sidecar/internal/paths).
+fn data_home() -> Option<PathBuf> {
+    match std::env::var_os("WAGATE_HOME") {
+        Some(h) if !h.is_empty() => Some(PathBuf::from(h)),
+        _ => std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/WA Gate")),
+    }
+}
+
+fn pid_alive(pid: u32) -> bool {
+    // SAFETY: signal 0 only checks for existence/permission.
+    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
 }
 
 /// Restart delays 2, 4, 8, … capped at 60 seconds.
@@ -184,7 +267,16 @@ impl Backoff {
 // ---------------------------------------------------------------------------
 // supervisor
 
-/// Starts the supervisor task: spawn, wait for ready, restart on exit with backoff.
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    /// Exited, crashed, failed to spawn or never became ready.
+    Exited,
+    /// Exited with EXIT_ALREADY_RUNNING before becoming ready.
+    AlreadyRunning,
+}
+
+/// Starts the supervisor task: spawn, wait for ready, restart on exit with backoff; on
+/// "already running" adopt the other instance or wait for "Yeniden dene".
 pub fn start(app: AppHandle, shared: std::sync::Arc<Shared>) {
     tauri::async_runtime::spawn(async move {
         let mut backoff = Backoff::new(2, 60);
@@ -193,14 +285,31 @@ pub fn start(app: AppHandle, shared: std::sync::Arc<Shared>) {
                 break;
             }
             let started = Instant::now();
-            match spawn_child(&app, &shared) {
+            let outcome = match spawn_child(&app, &shared) {
                 Ok(rx) => run_child(&app, &shared, rx).await,
-                Err(e) => log::error!("sidecar spawn failed: {e}"),
-            }
+                Err(e) => {
+                    log::error!("sidecar spawn failed: {e}");
+                    Outcome::Exited
+                }
+            };
             shared.set_ports(None);
             let _ = app.emit("sidecar-state", serde_json::json!({ "ready": false }));
             if shared.stopping() {
                 break;
+            }
+            if outcome == Outcome::AlreadyRunning {
+                if adopt(&shared).await {
+                    let _ = app.emit("sidecar-state", serde_json::json!({ "ready": true }));
+                    watch_adopted(&shared).await;
+                    backoff.reset();
+                    continue;
+                }
+                log::warn!("another sidecar holds the data directory; waiting for retry");
+                shared.update_tray(|m| m.already_running = true);
+                shared.retry.notified().await;
+                shared.update_tray(|m| m.already_running = false);
+                backoff.reset();
+                continue;
             }
             if started.elapsed() >= HEALTHY_RESET {
                 backoff.reset();
@@ -218,7 +327,7 @@ fn spawn_child(app: &AppHandle, shared: &Shared) -> Result<Receiver<CommandEvent
         .shell()
         .sidecar("wagated")
         .map_err(|e| e.to_string())?
-        .args(["serve", "--control-token-env", TOKEN_ENV])
+        .args(SIDECAR_ARGS)
         .env(TOKEN_ENV, shared.token());
     let mut slot = shared.child();
     // Checked under the lock so shutdown() cannot miss a child spawned concurrently.
@@ -233,9 +342,10 @@ fn spawn_child(app: &AppHandle, shared: &Shared) -> Result<Receiver<CommandEvent
 
 /// Pumps the child's events until it terminates. Kills it if no ready line arrives within
 /// READY_TIMEOUT.
-async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEvent>) {
+async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEvent>) -> Outcome {
     let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
     let mut ready = false;
+    let mut outcome = Outcome::Exited;
     loop {
         let ev = if ready {
             rx.recv().await
@@ -244,12 +354,13 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
                 Ok(ev) => ev,
                 Err(_) => {
                     log::error!("sidecar sent no ready line within {}s; killing it", READY_TIMEOUT.as_secs());
-                    if let Some(c) = shared.child().take() {
+                    let child = shared.child().take();
+                    if let Some(c) = child {
                         let _ = c.kill();
                     }
                     // Drain the remaining events (Terminated) so the reader threads finish.
                     while rx.recv().await.is_some() {}
-                    return;
+                    return Outcome::Exited;
                 }
             }
         };
@@ -273,42 +384,122 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
             CommandEvent::Error(e) => log::error!("sidecar error: {e}"),
             CommandEvent::Terminated(t) => {
                 log::warn!("sidecar terminated (code {:?}, signal {:?})", t.code, t.signal);
+                if !ready && t.code == Some(EXIT_ALREADY_RUNNING) {
+                    outcome = Outcome::AlreadyRunning;
+                }
                 break;
             }
             _ => {}
         }
     }
     shared.child().take();
+    outcome
 }
 
-/// Stops the supervisor and terminates the child: SIGTERM, wait up to 5 s, then SIGKILL.
-/// Blocking; called from the main thread on RunEvent::Exit.
+/// Tries once to use an already-running sidecar: runtime.json names a live pid and its
+/// control API accepts our token.
+async fn adopt(shared: &Shared) -> bool {
+    let Some(path) = data_home().map(|h| h.join("runtime.json")) else {
+        return false;
+    };
+    let Some((ports, pid)) = std::fs::read_to_string(&path).ok().as_deref().and_then(parse_runtime) else {
+        log::warn!("adopt: no usable runtime.json");
+        return false;
+    };
+    if !pid_alive(pid) {
+        log::warn!("adopt: pid {pid} from runtime.json is not running");
+        return false;
+    }
+    if let Err(e) = crate::control::get_status(shared, ports).await {
+        log::warn!("adopt: running sidecar (pid {pid}) rejected us: {e}");
+        return false;
+    }
+    {
+        let mut a = shared.adopted();
+        if shared.stopping() {
+            return false;
+        }
+        *a = Some(pid);
+    }
+    log::info!("adopted running sidecar (pid {pid}): mcp_port={} control_port={}", ports.mcp_port, ports.control_port);
+    shared.set_ports(Some(ports));
+    true
+}
+
+/// Returns when the adopted sidecar is gone or the app is exiting.
+async fn watch_adopted(shared: &Shared) {
+    loop {
+        tokio::time::sleep(ADOPTED_POLL).await;
+        if shared.stopping() {
+            return;
+        }
+        let pid = *shared.adopted();
+        match pid {
+            Some(pid) if pid_alive(pid) => continue,
+            _ => {
+                log::warn!("adopted sidecar is gone");
+                shared.adopted().take();
+                shared.set_ports(None);
+                return;
+            }
+        }
+    }
+}
+
+/// Stops the supervisor and terminates the sidecar (spawned or adopted): SIGTERM, wait up
+/// to 5 s, then SIGKILL. Blocking; called from the main thread on RunEvent::Exit.
 pub fn shutdown(shared: &Shared) {
     let pid = {
         let slot = shared.child();
         shared.stopping.store(true, Ordering::SeqCst);
-        match slot.as_ref() {
-            Some(c) => c.pid(),
-            None => return,
-        }
+        slot.as_ref().map(|c| c.pid())
     };
-    log::info!("stopping sidecar (pid {pid})");
-    // SAFETY: plain kill(2) on our own child's pid; it is not reaped while it is in the slot.
-    unsafe {
-        libc::kill(pid as libc::pid_t, libc::SIGTERM);
-    }
-    let until = Instant::now() + STOP_GRACE;
-    while Instant::now() < until {
-        if shared.child().is_none() {
+    let adopted = {
+        let a = shared.adopted();
+        *a
+    };
+    if let Some(pid) = pid {
+        log::info!("stopping sidecar (pid {pid})");
+        // SAFETY: kill(2) on our child's pid. Residual risk: the shell plugin reaps the
+        // child on exit before run_child clears the slot, a window of microseconds.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+        if wait_until(|| shared.child().is_none()) {
             log::info!("sidecar stopped");
             return;
         }
+        let child = shared.child().take();
+        if let Some(c) = child {
+            log::warn!("sidecar did not stop within {}s; killing it", STOP_GRACE.as_secs());
+            let _ = c.kill();
+        }
+    } else if let Some(pid) = adopted {
+        log::info!("stopping adopted sidecar (pid {pid})");
+        // SAFETY: plain kill(2); the pid was verified via runtime.json + our token.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+        if wait_until(|| !pid_alive(pid)) {
+            log::info!("adopted sidecar stopped");
+        } else {
+            log::warn!("adopted sidecar did not stop within {}s; killing it", STOP_GRACE.as_secs());
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+fn wait_until(done: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + STOP_GRACE;
+    while Instant::now() < until {
+        if done() {
+            return true;
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
-    if let Some(c) = shared.child().take() {
-        log::warn!("sidecar did not stop within {}s; killing it", STOP_GRACE.as_secs());
-        let _ = c.kill();
-    }
+    done()
 }
 
 #[cfg(test)]
@@ -340,10 +531,37 @@ mod tests {
     }
 
     #[test]
+    fn runtime_file() {
+        assert_eq!(
+            parse_runtime(r#"{"mcp_port":47821,"control_port":47822,"pid":123,"version":"x"}"#),
+            Some((Ports { mcp_port: 47821, control_port: 47822 }, 123))
+        );
+        assert_eq!(parse_runtime(r#"{"mcp_port":47821,"control_port":47822}"#), None);
+        assert_eq!(parse_runtime("garbage"), None);
+    }
+
+    #[test]
     fn token_format() {
         let t = generate_token();
         assert_eq!(t.len(), 43);
         assert!(t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
         assert_ne!(t, generate_token());
+    }
+
+    #[test]
+    fn sidecar_args() {
+        assert_eq!(SIDECAR_ARGS, ["serve", "--control-token-env", "WAGATE_CONTROL_TOKEN", "--exit-on-stdin-eof"]);
+    }
+
+    #[test]
+    fn snapshot_releases_lock() {
+        let s = Shared::new(generate_token());
+        s.update_tray(|m| m.monitors = 4);
+        let snap = s.tray_snapshot();
+        assert_eq!(snap.monitors, 4);
+        // The guard is gone once tray_snapshot returns: building a menu from `snap` can't
+        // hold the lock across a tauri call.
+        assert!(s.tray.try_lock().is_ok());
+        assert!(s.child.try_lock().is_ok());
     }
 }
