@@ -84,6 +84,15 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   text that names Windows things on Windows. The installer is not code-signed, so SmartScreen may
   warn on first run.
 - `POST /api/shutdown` on the control API, used by the shell to stop the sidecar gracefully.
+- System notifications are opt-in: Settings → Notifications → Show system notifications (off by
+  default, setting `system_notifications`) asks macOS for permission and shows whether
+  notifications are allowed; connection requests, keyword alerts and the end-of-day summary
+  notify only while it is on. The menu-bar dot shows only while something needs the owner
+  (pending request, kill switch on, WhatsApp not connected).
+- The macOS menu-bar panel is a non-activating panel that opens over full-screen apps on the
+  current space instead of switching to the Desktop.
+- Quiet-hours and kill-switch refusals tell agents not to retry ("Sending is paused by quiet
+  hours until 09:00 (Europe/Istanbul) … Do not retry before then.").
 - Released under the GNU General Public License v3.0 only (GPL-3.0-only).
 
 [Unreleased]: https://github.com/furkanmeclis/pigeonhole/commits/main
