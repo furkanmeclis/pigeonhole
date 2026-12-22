@@ -11,6 +11,13 @@ import (
 	"time"
 )
 
+// How an agent was connected.
+const (
+	AuthToken  = "token"  // manual token, shown once
+	AuthOAuth  = "oauth"  // OAuth authorization code + PKCE, approved in the UI
+	AuthDevice = "device" // device flow from the stdio bridge, approved in the UI
+)
+
 // Agent is an MCP client identity.
 type Agent struct {
 	ID         string
@@ -19,6 +26,10 @@ type Agent struct {
 	CreatedAt  time.Time
 	RevokedAt  *time.Time
 	ProjectIDs []string
+	// Auth is AuthToken, AuthOAuth or AuthDevice.
+	Auth string
+	// Client is the name the client reported when it asked to connect (untrusted text).
+	Client string
 }
 
 func hashToken(tok string) string {
@@ -26,31 +37,61 @@ func hashToken(tok string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// newSecret returns prefix + 32 random bytes in base64url.
+func newSecret(prefix string) (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}
+
 // CreateAgent creates an agent bound to projectIDs and returns the plain token
 // (shown once; only its SHA-256 is stored).
 func (d *DB) CreateAgent(ctx context.Context, name string, canWrite bool, projectIDs []string) (Agent, string, error) {
-	id, err := newID()
+	tok, err := newSecret("wag_")
 	if err != nil {
 		return Agent{}, "", err
 	}
-	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
+	ag, err := d.insertAgent(ctx, name, canWrite, projectIDs, hashToken(tok), AuthToken, "")
+	if err != nil {
 		return Agent{}, "", err
 	}
-	tok := "wag_" + base64.RawURLEncoding.EncodeToString(raw[:])
+	return ag, tok, nil
+}
+
+// CreateLinkedAgent creates an agent connected by approval (auth AuthOAuth or AuthDevice). It
+// has no usable manual token: its token_hash is the hash of a secret that is never revealed.
+// It authenticates with tokens from IssueTokens.
+func (d *DB) CreateLinkedAgent(ctx context.Context, name string, canWrite bool, projectIDs []string, auth, client string) (Agent, error) {
+	if auth != AuthOAuth && auth != AuthDevice {
+		return Agent{}, errors.New("store: linked agent needs auth oauth or device")
+	}
+	unused, err := newSecret("x_")
+	if err != nil {
+		return Agent{}, err
+	}
+	return d.insertAgent(ctx, name, canWrite, projectIDs, hashToken(unused), auth, client)
+}
+
+func (d *DB) insertAgent(ctx context.Context, name string, canWrite bool, projectIDs []string, tokenHash, auth, client string) (Agent, error) {
+	id, err := newID()
+	if err != nil {
+		return Agent{}, err
+	}
 	now := time.Now()
 	tx, err := d.W.BeginTx(ctx, nil)
 	if err != nil {
-		return Agent{}, "", err
+		return Agent{}, err
 	}
 	defer tx.Rollback()
 	cw := 0
 	if canWrite {
 		cw = 1
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO agents(id,name,token_hash,can_write,created_at) VALUES (?,?,?,?,?)`,
-		id, name, hashToken(tok), cw, ms(now)); err != nil {
-		return Agent{}, "", err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO agents(id,name,token_hash,can_write,created_at,auth,client) VALUES (?,?,?,?,?,?,?)`,
+		id, name, tokenHash, cw, ms(now), auth, client); err != nil {
+		return Agent{}, err
 	}
 	seen := map[string]bool{}
 	var pids []string
@@ -60,28 +101,26 @@ func (d *DB) CreateAgent(ctx context.Context, name string, canWrite bool, projec
 		}
 		seen[p] = true
 		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_projects(agent_id,project_id) VALUES (?,?)`, id, p); err != nil {
-			return Agent{}, "", err
+			return Agent{}, err
 		}
 		pids = append(pids, p)
 	}
 	if err := tx.Commit(); err != nil {
-		return Agent{}, "", err
+		return Agent{}, err
 	}
-	return Agent{ID: id, Name: name, CanWrite: canWrite, CreatedAt: fromMS(ms(now)), ProjectIDs: pids}, tok, nil
+	return Agent{ID: id, Name: name, CanWrite: canWrite, CreatedAt: fromMS(ms(now)), ProjectIDs: pids, Auth: auth, Client: client}, nil
 }
 
-// AgentByToken resolves a plain token. ErrNotFound if unknown, ErrRevoked if revoked.
-func (d *DB) AgentByToken(ctx context.Context, token string) (Agent, error) {
+const agentCols = `id,name,can_write,created_at,revoked_at,auth,client`
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanAgent(r rowScanner) (Agent, error) {
 	var a Agent
 	var cw int
 	var created int64
 	var revoked sql.NullInt64
-	err := d.R.QueryRowContext(ctx, `SELECT id,name,can_write,created_at,revoked_at FROM agents WHERE token_hash=?`, hashToken(token)).
-		Scan(&a.ID, &a.Name, &cw, &created, &revoked)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Agent{}, ErrNotFound
-	}
-	if err != nil {
+	if err := r.Scan(&a.ID, &a.Name, &cw, &created, &revoked, &a.Auth, &a.Client); err != nil {
 		return Agent{}, err
 	}
 	a.CanWrite = cw == 1
@@ -89,6 +128,48 @@ func (d *DB) AgentByToken(ctx context.Context, token string) (Agent, error) {
 	if revoked.Valid {
 		t := fromMS(revoked.Int64)
 		a.RevokedAt = &t
+	}
+	return a, nil
+}
+
+// AgentByToken resolves a plain token: a manual agent token or an unexpired OAuth access
+// token. ErrNotFound if unknown or expired, ErrRevoked if the agent is revoked.
+func (d *DB) AgentByToken(ctx context.Context, token string) (Agent, error) {
+	h := hashToken(token)
+	a, err := scanAgent(d.R.QueryRowContext(ctx, `SELECT `+agentCols+` FROM agents WHERE token_hash=?`, h))
+	if errors.Is(err, sql.ErrNoRows) {
+		var agentID string
+		err = d.R.QueryRowContext(ctx, `SELECT agent_id FROM oauth_tokens WHERE hash=? AND kind='access' AND expires_at>?`, h, ms(time.Now())).Scan(&agentID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Agent{}, ErrNotFound
+		}
+		if err != nil {
+			return Agent{}, err
+		}
+		return d.agentByID(ctx, agentID)
+	}
+	if err != nil {
+		return Agent{}, err
+	}
+	return d.withProjects(ctx, a)
+}
+
+// AgentByID loads an agent with its projects. ErrNotFound if unknown, ErrRevoked if revoked.
+func (d *DB) AgentByID(ctx context.Context, id string) (Agent, error) { return d.agentByID(ctx, id) }
+
+func (d *DB) agentByID(ctx context.Context, id string) (Agent, error) {
+	a, err := scanAgent(d.R.QueryRowContext(ctx, `SELECT `+agentCols+` FROM agents WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Agent{}, ErrNotFound
+	}
+	if err != nil {
+		return Agent{}, err
+	}
+	return d.withProjects(ctx, a)
+}
+
+func (d *DB) withProjects(ctx context.Context, a Agent) (Agent, error) {
+	if a.RevokedAt != nil {
 		return a, ErrRevoked
 	}
 	rows, err := d.R.QueryContext(ctx, `SELECT project_id FROM agent_projects WHERE agent_id=? ORDER BY project_id`, a.ID)
@@ -106,14 +187,23 @@ func (d *DB) AgentByToken(ctx context.Context, token string) (Agent, error) {
 	return a, rows.Err()
 }
 
-// RevokeAgent marks the agent revoked (idempotent). ErrNotFound if no such agent.
+// RevokeAgent marks the agent revoked (idempotent) and deletes its OAuth access and refresh
+// tokens. ErrNotFound if no such agent.
 func (d *DB) RevokeAgent(ctx context.Context, id string) error {
-	res, err := d.W.ExecContext(ctx, `UPDATE agents SET revoked_at=COALESCE(revoked_at,?) WHERE id=?`, ms(time.Now()), id)
+	tx, err := d.W.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE agents SET revoked_at=COALESCE(revoked_at,?) WHERE id=?`, ms(time.Now()), id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE agent_id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

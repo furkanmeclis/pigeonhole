@@ -26,6 +26,7 @@ import (
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -54,6 +55,16 @@ type GateAPI interface {
 	HeldCount() int
 }
 
+// Connect is the OAuth connect broker (*oauth.Broker): pending agent connection requests that
+// only the owner approves or denies, through this API.
+type Connect interface {
+	Pending() []oauth.View
+	Approve(ctx context.Context, id, name string, canWrite bool, projectIDs []string) (store.Agent, error)
+	Deny(id string) error
+	ClientName(id string) string
+	OnChange(fn func([]oauth.View))
+}
+
 // Deps are the API's collaborators.
 type Deps struct {
 	Store   *store.DB
@@ -61,6 +72,8 @@ type Deps struct {
 	Gate    GateAPI
 	Hub     *monitor.Hub
 	Limiter *limits.Limiter
+	// Connect serves /api/connect-requests (nil: no requests, approvals answer 404).
+	Connect Connect
 	// Dropped reports how many events the ingest pipeline discarded (nil = 0).
 	Dropped func() uint64
 	// Token is the control token; requests must carry it in X-Control-Token. Must be non-empty.
@@ -116,6 +129,9 @@ func New(d Deps) *API {
 	// Never block whatsmeow: hand the state to our own goroutine.
 	d.WA.OnState(a.pushState)
 	d.Store.OnAudit(func(e store.Entry) { a.bus.pub(sseMsg{"audit", auditJSON(e)}) })
+	if d.Connect != nil {
+		d.Connect.OnChange(func(v []oauth.View) { a.bus.pub(connectMsg(v)) })
+	}
 	a.wg.Add(2)
 	go a.stateLoop()
 	go a.qrLoop()
@@ -338,6 +354,9 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/agents", a.listAgents)
 	m.HandleFunc("POST /api/agents", a.createAgent)
 	m.HandleFunc("POST /api/agents/{id}/revoke", a.revokeAgent)
+	m.HandleFunc("GET /api/connect-requests", a.listConnect)
+	m.HandleFunc("POST /api/connect-requests/{id}/approve", a.approveConnect)
+	m.HandleFunc("POST /api/connect-requests/{id}/deny", a.denyConnect)
 	m.HandleFunc("GET /api/audit", a.listAudit)
 	m.HandleFunc("GET /api/monitors", a.monitors)
 	m.HandleFunc("GET /api/limits/usage", a.limitsUsage)
@@ -696,6 +715,10 @@ type agentJSON struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	RevokedAt  *time.Time `json:"revoked_at"`
 	ProjectIDs []string   `json:"project_ids"`
+	// Auth is how the agent was connected: manual (token shown once), oauth or device.
+	Auth string `json:"auth"`
+	// Client is the name the client reported when it asked to connect (untrusted text).
+	Client string `json:"client"`
 }
 
 func toAgentJSON(ag store.Agent) agentJSON {
@@ -703,7 +726,11 @@ func toAgentJSON(ag store.Agent) agentJSON {
 	if pids == nil {
 		pids = []string{}
 	}
-	return agentJSON{ag.ID, ag.Name, ag.CanWrite, ag.CreatedAt, ag.RevokedAt, pids}
+	auth := ag.Auth
+	if auth == store.AuthToken {
+		auth = "manual"
+	}
+	return agentJSON{ag.ID, ag.Name, ag.CanWrite, ag.CreatedAt, ag.RevokedAt, pids, auth, ag.Client}
 }
 
 func (a *API) listAgents(w http.ResponseWriter, r *http.Request) {
@@ -729,39 +756,11 @@ func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 64 {
-		writeErr(w, http.StatusBadRequest, "name (1-64 chars) required")
+	name, pids, ok := a.validateGrant(w, r, in.Name, in.ProjectIDs)
+	if !ok {
 		return
 	}
-	seen := map[string]bool{}
-	pids := in.ProjectIDs[:0:0]
-	for _, p := range in.ProjectIDs {
-		if !seen[p] {
-			seen[p] = true
-			pids = append(pids, p)
-		}
-	}
-	in.ProjectIDs = pids
-	if len(in.ProjectIDs) == 0 {
-		writeErr(w, http.StatusBadRequest, "at least one project required")
-		return
-	}
-	active, err := a.d.Store.ListProjects(ctx, false)
-	if err != nil {
-		a.internal(w, err, "list projects")
-		return
-	}
-	ok := map[string]bool{}
-	for _, p := range active {
-		ok[p.ID] = true
-	}
-	for _, p := range in.ProjectIDs {
-		if !ok[p] {
-			writeErr(w, http.StatusBadRequest, "unknown or archived project: "+p)
-			return
-		}
-	}
+	in.Name, in.ProjectIDs = name, pids
 	ag, tok, err := a.d.Store.CreateAgent(ctx, in.Name, in.CanWrite, in.ProjectIDs)
 	if err != nil {
 		a.internal(w, err, "create agent")
@@ -770,6 +769,124 @@ func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
 	a.audit(ctx, "agent.create", ag.ID, "ok", fmt.Sprintf("name=%s can_write=%t projects=%s", ag.Name, ag.CanWrite, strings.Join(ag.ProjectIDs, ",")))
 	// The plain token is returned here and only here; the DB keeps its SHA-256.
 	writeJSON(w, http.StatusCreated, map[string]any{"agent": toAgentJSON(ag), "token": tok})
+}
+
+// validateGrant checks an agent name (1-64 chars) and a non-empty set of active projects,
+// writing a 400 on failure. It returns the trimmed name and the de-duplicated project ids.
+func (a *API) validateGrant(w http.ResponseWriter, r *http.Request, name string, projectIDs []string) (string, []string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 {
+		writeErr(w, http.StatusBadRequest, "name (1-64 chars) required")
+		return "", nil, false
+	}
+	seen := map[string]bool{}
+	pids := projectIDs[:0:0]
+	for _, p := range projectIDs {
+		if !seen[p] {
+			seen[p] = true
+			pids = append(pids, p)
+		}
+	}
+	if len(pids) == 0 {
+		writeErr(w, http.StatusBadRequest, "at least one project required")
+		return "", nil, false
+	}
+	active, err := a.d.Store.ListProjects(r.Context(), false)
+	if err != nil {
+		a.internal(w, err, "list projects")
+		return "", nil, false
+	}
+	ok := map[string]bool{}
+	for _, p := range active {
+		ok[p.ID] = true
+	}
+	for _, p := range pids {
+		if !ok[p] {
+			writeErr(w, http.StatusBadRequest, "unknown or archived project: "+p)
+			return "", nil, false
+		}
+	}
+	return name, pids, true
+}
+
+// ---------------------------------------------------------------------------
+// connect requests (OAuth / device flow approvals)
+
+func connectMsg(v []oauth.View) sseMsg {
+	if v == nil {
+		v = []oauth.View{}
+	}
+	return sseMsg{"connect_requests", map[string]any{"requests": v}}
+}
+
+func (a *API) pendingConnect() []oauth.View {
+	if a.d.Connect == nil {
+		return []oauth.View{}
+	}
+	return a.d.Connect.Pending()
+}
+
+func (a *API) listConnect(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.pendingConnect())
+}
+
+func connectErr(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, oauth.ErrNotFound):
+		writeErr(w, http.StatusNotFound, "connection request not found")
+	case errors.Is(err, oauth.ErrNotPending):
+		writeErr(w, http.StatusConflict, "connection request is no longer pending")
+	default:
+		return false
+	}
+	return true
+}
+
+func (a *API) approveConnect(w http.ResponseWriter, r *http.Request) {
+	if a.d.Connect == nil {
+		writeErr(w, http.StatusNotFound, "connection request not found")
+		return
+	}
+	var in struct {
+		Name       string   `json:"name"`
+		ProjectIDs []string `json:"project_ids"`
+		CanWrite   bool     `json:"can_write"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	name, pids, ok := a.validateGrant(w, r, in.Name, in.ProjectIDs)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	client := a.d.Connect.ClientName(id)
+	ag, err := a.d.Connect.Approve(r.Context(), id, name, in.CanWrite, pids)
+	if err != nil {
+		if !connectErr(w, err) {
+			a.internal(w, err, "approve connection")
+		}
+		return
+	}
+	a.audit(r.Context(), "connect.approve", ag.ID, "ok", fmt.Sprintf("request=%s client=%q name=%s can_write=%t projects=%s", id, client, ag.Name, ag.CanWrite, strings.Join(ag.ProjectIDs, ",")))
+	writeJSON(w, http.StatusOK, map[string]any{"agent": toAgentJSON(ag)})
+}
+
+func (a *API) denyConnect(w http.ResponseWriter, r *http.Request) {
+	if a.d.Connect == nil {
+		writeErr(w, http.StatusNotFound, "connection request not found")
+		return
+	}
+	id := r.PathValue("id")
+	client := a.d.Connect.ClientName(id)
+	if err := a.d.Connect.Deny(id); err != nil {
+		if !connectErr(w, err) {
+			a.internal(w, err, "deny connection")
+		}
+		return
+	}
+	a.audit(r.Context(), "connect.deny", id, "ok", fmt.Sprintf("client=%q", client))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (a *API) revokeAgent(w http.ResponseWriter, r *http.Request) {
@@ -1169,8 +1286,9 @@ func (a *API) qr(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// events streams `state`, `audit` (new entries), `monitors` {count} and `settings` (the full
-// settings object after each change) events plus a heartbeat comment, for the tray and the UI.
+// events streams `state`, `audit` (new entries), `monitors` {count}, `connect_requests`
+// {requests} (pending agent connections, sent on connect and on every change) and `settings`
+// (the full settings object after each change) events plus a heartbeat comment, for the tray and the UI.
 func (a *API) events(w http.ResponseWriter, r *http.Request) {
 	ch, unsub := a.bus.sub()
 	defer unsub()
@@ -1179,7 +1297,8 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	count := len(a.d.Hub.Active())
-	if sw.send(stateMsg(a.d.WA.State())) != nil || sw.send(sseMsg{"monitors", map[string]int{"count": count}}) != nil {
+	if sw.send(stateMsg(a.d.WA.State())) != nil || sw.send(sseMsg{"monitors", map[string]int{"count": count}}) != nil ||
+		sw.send(connectMsg(a.pendingConnect())) != nil {
 		return
 	}
 	hb := time.NewTicker(a.d.Heartbeat)

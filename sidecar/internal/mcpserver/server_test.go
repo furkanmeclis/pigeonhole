@@ -416,6 +416,15 @@ func TestMCP_NoTokenUnauthorized(t *testing.T) {
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("tok=%q: status %d", tok, resp.StatusCode)
 		}
+		// RFC 9728: the challenge points at the protected resource metadata.
+		wa := resp.Header.Get("WWW-Authenticate")
+		want := `resource_metadata="` + e.srv.URL + `/.well-known/oauth-protected-resource/mcp"`
+		if !strings.HasPrefix(wa, "Bearer ") || !strings.Contains(wa, want) {
+			t.Fatalf("tok=%q: WWW-Authenticate %q", tok, wa)
+		}
+		if tok != "" && !strings.Contains(wa, `error="invalid_token"`) {
+			t.Fatalf("invalid token challenge %q", wa)
+		}
 		var body map[string]string
 		if err := json.Unmarshal(b, &body); err != nil || body["error"] != "unauthorized" {
 			t.Fatalf("body %q", b)
@@ -1260,5 +1269,40 @@ func TestMCP_KillDuringAuditAttempt(t *testing.T) {
 	}
 	if attempts != 2 {
 		t.Fatalf("attempt rows %d", attempts)
+	}
+}
+
+// An OAuth access token that expires during a long wait_for_messages must not look like a
+// revocation: the wait finishes normally and the monitor stays open. A revoked OAuth agent
+// still loses access at once.
+func TestMCP_OAuthAccessTokenExpiresMidWait(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ag, err := e.db.CreateLinkedAgent(ctx, "oauth-agent", false, []string{e.p1.ID}, store.AuthOAuth, "Claude Code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Valid for ~1.5 s from now.
+	tp, err := e.db.IssueTokens(ctx, ag.ID, "c", time.Now().Add(-time.Hour+1500*time.Millisecond), time.Hour, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := e.session(tp.Access, true)
+	var om struct {
+		MonitorID string `json:"monitor_id"`
+	}
+	decode(t, e.call(cs, "open_monitor", map[string]any{"project_id": e.p1.ID}), &om)
+	r := e.call(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 3})
+	if r.IsError {
+		t.Fatalf("wait after access token expiry: %s", text(r))
+	}
+	if n := len(e.hub.Active()); n != 1 {
+		t.Fatalf("monitor closed after token expiry: %d active", n)
+	}
+	// Expired token on a new request: 401 (the client refreshes).
+	resp := postRaw(t, e.srv.URL, tp.Access, "", initBody)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expired token: %d", resp.StatusCode)
 	}
 }

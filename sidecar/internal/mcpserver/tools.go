@@ -614,10 +614,13 @@ func (s *Server) ownMonitor(c *call, id string) (monitor.Info, error) {
 	return monitor.Info{}, denied(msgMonNotFound)
 }
 
-// refreshAgent re-validates the token and replaces c.agent with the current DB state
-// (grants, write flag). A revoked or deleted agent loses its monitors and hello state.
+// refreshAgent re-reads the agent and replaces c.agent with the current DB state (grants,
+// write flag). A revoked or deleted agent loses its monitors and hello state. It looks the
+// agent up by id, not by the request's token: an OAuth access token may expire during a long
+// call without the agent losing access (the client refreshes before its next request), while
+// revocation always marks the agent row.
 func (s *Server) refreshAgent(c *call) error {
-	ag, err := s.d.Store.AgentByToken(c.ctx, c.token)
+	ag, err := s.d.Store.AgentByID(c.ctx, c.agent.ID)
 	if errors.Is(err, store.ErrRevoked) || errors.Is(err, store.ErrNotFound) {
 		s.d.Hub.CloseAgent(c.agent.ID)
 		s.forgetAgent(c.agent.ID)

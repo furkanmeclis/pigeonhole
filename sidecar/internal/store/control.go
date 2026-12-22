@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 )
 
 // UnarchiveProject makes an archived project active again. ErrNotFound if no such project.
@@ -28,26 +27,17 @@ func (d *DB) execOne(ctx context.Context, q string, args ...any) error {
 
 // ListAgents lists every agent (revoked ones included), oldest first, with their project ids.
 func (d *DB) ListAgents(ctx context.Context) ([]Agent, error) {
-	rows, err := d.R.QueryContext(ctx, `SELECT id,name,can_write,created_at,revoked_at FROM agents ORDER BY created_at, id`)
+	rows, err := d.R.QueryContext(ctx, `SELECT `+agentCols+` FROM agents ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
 	var out []Agent
 	idx := map[string]int{}
 	for rows.Next() {
-		var a Agent
-		var cw int
-		var created int64
-		var revoked sql.NullInt64
-		if err := rows.Scan(&a.ID, &a.Name, &cw, &created, &revoked); err != nil {
+		a, err := scanAgent(rows)
+		if err != nil {
 			rows.Close()
 			return nil, err
-		}
-		a.CanWrite = cw == 1
-		a.CreatedAt = fromMS(created)
-		if revoked.Valid {
-			t := fromMS(revoked.Int64)
-			a.RevokedAt = &t
 		}
 		idx[a.ID] = len(out)
 		out = append(out, a)

@@ -25,6 +25,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -209,12 +210,18 @@ func (h *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 		return
 	}
+	// RFC 9728 challenge: lets MCP clients discover the OAuth endpoints (internal/oauth).
+	challenge := `Bearer resource_metadata="` + oauth.ResourceMetadataURL(r) + `"`
 	tok := bearerToken(r)
 	if tok == "" {
+		w.Header().Set("WWW-Authenticate", challenge)
 		s.deny(ctx, w, "anonymous", "missing bearer token")
 		return
 	}
 	ag, err := s.d.Store.AgentByToken(ctx, tok)
+	if err != nil {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", resource_metadata="`+oauth.ResourceMetadataURL(r)+`"`)
+	}
 	switch {
 	case errors.Is(err, store.ErrRevoked):
 		s.d.Hub.CloseAgent(ag.ID)

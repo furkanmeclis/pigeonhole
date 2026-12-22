@@ -27,6 +27,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/mcpserver"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/paths"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
@@ -267,8 +268,10 @@ func Run(parent context.Context, cfg Config) (err error) {
 		MediaDir: filepath.Join(home, "media"), OutboxDir: filepath.Join(home, "outbox"), Log: log,
 		Limits: func() limits.Config { return control.LoadLimits(context.Background(), db) },
 	})
+	// Agents connect by owner approval (OAuth / device flow) on the MCP listener.
+	broker := oauth.New(oauth.Deps{Store: db, Log: log})
 	api := control.New(control.Deps{
-		Store: db, WA: client, Gate: g, Hub: hub, Limiter: lim,
+		Store: db, WA: client, Gate: g, Hub: hub, Limiter: lim, Connect: broker,
 		Dropped: pipe.Dropped, Token: cfg.ControlToken, Version: cfg.Version, Log: log, Ctx: ctx,
 	})
 	defer api.Close()
@@ -286,6 +289,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 	base := func(net.Listener) context.Context { return ctx }
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcpH)
+	broker.Routes(mux)
 	mcpSrv := &http.Server{
 		Handler:           control.GuardHost(mux),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -328,7 +332,11 @@ func Run(parent context.Context, cfg Config) (err error) {
 	}
 
 	var bg sync.WaitGroup
-	bg.Add(1)
+	bg.Add(2)
+	go func() {
+		defer bg.Done()
+		broker.Run(ctx)
+	}()
 	go func() {
 		defer bg.Done()
 		background(ctx, db, hub, pipe, lim, filepath.Join(home, "backups"), log)

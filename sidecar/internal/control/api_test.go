@@ -22,6 +22,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -103,6 +104,9 @@ type apiEnv struct {
 	lim *limits.Limiter
 	api *API
 	srv *httptest.Server
+	// broker is the OAuth connect broker; oauthSrv serves its endpoints (the MCP listener side).
+	broker   *oauth.Broker
+	oauthSrv *httptest.Server
 }
 
 func newAPIEnv(t *testing.T) *apiEnv {
@@ -118,8 +122,13 @@ func newAPIEnv(t *testing.T) *apiEnv {
 	if err := e.g.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
+	e.broker = oauth.New(oauth.Deps{Store: db, Log: zerolog.Nop()})
+	om := http.NewServeMux()
+	e.broker.Routes(om)
+	e.oauthSrv = httptest.NewServer(om)
+	t.Cleanup(e.oauthSrv.Close)
 	e.api = New(Deps{
-		Store: db, WA: e.wa, Gate: e.g, Hub: e.hub, Limiter: e.lim,
+		Store: db, WA: e.wa, Gate: e.g, Hub: e.hub, Limiter: e.lim, Connect: e.broker,
 		Dropped: func() uint64 { return 7 }, Token: testToken, Version: "test",
 		Log: zerolog.Nop(), Heartbeat: 50 * time.Millisecond, MonitorPoll: 20 * time.Millisecond,
 	})
