@@ -234,7 +234,7 @@ func TestApp_ExtensionOffKeepsPipelineBehaviour(t *testing.T) {
 		ID      string `json:"id"`
 		Enabled bool   `json:"enabled"`
 	}
-	if c := r.control("GET", "/api/extensions", nil, &exts); c != 200 || len(exts) != 1 || exts[0].ID != "transcribe" || exts[0].Enabled {
+	if c := r.control("GET", "/api/extensions", nil, &exts); c != 200 || len(exts) != 2 || exts[0].ID != "transcribe" || exts[0].Enabled || exts[1].ID != "redact" || exts[1].Enabled {
 		t.Fatalf("extensions: %d %+v", c, exts)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

@@ -166,7 +166,7 @@ func (e *extEnv) events(ctx context.Context) chan string {
 func TestExt_ListDefaultsOff(t *testing.T) {
 	e := newExtEnv(t)
 	code, b := e.req("GET", "/api/extensions", nil, nil)
-	if code != 200 || strings.TrimSpace(string(b)) != `[{"id":"transcribe","enabled":false,"version":"1"}]` {
+	if code != 200 || strings.TrimSpace(string(b)) != `[{"id":"transcribe","enabled":false,"version":"1"},{"id":"redact","enabled":false,"version":"1"}]` {
 		t.Fatalf("%d %s", code, b)
 	}
 	var st struct {

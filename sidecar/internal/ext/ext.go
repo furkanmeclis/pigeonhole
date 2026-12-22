@@ -21,7 +21,7 @@ type Info struct {
 }
 
 // builtins lists every extension; the order is the display order.
-var builtins = []Info{{ID: "transcribe", Version: "1"}}
+var builtins = []Info{{ID: "transcribe", Version: "1"}, {ID: "redact", Version: "1"}}
 
 // SettingKey is the settings key holding the JSON configuration of extension id.
 func SettingKey(id string) string { return "ext_" + id }
