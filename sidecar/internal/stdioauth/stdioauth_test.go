@@ -360,3 +360,61 @@ func TestStartDropsLegacyKeychainItem(t *testing.T) {
 		t.Fatal("client item missing")
 	}
 }
+
+// Two bridges with the same client name share one Keychain item. A bridge whose in-memory
+// refresh token was rotated by the other one adopts the stored token instead of presenting
+// the stale one (which reuse detection would answer by revoking the connection).
+func TestSameClientTwoBridgesShareRotation(t *testing.T) {
+	e := newEnv(t)
+	approved := e.decide(true)
+	var mu sync.Mutex
+	now := time.Now()
+	c := e.cfg()
+	c.PendingDir = t.TempDir()
+	c.Clock = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	a, err := Start(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := <-approved
+	b, err := Start(ctx, c) // refreshes with the stored token: a's token is now stale
+	if err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 3; round++ {
+		mu.Lock()
+		now = now.Add(oauth.AccessTTL)
+		mu.Unlock()
+		var wg sync.WaitGroup
+		errs := make([]error, 8)
+		for i := range errs {
+			src := a
+			if i%2 == 1 {
+				src = b
+			}
+			wg.Add(1)
+			go func(i int, src *Source) { defer wg.Done(); _, errs[i] = src.Token(ctx) }(i, src)
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("round %d caller %d: %v", round, i, err)
+			}
+		}
+	}
+	if _, err := e.db.AgentByID(ctx, ag.ID); err != nil {
+		t.Fatalf("connection revoked: %v", err)
+	}
+	if a.agentID != ag.ID || b.agentID != ag.ID {
+		t.Fatalf("agents %q %q want %q", a.agentID, b.agentID, ag.ID)
+	}
+	a.mu.Lock()
+	ra := a.refresh
+	a.mu.Unlock()
+	b.mu.Lock()
+	rb := b.refresh
+	b.mu.Unlock()
+	if s := e.storedRefresh(); s != ra && s != rb {
+		t.Fatalf("keychain holds neither bridge's token")
+	}
+}
