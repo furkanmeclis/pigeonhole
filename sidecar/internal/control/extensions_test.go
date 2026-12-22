@@ -241,7 +241,7 @@ func TestExt_EnableWithFakesOK(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	lines := e.events(ctx)
-	body := map[string]any{"enabled": true, "whisper_path": fakeTool(t, "fake-whisper-cli"), "ffmpeg_path": fakeTool(t, "fake-ffmpeg"), "language": "tr"}
+	body := map[string]any{"enabled": true, "model": "base", "whisper_path": fakeTool(t, "fake-whisper-cli"), "ffmpeg_path": fakeTool(t, "fake-ffmpeg"), "language": "tr"}
 	var st struct {
 		Config transcribe.Config `json:"config"`
 	}
@@ -350,7 +350,7 @@ func TestExt_DownloadCancel(t *testing.T) {
 func TestExt_TestSampleWithFakes(t *testing.T) {
 	e := newExtEnv(t)
 	e.installModel()
-	e.ok("PUT", "/api/extensions/transcribe", map[string]any{"whisper_path": fakeTool(t, "fake-whisper-cli"), "ffmpeg_path": fakeTool(t, "fake-ffmpeg")}, nil)
+	e.ok("PUT", "/api/extensions/transcribe", map[string]any{"model": "base", "whisper_path": fakeTool(t, "fake-whisper-cli"), "ffmpeg_path": fakeTool(t, "fake-ffmpeg")}, nil)
 	var out struct {
 		OK        bool     `json:"ok"`
 		Text      string   `json:"text"`
