@@ -85,3 +85,26 @@ func UnmarshalMedia(kind string, raw []byte) (whatsmeow.DownloadableMessage, err
 	}
 	return m, nil
 }
+
+// MediaSeconds returns the duration WhatsApp announced for an audio, voice or video message
+// (from its stored media keys); ok is false when unknown.
+func MediaSeconds(kind string, raw []byte) (int, bool) {
+	if kind != "audio" && kind != "voice" && kind != "video" {
+		return 0, false
+	}
+	m, err := UnmarshalMedia(kind, raw)
+	if err != nil {
+		return 0, false
+	}
+	var s uint32
+	switch x := m.(type) {
+	case *waE2E.AudioMessage:
+		s = x.GetSeconds()
+	case *waE2E.VideoMessage:
+		s = x.GetSeconds()
+	}
+	if s == 0 {
+		return 0, false
+	}
+	return int(s), true
+}

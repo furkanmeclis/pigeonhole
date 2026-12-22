@@ -250,3 +250,17 @@ func TestTranscripts_KeyframeDirOutsideMediaNeverDeleted(t *testing.T) {
 		t.Fatalf("media dir itself was deleted: %v", err)
 	}
 }
+
+func TestMessageInChat(t *testing.T) {
+	db, _ := openTemp(t)
+	now := time.Now()
+	voiceMsg(t, db, "v1", now)
+	db.SaveMessage(ctx, model.Event{ID: "v1", Chat: "other@s.whatsapp.net", TS: now.Add(time.Hour), Type: "text", Text: "x"})
+	e, err := db.MessageInChat(ctx, chat, "v1")
+	if err != nil || e.Chat != chat || e.Type != "audio" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	if _, err := db.MessageInChat(ctx, chat, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}

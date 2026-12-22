@@ -36,6 +36,13 @@ type LIDWriter interface {
 	PutLIDMapping(ctx context.Context, lid, pn string) error
 }
 
+// Enricher is an extension hook that runs after a message was saved (*transcribe.Manager).
+// Accept may return a processing note for the published copy (never saved) and a start
+// function, called once after Publish. live is false for history-sync messages.
+type Enricher interface {
+	Accept(ctx context.Context, ev model.Event, projects []string, live bool) (proc *model.Processing, start func())
+}
+
 // ParseFunc turns a history-sync web message into a message event; in production it is
 // (*whatsmeow.Client).ParseWebMessage.
 type ParseFunc func(chat types.JID, msg *waWeb.WebMessageInfo) (*events.Message, error)
@@ -55,6 +62,8 @@ type Pipeline struct {
 	Namer func(ctx context.Context, chat types.JID) string
 	// LIDMap, if set, receives the LID mappings carried by history syncs.
 	LIDMap LIDWriter
+	// Ext, if set, sees every saved message of an allowed chat (nil = no extensions).
+	Ext Enricher
 
 	dropped atomic.Uint64
 }
@@ -73,6 +82,10 @@ func (p *Pipeline) drop(n int, reason string) {
 // device suffix). ev.Chat must equal rawChat without device suffix, otherwise the event is
 // dropped (fail closed: an event is never re-homed into another chat).
 func (p *Pipeline) Ingest(ctx context.Context, ev model.Event, rawChat types.JID) {
+	p.ingest(ctx, ev, rawChat, true)
+}
+
+func (p *Pipeline) ingest(ctx context.Context, ev model.Event, rawChat types.JID, live bool) {
 	raw := rawChat.ToNonAD()
 	if raw.User == "" || ev.Chat != raw.String() {
 		p.drop(1, "chat_mismatch")
@@ -108,7 +121,14 @@ func (p *Pipeline) Ingest(ctx context.Context, ev model.Event, rawChat types.JID
 		p.Log.Error().Err(err).Str("type", ev.Type).Msg("save message failed; not published")
 		return
 	}
+	var start func()
+	if p.Ext != nil {
+		ev.Processing, start = p.Ext.Accept(ctx, ev, projects, live)
+	}
 	p.Hub.Publish(ev, projects)
+	if start != nil {
+		start()
+	}
 }
 
 // cosmeticPN rewrites a LID sender to its phone-number JID when known; otherwise unchanged.
@@ -174,7 +194,7 @@ func (p *Pipeline) IngestHistory(ctx context.Context, hs *waHistorySync.HistoryS
 			if !ok {
 				continue
 			}
-			p.Ingest(ctx, ev, evt.Info.Chat)
+			p.ingest(ctx, ev, evt.Info.Chat, false)
 		}
 	}
 }
