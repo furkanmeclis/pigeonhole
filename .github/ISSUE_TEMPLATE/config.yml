@@ -3,6 +3,3 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/furkanmeclis/pigeonhole/security/advisories/new
     about: Please report security problems privately. Do not open a public issue.
-  - name: Ask about a commercial license
-    url: https://github.com/furkanmeclis
-    about: Commercial use needs a separate license. Contact the maintainer through GitHub.

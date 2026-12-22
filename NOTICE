@@ -1,10 +1,11 @@
 Pigeonhole
 Copyright 2026 Furkan Meclis (https://github.com/furkanmeclis)
 
-Pigeonhole's own source code is licensed under the PolyForm Noncommercial
-License 1.0.0 (see LICENSE). The third-party components listed below are NOT
-covered by that license. Each one remains under its own license, and those
-licenses apply to the component and to any binary that includes it.
+Pigeonhole is free software, licensed under the GNU General Public License,
+version 3 only (SPDX: GPL-3.0-only). See LICENSE.
+
+The third-party components listed below keep their own licenses. All of them
+are compatible with distributing Pigeonhole under GPL-3.0-only.
 
 Pigeonhole is not affiliated with, endorsed by or sponsored by WhatsApp or
 Meta Platforms, Inc. "WhatsApp" is a trademark of its owner and is used only
@@ -27,7 +28,9 @@ mautrix-go util (go.mau.fi/util)
 libsignal-protocol-go (go.mau.fi/libsignal)
   License: GNU General Public License v3.0
   Source:  https://github.com/tulir/libsignal-protocol-go
-  Used unmodified. Pulled in by whatsmeow.
+  Used unmodified. Pulled in by whatsmeow. Its license matches the project's
+  license (GPL-3.0), so the combined wagated binary is distributed under
+  GPL-3.0-only.
 
 MCP Go SDK (github.com/modelcontextprotocol/go-sdk)
   License: MIT / Apache License 2.0 (the project is moving from MIT to Apache-2.0)

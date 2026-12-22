@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="License: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-blue"></a>
   <img alt="Platform: macOS 13+" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
 </p>
 
@@ -265,13 +265,16 @@ that pass CI and get maintainer approval.
 
 ## License
 
-Pigeonhole is **source-available**, not open source in the OSI sense. It is licensed under the
-[PolyForm Noncommercial License 1.0.0](LICENSE).
+Copyright © 2026 Furkan Meclis (https://github.com/furkanmeclis).
 
-- **Free** for personal and other noncommercial use, including by charities, schools, research
-  and public institutions.
-- **Commercial use requires a separate license.** Contact the maintainer through
-  [GitHub](https://github.com/furkanmeclis) to ask about one.
+Pigeonhole is free and open source software, licensed under the
+[GNU General Public License, version 3 only](LICENSE) (SPDX: `GPL-3.0-only`).
+
+- You may use, study, modify and share it, for any purpose, including commercial use.
+- If you distribute Pigeonhole or a modified version (as source or as an app), you must do so
+  under GPL-3.0-only and make the complete corresponding source code, including your changes,
+  available to the people who receive it.
+- It comes with no warranty. See sections 15 and 16 of the license.
 
 Third-party components keep their own licenses. See [NOTICE](NOTICE).
 

@@ -32,5 +32,6 @@ First public release, planned as v0.1.0.
 - Retention: messages and media 30 days, audit log 90 days (adjustable).
 - Local control API with a per-launch token and `Host`/`Origin` checks.
 - Signed and notarized universal DMG builds and signed in-app updates, built by GitHub Actions.
+- Released under the GNU General Public License v3.0 only (GPL-3.0-only).
 
 [Unreleased]: https://github.com/furkanmeclis/pigeonhole/commits/main

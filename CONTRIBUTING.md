@@ -113,23 +113,18 @@ CI runs the same checks. A pull request cannot be merged while CI fails.
 
 ## License of contributions
 
-Pigeonhole is source-available under the
-[PolyForm Noncommercial License 1.0.0](LICENSE). The maintainer also offers separate commercial
-licenses. To make that possible, contributions are accepted on these terms:
+Pigeonhole is licensed under the [GNU General Public License, version 3 only](LICENSE)
+(`GPL-3.0-only`). Contributions are accepted on the same terms (inbound = outbound):
 
-1. **Inbound = outbound.** You license your contribution to everyone under the same license as
-   the project (PolyForm Noncommercial 1.0.0).
-2. **Additional grant to the maintainer.** You also grant Furkan Meclis, the project maintainer,
-   a perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to use, copy, modify,
-   distribute, sublicense and relicense your contribution under any other terms, including
-   commercial licenses.
-3. **You keep your copyright.** This is a license, not a transfer of ownership.
-4. **You have the right to grant this.** The contribution is your own work, or you have
-   permission to submit it on these terms, and it does not include code under a license that
-   conflicts with them.
+1. **Same license.** You license your contribution under GPL-3.0-only, like the rest of the
+   project. There is no contributor license agreement and no extra grant to the maintainer.
+2. **You keep your copyright.** Your contribution stays yours; it is licensed, not transferred.
+3. **You have the right to submit it.** The contribution is your own work, or you have permission
+   to submit it under GPL-3.0-only, and it does not include code under a license that is
+   incompatible with GPL-3.0-only.
 
-Your `Signed-off-by` line on each commit confirms that you agree to these terms. If you cannot
-agree, please open an issue to discuss before contributing code.
+Your `Signed-off-by` line on each commit certifies this under the
+[Developer Certificate of Origin](https://developercertificate.org/).
 
 ## Questions
 
