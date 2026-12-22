@@ -16,6 +16,18 @@ export const BRAND = {
 
 const { navy, sky, amber, coral, mint } = palette;
 
+/** `a` mixed into `b` by `t` (0..1), as #rrggbb: tints of the brand colors on a surface. */
+export function mix(a: string, b: string, t: number): string {
+  const n = (h: string) => parseInt(h.slice(1), 16);
+  const [x, y] = [n(a), n(b)];
+  const c = (sh: number) => Math.round(((x >> sh) & 255) * t + ((y >> sh) & 255) * (1 - t));
+  return `#${((c(16) << 16) | (c(8) << 8) | c(0)).toString(16).padStart(6, "0")}`;
+}
+
+/** Dark-mode tints: each status hue laid over the navy card, so they sit in the same family. */
+const DARK_CARD = palette.navy.dark[15];
+const darkTint = (hex: string, t = 0.22) => mix(hex, DARK_CARD, t);
+
 /** Sky mixed into the surface: the selected row and other accent tints. */
 const SKY_TINT = { light: "#DDF0FF", dark: "#203A5E" } as const;
 
@@ -68,13 +80,13 @@ export const colors = {
   "--color-on-error": [BRAND.white, BRAND.navy],
 
   // Muted status backgrounds (banners, badges) and the text on them.
-  "--color-info-muted": [sky.light[95], sky.dark[20]],
+  "--color-info-muted": [sky.light[95], darkTint(BRAND.sky)],
   "--color-on-info-muted": [sky.light[25], sky.dark[85]],
-  "--color-success-muted": [mint.light[95], mint.dark[15]],
+  "--color-success-muted": [mint.light[95], darkTint(BRAND.mint)],
   "--color-on-success-muted": [mint.light[25], mint.dark[85]],
-  "--color-warning-muted": [amber.light[95], amber.dark[15]],
+  "--color-warning-muted": [amber.light[95], darkTint(BRAND.amber)],
   "--color-on-warning-muted": [amber.light[25], amber.dark[85]],
-  "--color-error-muted": [coral.light[95], coral.dark[15]],
+  "--color-error-muted": [coral.light[95], darkTint(BRAND.coral)],
   "--color-on-error-muted": [coral.light[30], coral.dark[85]],
 
   // Borders and effects
@@ -84,23 +96,23 @@ export const colors = {
   "--color-track": [navy.light[90], navy.dark[25]],
 
   // Named badge colors map onto the brand families.
-  "--color-background-blue": [sky.light[95], sky.dark[20]],
+  "--color-background-blue": [sky.light[95], darkTint(BRAND.sky)],
   "--color-text-blue": [sky.light[30], sky.dark[85]],
   "--color-icon-blue": [sky.light[40], sky.dark[75]],
   "--color-border-blue": [sky.light[80], sky.dark[40]],
-  "--color-background-green": [mint.light[95], mint.dark[15]],
+  "--color-background-green": [mint.light[95], darkTint(BRAND.mint)],
   "--color-text-green": [mint.light[30], mint.dark[85]],
   "--color-icon-green": [mint.light[40], mint.dark[75]],
   "--color-border-green": [mint.light[80], mint.dark[40]],
-  "--color-background-yellow": [amber.light[95], amber.dark[15]],
+  "--color-background-yellow": [amber.light[95], darkTint(BRAND.amber)],
   "--color-text-yellow": [amber.light[30], amber.dark[85]],
   "--color-icon-yellow": [amber.light[40], amber.dark[80]],
   "--color-border-yellow": [amber.light[80], amber.dark[40]],
-  "--color-background-orange": [amber.light[90], amber.dark[20]],
+  "--color-background-orange": [amber.light[90], darkTint(BRAND.amber, 0.3)],
   "--color-text-orange": [amber.light[25], amber.dark[90]],
   "--color-icon-orange": [amber.light[35], amber.dark[80]],
   "--color-border-orange": [amber.light[75], amber.dark[45]],
-  "--color-background-red": [coral.light[95], coral.dark[15]],
+  "--color-background-red": [coral.light[95], darkTint(BRAND.coral)],
   "--color-text-red": [coral.light[30], coral.dark[85]],
   "--color-icon-red": [coral.light[40], coral.dark[75]],
   "--color-border-red": [coral.light[80], coral.dark[40]],
@@ -145,6 +157,12 @@ export const CONTRAST_PAIRS: { fg: ColorToken; bg: ColorToken; min: number }[] =
   { fg: "--color-on-success-muted", bg: "--color-success-muted", min: 4.5 },
   { fg: "--color-on-warning-muted", bg: "--color-warning-muted", min: 4.5 },
   { fg: "--color-on-error-muted", bg: "--color-error-muted", min: 4.5 },
+  // Tone chips (src/ui/ToneIcon): status icons on their own tint.
+  { fg: "--color-icon-accent", bg: "--color-accent-muted", min: 3 },
+  { fg: "--color-text-success", bg: "--color-success-muted", min: 3 },
+  { fg: "--color-text-warning", bg: "--color-warning-muted", min: 3 },
+  { fg: "--color-text-error", bg: "--color-error-muted", min: 3 },
+  { fg: "--color-icon-secondary", bg: "--color-background-muted", min: 3 },
   { fg: "--color-text-primary", bg: "--color-accent-muted", min: 4.5 },
   { fg: "--color-text-secondary", bg: "--color-accent-muted", min: 4.5 },
   ...(["blue", "green", "yellow", "orange", "red", "gray"] as const).map((c) => ({
