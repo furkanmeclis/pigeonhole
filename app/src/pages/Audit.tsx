@@ -16,7 +16,7 @@ import { api, USER_ACTOR, type Agent, type AuditEntry, type Project } from "../a
 import { payload, subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { errorText, formatTime } from "../util";
-import { ACTIONS, resultVariant } from "./Audit.actions";
+import { ACTIONS, isTranscriptAction, resultVariant } from "./Audit.actions";
 
 const PAGE = 100;
 const ALL = "__all";
@@ -134,7 +134,10 @@ export default function Audit() {
               // Agent-provided text (hello client/purpose) is rendered as plain text, never HTML.
               renderCell: (e: AuditEntry) => (
                 <VStack gap={0.5}>
-                  <Text>{actionLabel(e.action)}</Text>
+                  <HStack gap={1.5} vAlign="center">
+                    <Text>{actionLabel(e.action)}</Text>
+                    {isTranscriptAction(e.action) && <Badge label={t("audit.transcriptBadge")} variant="info" />}
+                  </HStack>
                   {e.detail && (
                     <Text type="supporting" color="secondary" wordBreak="break-word">
                       {e.detail}

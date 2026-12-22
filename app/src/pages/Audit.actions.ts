@@ -32,7 +32,18 @@ export const ACTIONS = [
   "oauth.token",
   "oauth.refresh",
   "settings.update",
+  "transcribe.run",
+  "get_transcript",
+  "transcribe",
+  "extension.update",
+  "extension.model_download",
+  "extension.test",
 ] as const;
+
+/** Rows about a transcript (the extension's runs and the agent tools that read or request one). */
+export function isTranscriptAction(action: string): boolean {
+  return action === "transcribe.run" || action === "get_transcript" || action === "transcribe";
+}
 
 /** Badge colour of an audit result. `attempt` rows record a send that was tried, not sent. */
 export function resultVariant(r: string): "success" | "error" | "warning" | "neutral" | "info" {

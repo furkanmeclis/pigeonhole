@@ -17,6 +17,7 @@ import { OctagonPause, Play } from "lucide-react";
 
 import { api, USER_ACTOR, type Agent, type AuditEntry, type LimitWindow, type LimitsUsage, type MonitorInfo, type Project, type Status, type WaState } from "../api";
 import { payload, subscribe } from "../events";
+import { jobsLine, type Jobs } from "./jobs";
 import { usePrefs } from "../prefs";
 import { shell, type ShellState } from "../shell";
 import { ConnectionDot } from "../components/common";
@@ -153,7 +154,17 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
   const [projects, setProjects] = useState<Project[]>([]);
   const [recent, setRecent] = useState<AuditEntry[] | null>(null);
   const [confirmResume, setConfirmResume] = useState(false);
+  const [jobs, setJobs] = useState<Jobs>({ running: 0, queued: 0 });
   const requests = useConnectRequests();
+
+  // Transcription jobs (extension); a sidecar without the extension just leaves the line off.
+  const loadJobs = useCallback(async () => {
+    try {
+      setJobs((await api.transcribe()).jobs);
+    } catch {
+      // keep the last value
+    }
+  }, []);
 
   const loadUsage = useCallback(async () => {
     try {
@@ -192,9 +203,14 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
 
   useEffect(() => {
     void loadAll();
+    void loadJobs();
     return subscribe((ev) => {
       if (ev.event === "open") {
         void loadAll();
+        void loadJobs();
+      } else if (ev.event === "jobs") {
+        const p = payload<Jobs>(ev);
+        if (p) setJobs(p);
       } else if (ev.event === "state") {
         const p = payload<{ state: WaState }>(ev);
         if (p) setStatus((s) => (s ? { ...s, state: p.state } : s));
@@ -213,7 +229,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
         void loadUsage(); // limits may have changed
       }
     });
-  }, [loadAll, loadUsage, loadNames]);
+  }, [loadAll, loadUsage, loadNames, loadJobs]);
 
   // The panel is only useful while open: refresh on focus, poll the send windows while focused.
   useEffect(() => {
@@ -250,6 +266,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
   const actionLabel = (a: string) => (i18n.exists(`audit.actions.${a}`) ? t(`audit.actions.${a}`) : a);
   const resultLabel = (r: string) => (i18n.exists(`audit.results.${r}`) ? t(`audit.results.${r}`) : r);
 
+  const jobsText = jobsLine(jobs, t);
   const kill = status?.kill ?? false;
   const state = status?.state;
 
@@ -312,6 +329,12 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
                 )}
               </VStack>
             </div>
+
+            {jobsText && (
+              <HStack>
+                <Spinner size="sm" label={jobsText} />
+              </HStack>
+            )}
 
             <Section title={t("tray.limits")}>
               {usage ? (

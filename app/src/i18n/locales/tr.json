@@ -277,9 +277,16 @@
       "connect.expire": "Bağlantı isteğinin süresi doldu",
       "oauth.register": "İstemci kaydetti",
       "oauth.token": "Erişim verildi",
-      "oauth.refresh": "Erişim yenilendi"
+      "oauth.refresh": "Erişim yenilendi",
+      "transcribe.run": "Bir mesajı yazıya döktü",
+      "get_transcript": "Yazıya dökümü okudu",
+      "transcribe": "Yazıya döküm istedi",
+      "extension.update": "Bir eklentiyi değiştirdi",
+      "extension.model_download": "Konuşma modeli indirdi",
+      "extension.test": "Yazıya dökmeyi test etti"
     },
-    "notSent": "gönderilmemiş olabilir"
+    "notSent": "gönderilmemiş olabilir",
+    "transcriptBadge": "Yazıya döküm"
   },
   "monitors": {
     "lead": "Monitör, bir projedeki yeni mesajları bekleyen bir agent'tır. 10 dakika çağrılmayan monitörler, projeyi değiştirdiğinizde veya agent'ı iptal ettiğinizde kapanır.",
@@ -358,7 +365,9 @@
     "quit": "Çık",
     "attemptShort": "gönderildiği kesin değil",
     "resumeTitle": "Gönderim sürdürülsün mü?",
-    "resumeBody": "Yazma izni olan agent'lar limitler içinde yeniden mesaj gönderebilir."
+    "resumeBody": "Yazma izni olan agent'lar limitler içinde yeniden mesaj gönderebilir.",
+    "transcribing_one": "{{count}} sesli mesaj yazıya dökülüyor…",
+    "transcribing_other": "{{count}} mesaj yazıya dökülüyor…"
   },
   "contextMenu": {
     "cut": "Kes",

@@ -277,9 +277,16 @@
       "connect.expire": "Connection request expired",
       "oauth.register": "Registered client",
       "oauth.token": "Issued access",
-      "oauth.refresh": "Refreshed access"
+      "oauth.refresh": "Refreshed access",
+      "transcribe.run": "Transcribed a message",
+      "get_transcript": "Read a transcript",
+      "transcribe": "Requested a transcript",
+      "extension.update": "Changed an extension",
+      "extension.model_download": "Downloaded a speech model",
+      "extension.test": "Tested transcription"
     },
-    "notSent": "not necessarily sent"
+    "notSent": "not necessarily sent",
+    "transcriptBadge": "Transcript"
   },
   "monitors": {
     "lead": "A monitor is an agent waiting for new messages in one project. Monitors close after 10 minutes without a call, and when you change the project or revoke the agent.",
@@ -358,7 +365,9 @@
     "quit": "Quit",
     "attemptShort": "not necessarily sent",
     "resumeTitle": "Resume sending?",
-    "resumeBody": "Agents with write access can send messages again, within the limits."
+    "resumeBody": "Agents with write access can send messages again, within the limits.",
+    "transcribing_one": "Transcribing {{count}} voice message…",
+    "transcribing_other": "Transcribing {{count}} messages…"
   },
   "contextMenu": {
     "cut": "Cut",
