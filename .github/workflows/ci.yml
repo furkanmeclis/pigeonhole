@@ -24,8 +24,8 @@ jobs:
       # cgo: internal/keychain uses the Security framework (stdio bridge refresh token).
       CGO_ENABLED: "1"
       MACOSX_DEPLOYMENT_TARGET: "13.0"
-      # The runner's login keychain is not interactive; the round-trip test runs locally.
-      PIGEONHOLE_SKIP_KEYCHAIN_TEST: "1"
+      # The login Keychain round-trip test is opt-in (PIGEONHOLE_KEYCHAIN_TEST=1) and not run
+      # here: the runner's login keychain is not interactive.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -11,11 +11,12 @@ import (
 )
 
 // TestSystem_RoundTrip writes, reads and deletes a throwaway item under a test-only service
-// name in the login Keychain. It never touches Service or any other app item. Skipped with
-// PIGEONHOLE_SKIP_KEYCHAIN_TEST=1 (e.g. a locked keychain on CI).
+// name in the login Keychain. It never touches Service or any other app item. Opt-in: it
+// runs only with PIGEONHOLE_KEYCHAIN_TEST=1, since it may make macOS ask for Keychain access
+// and a CI runner's login keychain is not interactive.
 func TestSystem_RoundTrip(t *testing.T) {
-	if os.Getenv("PIGEONHOLE_SKIP_KEYCHAIN_TEST") == "1" {
-		t.Skip("PIGEONHOLE_SKIP_KEYCHAIN_TEST=1")
+	if os.Getenv("PIGEONHOLE_KEYCHAIN_TEST") != "1" {
+		t.Skip("set PIGEONHOLE_KEYCHAIN_TEST=1 to run the login Keychain round trip")
 	}
 	var b [8]byte
 	_, _ = rand.Read(b[:])
