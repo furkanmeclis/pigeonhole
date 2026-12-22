@@ -211,7 +211,7 @@ export default function App() {
               </LayoutHeader>
             }
             content={
-              <LayoutContent role="main" padding={4}>
+              <LayoutContent role="main" padding={4} className="ph-main">
                 <VStack gap={4}>
                   {status.kill && (
                     <Banner

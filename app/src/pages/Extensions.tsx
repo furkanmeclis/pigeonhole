@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { open as openFile } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
-import { Grid } from "@astryxdesign/core/Grid";
 import { Card } from "@astryxdesign/core/Card";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Heading, Text } from "@astryxdesign/core/Text";
@@ -35,6 +34,7 @@ import { payload, subscribe } from "../events";
 import { Snippet } from "../components/common";
 import { errorText } from "../util";
 import { PageSkeleton } from "../ui/PageSkeleton";
+import { Section as UISection } from "../ui/Section";
 import { checklist, formatBytes, LANGUAGES, missingFromError, modelLabelKey, validLanguage } from "./Extensions.logic";
 
 const BREW_URL = "https://brew.sh";
@@ -59,19 +59,9 @@ function toDraft(c: TranscribeConfig): Draft {
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <Grid columns={{ minWidth: 300, max: 2 }} gap={8}>
-      <VStack gap={1}>
-        <Heading level={3} accessibilityLevel={2}>
-          {title}
-        </Heading>
-        {hint && (
-          <Text type="supporting" color="secondary">
-            {hint}
-          </Text>
-        )}
-      </VStack>
-      <VStack gap={3}>{children}</VStack>
-    </Grid>
+    <UISection title={title} hint={hint} gap={3}>
+      {children}
+    </UISection>
   );
 }
 

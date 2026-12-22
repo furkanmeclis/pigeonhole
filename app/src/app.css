@@ -10,6 +10,44 @@ body {
   color: var(--color-text-primary);
 }
 
+/* Main pane (App.tsx): scrolls vertically inside the window, never sideways. Nothing on a page
+   may be wider than the pane; wide tables scroll inside their own card. */
+.ph-main {
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Form controls never grow past their column; long option labels truncate inside them. */
+.ph-main .astryx-field,
+.ph-main .astryx-selector {
+  max-width: 100%;
+  min-width: 0;
+}
+.ph-main .astryx-selector button {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Page sections (src/ui/Section): two columns when the pane has room, one otherwise. */
+.ph-section-wrap {
+  container-type: inline-size;
+}
+.ph-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-3) var(--spacing-8);
+}
+.ph-section > * {
+  min-width: 0;
+}
+@container (min-width: 640px) {
+  .ph-section {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
 /* Code snippets: wrap long tokens and URLs anywhere instead of clipping at the right edge. */
 .ph-snippet pre,
 .ph-snippet code {
