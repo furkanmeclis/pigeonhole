@@ -1,0 +1,11 @@
+{
+  "systeminfo": "fake",
+  "model": {"type": "base"},
+  "params": {"model": "ggml-base.bin", "language": "auto", "translate": false},
+  "result": {"language": "en"},
+  "transcription": [
+    {"timestamps": {"from": "00:00:01,500", "to": "00:00:04,000"}, "offsets": {"from": 1500, "to": 4000}, "text": "  Hello there.  "},
+    {"timestamps": {"from": "00:00:04,000", "to": "00:00:04,200"}, "offsets": {"from": 4000, "to": 4200}, "text": "   "},
+    {"timestamps": {"from": "00:00:04,200", "to": "00:00:07,800"}, "offsets": {"from": 4200, "to": 7800}, "text": " How are you?"}
+  ]
+}
