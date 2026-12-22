@@ -37,7 +37,7 @@ func TestOpen_PragmasAndMigrate(t *testing.T) {
 	if err := db.R.QueryRow(`PRAGMA foreign_keys`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("reader foreign_keys=%d err=%v", n, err)
 	}
-	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&n); err != nil || n != 4 {
+	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&n); err != nil || n != 5 {
 		t.Fatalf("schema_version=%d err=%v", n, err)
 	}
 	for _, f := range []string{p, p + "-wal", p + "-shm"} {
@@ -77,7 +77,8 @@ func TestOpen_BackupBeforeMigrate(t *testing.T) {
 		"migrations/002_audit_no_replace.sql": {Data: mustRead(t, old, "migrations/002_audit_no_replace.sql")},
 		"migrations/003_oauth.sql":            {Data: mustRead(t, old, "migrations/003_oauth.sql")},
 		"migrations/004_oauth_reuse.sql":      {Data: mustRead(t, old, "migrations/004_oauth_reuse.sql")},
-		"migrations/005_fake.sql":             {Data: []byte(`CREATE TABLE fake(x INTEGER);`)},
+		"migrations/005_transcripts.sql":      {Data: mustRead(t, old, "migrations/005_transcripts.sql")},
+		"migrations/006_fake.sql":             {Data: []byte(`CREATE TABLE fake(x INTEGER);`)},
 	}
 	t.Cleanup(func() { migrationFS = old })
 	db, err = Open(context.Background(), p)
@@ -90,7 +91,7 @@ func TestOpen_BackupBeforeMigrate(t *testing.T) {
 		t.Fatalf("want 1 backup, got %d", len(es))
 	}
 	var v int
-	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 5 {
+	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 6 {
 		t.Fatalf("version=%d err=%v", v, err)
 	}
 }

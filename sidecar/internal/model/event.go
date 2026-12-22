@@ -22,6 +22,48 @@ type Event struct {
 	Reaction   *Reaction `json:"reaction,omitempty"`
 	Edited     bool      `json:"edited,omitempty"`
 	Revoked    bool      `json:"revoked,omitempty"`
+
+	// Processing and Transcript are only set by the transcription extension. Both are nil
+	// (and omitted from JSON) when it is off, so events keep their 0.0.1 shape.
+	Processing *Processing `json:"processing,omitempty"`
+	Transcript *Transcript `json:"transcript,omitempty"`
+}
+
+// Processing tells an agent that an extension is still working on the message.
+type Processing struct {
+	Status string `json:"status"` // "pending"
+	Kind   string `json:"kind"`   // "transcript"
+	Note   string `json:"note"`
+}
+
+// Segment is one timed piece of a video transcript (seconds from the start).
+type Segment struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Lang  string  `json:"lang"`
+	Text  string  `json:"text"`
+}
+
+// Keyframe is a still image taken from a video at AtS seconds; Index is 1-based.
+type Keyframe struct {
+	Index int     `json:"index"`
+	AtS   float64 `json:"at_s"`
+}
+
+// Transcript is the result of transcribing a voice, audio or video message.
+//
+// Status is done, failed or cancelled. Error (failed/cancelled only) is one of:
+// tool_missing, model_missing, timeout, decode_error, too_long, download_failed,
+// interrupted, cancelled, busy.
+type Transcript struct {
+	Status    string     `json:"status"`
+	Text      string     `json:"text,omitempty"`
+	Segments  []Segment  `json:"segments,omitempty"`
+	Languages []string   `json:"languages,omitempty"`
+	Model     string     `json:"model,omitempty"`
+	DurationS float64    `json:"duration_s,omitempty"`
+	Keyframes []Keyframe `json:"keyframes,omitempty"`
+	Error     string     `json:"error,omitempty"`
 }
 
 // Media describes an attachment. Path is a local absolute path and never serialized.

@@ -109,7 +109,7 @@ func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
 	if err != nil {
 		return err
 	}
-	var files []string
+	var files, dirs []string
 	if ev.Type == "edit" {
 		_, err = tx.ExecContext(ctx, `UPDATE messages SET text=?, edited=1,
 			media_caption=CASE WHEN media_kind!='' THEN ? ELSE media_caption END
@@ -117,6 +117,13 @@ func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
 	} else {
 		files, err = collectPaths(ctx, tx, `SELECT media_path FROM messages WHERE chat_jid=? AND id=? AND media_path!=''`, ev.Chat, ev.ID)
 		if err != nil {
+			return err
+		}
+		dirs, err = collectPaths(ctx, tx, `SELECT keyframe_dir FROM transcripts WHERE chat_jid=? AND id=? AND keyframe_dir!=''`, ev.Chat, ev.ID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM transcripts WHERE chat_jid=? AND id=?`, ev.Chat, ev.ID); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE messages SET revoked=1, text='', media_caption='', media_path='', raw_media_key=NULL
@@ -128,7 +135,7 @@ func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return d.removeFiles(files)
+	return errors.Join(d.removeFiles(files), d.removeDirs(dirs))
 }
 
 // History returns up to limit messages of chat strictly older than before (zero = no bound),
@@ -166,6 +173,9 @@ func (d *DB) History(ctx context.Context, chat string, before time.Time, limit i
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
+	}
+	if err := d.attachTranscripts(ctx, out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -211,7 +221,14 @@ func (d *DB) MessageByID(ctx context.Context, id string) (model.Event, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Event{}, ErrNotFound
 	}
-	return e, err
+	if err != nil {
+		return model.Event{}, err
+	}
+	evs := []model.Event{e}
+	if err := d.attachTranscripts(ctx, evs); err != nil {
+		return model.Event{}, err
+	}
+	return evs[0], nil
 }
 
 // SetMediaPath records the local path of a downloaded media file for (chat, id).
@@ -262,6 +279,12 @@ func (d *DB) Retain(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	dirs, err := collectPaths(ctx, tx, `SELECT t.keyframe_dir FROM transcripts t JOIN messages m ON m.chat_jid=t.chat_jid AND m.id=t.id
+		WHERE m.ts<? AND t.keyframe_dir!=''`, msgCut)
+	if err != nil {
+		return err
+	}
+	// transcripts rows go with their messages (FOREIGN KEY ... ON DELETE CASCADE)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE ts<?`, msgCut); err != nil {
 		return err
 	}
@@ -278,7 +301,7 @@ func (d *DB) Retain(ctx context.Context, now time.Time) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return d.removeFiles(files)
+	return errors.Join(d.removeFiles(files), d.removeDirs(dirs))
 }
 
 func chatPlaceholders(chats []string) (string, []any) {
@@ -356,6 +379,9 @@ func (d *DB) newestAscending(ctx context.Context, q string, args []any, limit in
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
+	}
+	if err := d.attachTranscripts(ctx, out); err != nil {
+		return nil, false, err
 	}
 	return out, more, nil
 }

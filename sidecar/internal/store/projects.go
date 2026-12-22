@@ -143,13 +143,17 @@ func (d *DB) RemoveMember(ctx context.Context, projectID, jid string) (orphaned 
 	if err != nil {
 		return false, err
 	}
+	dirs, err := collectPaths(ctx, tx, `SELECT keyframe_dir FROM transcripts WHERE chat_jid=? AND keyframe_dir!=''`, jid)
+	if err != nil {
+		return false, err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE chat_jid=?`, jid); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
-	return true, d.removeFiles(paths)
+	return true, errors.Join(d.removeFiles(paths), d.removeDirs(dirs))
 }
 
 // MembershipIndex maps jid -> sorted ids of non-archived projects containing it.
