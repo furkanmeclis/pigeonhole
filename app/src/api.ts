@@ -18,6 +18,15 @@ export type WaState = "connected" | "connecting" | "waiting_qr" | "disconnected"
  */
 export const DEMO = import.meta.env.VITE_DEMO === "1";
 
+/**
+ * Appears in the bundle only when DEMO is on (it sits behind DEMO checks that the minifier
+ * removes otherwise). The release workflow fails if any built asset contains it.
+ */
+export const DEMO_MARKER = "pigeonhole-demo-build";
+
+/** The token every demo agent shows: clearly fake, so screenshots never carry a real one. */
+export const DEMO_TOKEN = DEMO ? `wag_DEMO_not_a_real_token_0000000000000000` : "";
+
 export interface Status {
   state: WaState;
   phone: string;
@@ -183,10 +192,26 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
     resetControlInfo();
     return request<T>(method, path, body, true);
   }
-  const text = await resp.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!resp.ok) {
-    throw new ApiError(resp.status, (data && typeof data.error === "string" && data.error) || resp.statusText);
+  return parseResponse<T>(resp.status, resp.ok, resp.statusText, await resp.text());
+}
+
+/**
+ * Decodes a control API reply. A body that is not JSON (a proxy page, a panic message) becomes
+ * an ApiError carrying the status and the start of the text instead of a SyntaxError.
+ */
+export function parseResponse<T>(status: number, ok: boolean, statusText: string, text: string): T {
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      const snippet = text.trim().slice(0, 120);
+      throw new ApiError(status, `HTTP ${status}${snippet ? `: ${snippet}` : ""}`);
+    }
+  }
+  if (!ok) {
+    const err = data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string" ? (data as { error: string }).error : "";
+    throw new ApiError(status, err || statusText || `HTTP ${status}`);
   }
   return data as T;
 }

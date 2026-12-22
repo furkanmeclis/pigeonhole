@@ -148,11 +148,12 @@ export default function Agents() {
         }}
       />
 
-      <Dialog isOpen={token !== null} onOpenChange={(o) => !o && setToken(null)} purpose="form" width={780}>
+      {/* Shown once: no Escape, backdrop or close button. Only "I saved the token" closes it. */}
+      <Dialog isOpen={token !== null} onOpenChange={() => {}} purpose="required" width={780}>
         <VStack gap={3}>
-          <DialogHeader title={t("agents.token.title", { name: token?.name ?? "" })} onOpenChange={(o) => !o && setToken(null)} />
+          <DialogHeader title={t("agents.token.title", { name: token?.name ?? "" })} />
           {/* The window can be short: the snippets scroll, the button stays in view. */}
-          <VStack isScrollable height="min(520px, calc(100vh - 330px))" aria-label={t("agents.token.label")}>
+          <VStack isScrollable height="min(560px, calc(100vh - 290px))" aria-label={t("agents.token.label")}>
             {token && <AgentToken token={token.token} />}
           </VStack>
           <HStack hAlign="end">

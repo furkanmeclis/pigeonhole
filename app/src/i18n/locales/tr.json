@@ -148,6 +148,7 @@
     "noMembersBody": "Numarayla bir kişi ekleyin ya da bir grup seçin. Siz ekleyene kadar agent'lar hiçbir şey görmez.",
     "removeTitle": "{{name}} çıkarılsın mı?",
     "removeOrphaned": "Bu sohbet başka hiçbir projede yok; bu yüzden kayıtlı mesajları ve medyası bu Mac'ten silinecek. Agent'lar erişimi kaybeder.",
+    "orphanDeleted": "Kaldırıldı. Kayıtlı mesajları ve medyası bu Mac'ten silindi.",
     "removeShared": "Bu sohbet başka projelerde kalıyor; kayıtlı mesajları korunur. Bu projenin agent'ları erişimi kaybeder.",
     "addContact": "Kişi ekle",
     "phone": "Telefon numarası",

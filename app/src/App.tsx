@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ComponentType } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Layout, LayoutContent, LayoutHeader, LayoutPanel, HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
@@ -14,12 +14,14 @@ import { api, type Status, type WaState } from "./api";
 import { payload, subscribe } from "./events";
 import { ConnectionDot } from "./components/common";
 import Onboarding, { onboardingDone } from "./pages/Onboarding";
-import Connection from "./pages/Connection";
-import Projects from "./pages/Projects";
-import Agents from "./pages/Agents";
-import Audit from "./pages/Audit";
-import Monitors from "./pages/Monitors";
-import Settings from "./pages/Settings";
+
+// Pages load on first visit; this keeps the startup chunk small.
+const Connection = lazy(() => import("./pages/Connection"));
+const Projects = lazy(() => import("./pages/Projects"));
+const Agents = lazy(() => import("./pages/Agents"));
+const Audit = lazy(() => import("./pages/Audit"));
+const Monitors = lazy(() => import("./pages/Monitors"));
+const Settings = lazy(() => import("./pages/Settings"));
 
 export type Page = "connection" | "projects" | "agents" | "audit" | "monitors" | "settings";
 
@@ -208,7 +210,9 @@ export default function App() {
                       endContent={<Button label={t("app.openConnection")} onClick={() => go("connection")} />}
                     />
                   )}
-                  <PageComponent />
+                  <Suspense fallback={<Spinner size="lg" label={t("common.loading")} />}>
+                    <PageComponent />
+                  </Suspense>
                 </VStack>
               </LayoutContent>
             }

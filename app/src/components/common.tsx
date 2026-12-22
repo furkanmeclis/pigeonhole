@@ -13,7 +13,7 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Check, Copy } from "lucide-react";
 
-import { DEMO, stream, type WaState } from "../api";
+import { DEMO, DEMO_MARKER, stream, type WaState } from "../api";
 import { payload } from "../events";
 import { errorText } from "../util";
 
@@ -45,17 +45,22 @@ export function CopyButton({ text, label, size = "sm" }: { text: string; label: 
 }
 
 /** A code snippet with our own copy button (the clipboard plugin works in the bundled webview). */
-export function Snippet({ code, title, copyLabel }: { code: string; title: string; copyLabel: string }) {
+export function Snippet({ code, title, copyLabel, size = "md" }: { code: string; title: string; copyLabel: string; size?: "sm" | "md" }) {
+  // ph-snippet (app.css) lets long unbroken runs such as tokens wrap instead of running off
+  // the right edge.
   return (
-    <CodeBlock
-      code={code}
-      title={title}
-      hasLanguageLabel={false}
-      hasCopyButton={false}
-      isWrapped
-      width="100%"
-      endContent={<CopyButton text={code} label={copyLabel} />}
-    />
+    <div className="ph-snippet">
+      <CodeBlock
+        code={code}
+        title={title}
+        hasLanguageLabel={false}
+        hasCopyButton={false}
+        isWrapped
+        size={size}
+        width="100%"
+        endContent={<CopyButton text={code} label={copyLabel} />}
+      />
+    </div>
   );
 }
 
@@ -87,7 +92,7 @@ export function ConnectionDot({ state }: { state: WaState | undefined }) {
 }
 
 // Screenshot builds (VITE_DEMO=1) show a fixed placeholder code instead of contacting WhatsApp.
-const DEMO_QR = DEMO ? "pigeonhole-demo: this is not a WhatsApp pairing code" : undefined;
+const DEMO_QR = DEMO ? `${DEMO_MARKER}: this is not a WhatsApp pairing code` : undefined;
 
 /**
  * Streams pairing QR codes from /api/qr and renders the current one. Dark on light whatever

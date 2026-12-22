@@ -9,3 +9,10 @@ body {
   background: var(--color-background-body);
   color: var(--color-text-primary);
 }
+
+/* Code snippets: wrap long tokens and URLs anywhere instead of clipping at the right edge. */
+.ph-snippet pre,
+.ph-snippet code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

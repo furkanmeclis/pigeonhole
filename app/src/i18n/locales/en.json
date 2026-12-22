@@ -148,6 +148,7 @@
     "noMembersBody": "Add a contact by number or pick a group. Agents see nothing until you do.",
     "removeTitle": "Remove {{name}}?",
     "removeOrphaned": "This chat is not in any other project, so its stored messages and media will be deleted from this Mac. Agents lose access to it.",
+    "orphanDeleted": "Removed. Its stored messages and media were deleted from this Mac.",
     "removeShared": "This chat stays in other projects, so its stored messages are kept. Agents of this project lose access to it.",
     "addContact": "Add a contact",
     "phone": "Phone number",

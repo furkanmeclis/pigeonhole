@@ -261,7 +261,8 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
         onAction={async () => {
           if (!removing) return;
           try {
-            await api.removeMember(project.id, removing.jid);
+            const r = await api.removeMember(project.id, removing.jid);
+            if (r.orphaned_deleted) toast({ body: t("projects.orphanDeleted"), type: "info" });
             await reload();
           } catch (e) {
             fail(e);
