@@ -20,6 +20,11 @@ import { usePrefs } from "../prefs";
 import { errorText, formatTime } from "../util";
 import { ACTIONS, isTranscriptAction, resultVariant } from "./Audit.actions";
 import { ExportMenu } from "../components/ExportMenu";
+import { Icon } from "@astryxdesign/core/Icon";
+import { ScrollText } from "lucide-react";
+import { actionIcon, resultIcon } from "../ui/icons";
+import { ToneIcon } from "../ui/ToneIcon";
+import { PageSkeleton } from "../ui/PageSkeleton";
 import { auditCSV, auditJSON } from "../export";
 
 const PAGE = 100;
@@ -172,17 +177,20 @@ export default function Audit() {
               header: t("audit.action"),
               // Agent-provided text (hello client/purpose) is rendered as plain text, never HTML.
               renderCell: (e: AuditEntry) => (
-                <VStack gap={0.5}>
-                  <HStack gap={1.5} vAlign="center">
-                    <Text>{actionLabel(e.action)}</Text>
-                    {isTranscriptAction(e.action) && <Badge label={t("audit.transcriptBadge")} variant="info" />}
-                  </HStack>
-                  {e.detail && (
-                    <Text type="supporting" color="secondary" wordBreak="break-word">
-                      {e.detail}
-                    </Text>
-                  )}
-                </VStack>
+                <HStack gap={2} vAlign="start">
+                  <ToneIcon icon={actionIcon(e.action).icon} tone={actionIcon(e.action).tone} />
+                  <VStack gap={0.5}>
+                    <HStack gap={1.5} vAlign="center">
+                      <Text>{actionLabel(e.action)}</Text>
+                      {isTranscriptAction(e.action) && <Badge label={t("audit.transcriptBadge")} variant="info" />}
+                    </HStack>
+                    {e.detail && (
+                      <Text type="supporting" color="secondary" wordBreak="break-word">
+                        {e.detail}
+                      </Text>
+                    )}
+                  </VStack>
+                </HStack>
               ),
             },
             {
@@ -203,18 +211,24 @@ export default function Audit() {
                 e.result === "attempt" ? (
                   <Tooltip content={t("audit.attemptHint")}>
                     <VStack gap={0.5} hAlign="start">
-                      <Badge label={t("audit.results.attempt")} variant="info" />
+                      <Badge label={t("audit.results.attempt")} variant="info" icon={<Icon icon={resultIcon("attempt").icon} size="xsm" />} />
                       <Text type="supporting" color="secondary">
                         {t("audit.notSent")}
                       </Text>
                     </VStack>
                   </Tooltip>
                 ) : (
-                  <Badge label={i18n.exists(`audit.results.${e.result}`) ? t(`audit.results.${e.result}`) : e.result} variant={resultVariant(e.result)} />
+                  <Badge label={resultLabel(e.result)} variant={resultVariant(e.result)} icon={<Icon icon={resultIcon(e.result).icon} size="xsm" />} />
                 ),
             },
           ]}
-          emptyState={<EmptyState title={rows ? t("audit.emptyTitle") : t("common.loading")} description={rows ? t("audit.emptyBody") : undefined} isCompact />}
+          emptyState={
+            rows ? (
+              <EmptyState icon={<ToneIcon icon={ScrollText} tone="secondary" size="lg" />} title={t("audit.emptyTitle")} description={t("audit.emptyBody")} />
+            ) : (
+              <PageSkeleton rows={6} />
+            )
+          }
         />
       </Card>
       {more && (

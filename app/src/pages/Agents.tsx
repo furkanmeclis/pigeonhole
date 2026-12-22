@@ -18,11 +18,11 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
-import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Plus, KeyRound, Timer, TimerOff } from "lucide-react";
 
 import { api, controlInfo, type Agent, type Project, type Report } from "../api";
+import { PageSkeleton } from "../ui/PageSkeleton";
 import { Sparkline } from "../ui/charts";
 import { subscribe } from "../events";
 import { usePrefs } from "../prefs";
@@ -79,7 +79,7 @@ export default function Agents() {
     });
   }, [load]);
 
-  if (!agents) return <Spinner size="lg" />;
+  if (!agents) return <PageSkeleton />;
   const pname = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
   const trend = (name: string) => week?.agents.find((a) => a.name === name);
   const day = (start: string) => new Intl.DateTimeFormat(lang, { weekday: "short", day: "numeric", month: "short" }).format(new Date(start));

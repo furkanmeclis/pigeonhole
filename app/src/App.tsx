@@ -17,6 +17,8 @@ import { ConnectionDot } from "./components/common";
 import { ConnectRequestCards } from "./components/ConnectRequests";
 import { useConnectRequests } from "./connect";
 import Onboarding, { onboardingDone } from "./pages/Onboarding";
+import { ToneIcon } from "./ui/ToneIcon";
+import { PageSkeleton } from "./ui/PageSkeleton";
 
 // Pages load on first visit; this keeps the startup chunk small.
 const Connection = lazy(() => import("./pages/Connection"));
@@ -55,6 +57,8 @@ const NAV: { page: Page; icon: ComponentType }[] = [
   { page: "settings", icon: Settings2 },
   { page: "extensions", icon: Puzzle },
 ];
+
+const NAV_ICON = Object.fromEntries(NAV.map((n) => [n.page, n.icon])) as Record<Page, ComponentType>;
 
 const PAGES: Record<Page, ComponentType> = {
   connection: Connection,
@@ -195,13 +199,14 @@ export default function App() {
             height="fill"
             header={
               <LayoutHeader hasDivider padding={3}>
-                <HStack vAlign="center" gap={2}>
-                  <StackItem size="fill">
+                <HStack vAlign="center" gap={3}>
+                  <ToneIcon icon={NAV_ICON[page]} tone="accent" size="md" />
+                  <VStack gap={0}>
                     <Heading level={1}>{t(`nav.${page}`)}</Heading>
-                  </StackItem>
-                  <Text type="supporting" color="secondary">
-                    {t(`pageHint.${page}`)}
-                  </Text>
+                    <Text type="supporting" color="secondary">
+                      {t(`pageHint.${page}`)}
+                    </Text>
+                  </VStack>
                 </HStack>
               </LayoutHeader>
             }
@@ -236,7 +241,7 @@ export default function App() {
                   )}
                   {/* Agents lists pending requests itself. */}
                   {page !== "agents" && <ConnectRequestCards requests={requests} />}
-                  <Suspense fallback={<Spinner size="lg" label={t("common.loading")} />}>
+                  <Suspense fallback={<PageSkeleton />}>
                     <PageComponent />
                   </Suspense>
                 </VStack>

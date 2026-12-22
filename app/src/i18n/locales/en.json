@@ -519,7 +519,6 @@
     "allActivity": "All activity",
     "open": "Open Pigeonhole",
     "quit": "Quit",
-    "attemptShort": "not necessarily sent",
     "resumeTitle": "Resume sending?",
     "resumeBody": "Agents with write access can send messages again, within the limits.",
     "transcribing_one": "Transcribing {{count}} voice message…",

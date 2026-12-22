@@ -21,6 +21,14 @@ export const pigeonholeTheme = defineTheme({
         boxShadow: "inset 3px 0 0 var(--color-accent)",
       },
     },
+    // Status badges sit on soft tints, so a long list of "OK" rows stays calm; the solid
+    // brand fills are kept for buttons and bars.
+    badge: {
+      "variant:success": { backgroundColor: "var(--color-success-muted)", color: "var(--color-on-success-muted)" },
+      "variant:info": { backgroundColor: "var(--color-info-muted)", color: "var(--color-on-info-muted)" },
+      "variant:warning": { backgroundColor: "var(--color-warning-muted)", color: "var(--color-on-warning-muted)" },
+      "variant:error": { backgroundColor: "var(--color-error-muted)", color: "var(--color-on-error-muted)" },
+    },
     // Danger buttons (kill switch, remove, revoke) read as coral, not gray.
     button: {
       "variant:destructive": {

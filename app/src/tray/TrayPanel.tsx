@@ -28,6 +28,9 @@ import { useConnectRequests } from "../connect";
 import { resultVariant } from "../pages/Audit.actions";
 import { activeAgents, prependRecent } from "./quota";
 import { UsageBar } from "../ui/charts";
+import { actionIcon, resultIcon } from "../ui/icons";
+
+const TONE_COLOR = { accent: "accent", success: "success", warning: "warning", error: "error", secondary: "secondary" } as const;
 
 const RECENT = 8;
 const USAGE_POLL_MS = 5000;
@@ -384,7 +387,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
 
             {quietText && (
               <HStack gap={1.5} vAlign="center">
-                <Icon icon={Moon} size="sm" />
+                <Icon icon={Moon} size="sm" color="warning" />
                 <StackItem size="fill">
                   <Text weight="medium">{quietText}</Text>
                 </StackItem>
@@ -394,7 +397,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
 
             {todayText && (
               <HStack gap={1.5} vAlign="center">
-                <Icon icon={ChartColumn} size="sm" />
+                <Icon icon={ChartColumn} size="sm" color="accent" />
                 <Text type="supporting">{todayText}</Text>
               </HStack>
             )}
@@ -461,6 +464,9 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
                           {shortTime(e.ts, lang)}
                         </Text>
                       </span>
+                      <span className="tray-fixed tray-row-icon">
+                        <Icon icon={actionIcon(e.action).icon} size="sm" color={TONE_COLOR[actionIcon(e.action).tone]} />
+                      </span>
                       <StackItem size="fill">
                         <Text maxLines={1}>
                           {actorLabel(e.actor)} · {actionLabel(e.action)}
@@ -471,12 +477,13 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
                         // Same meaning as on the Audit page: the send was tried, delivery is unknown.
                         <Tooltip content={t("audit.attemptHint")}>
                           <span className="tray-fixed tray-attempt">
-                            <Text type="supporting" color="secondary">
-                              {t("tray.attemptShort")}
-                            </Text>
                             <Badge label={t("audit.results.attempt")} variant="info" />
                           </span>
                         </Tooltip>
+                      ) : e.result === "ok" ? (
+                        <span className="tray-fixed">
+                          <Icon icon={resultIcon("ok").icon} size="sm" color="success" label={resultLabel(e.result)} />
+                        </span>
                       ) : (
                         <span className="tray-fixed">
                           <Badge label={resultLabel(e.result)} variant={resultVariant(e.result)} />

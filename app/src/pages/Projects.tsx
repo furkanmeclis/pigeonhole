@@ -21,6 +21,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Archive, ArchiveRestore, FolderKanban, Plus, Trash2, UserPlus, UsersRound } from "lucide-react";
 
 import { api, type Agent, type CheckedNumber, type Group, type Member, type Project } from "../api";
+import { PageSkeleton } from "../ui/PageSkeleton";
 import { subscribe } from "../events";
 import { useApp } from "../App";
 import { errorText, formatPhone } from "../util";
@@ -52,7 +53,7 @@ export default function Projects() {
     });
   }, [load]);
 
-  if (!projects) return <Spinner size="lg" />;
+  if (!projects) return <PageSkeleton />;
 
   const visible = projects.filter((p) => showArchived || !p.archived || p.id === selected);
   const project = projects.find((p) => p.id === selected) ?? null;

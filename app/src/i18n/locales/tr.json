@@ -519,7 +519,6 @@
     "allActivity": "Tüm etkinlik",
     "open": "Pigeonhole'u aç",
     "quit": "Çık",
-    "attemptShort": "gönderildiği kesin değil",
     "resumeTitle": "Gönderim sürdürülsün mü?",
     "resumeBody": "Yazma izni olan agent'lar limitler içinde yeniden mesaj gönderebilir.",
     "transcribing_one": "{{count}} sesli mesaj yazıya dökülüyor…",

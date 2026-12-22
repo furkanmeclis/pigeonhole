@@ -29,6 +29,7 @@ import {
 import { useApp } from "../App";
 import { setAuditPrefilter, type AuditPrefilter } from "../auditFilter";
 import { api, type Project, type Report as ReportData, type ReportAgent, type ReportBucket, type ReportChat, type ReportRangeName } from "../api";
+import { PageSkeleton } from "../ui/PageSkeleton";
 import { BarChart, Sparkline, StackedBar, type Series } from "../ui/charts";
 import { ToneIcon } from "../ui/ToneIcon";
 import type { Tone } from "../ui/icons";
@@ -102,7 +103,7 @@ export default function Report() {
     go("audit");
   };
 
-  if (!rep) return <Spinner size="lg" />;
+  if (!rep) return <PageSkeleton cards={9} rows={3} />;
   const tot = rep.totals;
   const cards: SummaryCard[] = [
     { key: "agents", icon: Bot, tone: "accent", value: tot.agents },

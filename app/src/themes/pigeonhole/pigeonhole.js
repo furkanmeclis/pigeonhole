@@ -453,6 +453,22 @@ export const pigeonholeTheme = {
       "variant:gray": {
         "backgroundColor": "var(--color-background-gray)",
         "color": "var(--color-text-gray)"
+      },
+      "variant:success": {
+        "backgroundColor": "var(--color-success-muted)",
+        "color": "var(--color-on-success-muted)"
+      },
+      "variant:info": {
+        "backgroundColor": "var(--color-info-muted)",
+        "color": "var(--color-on-info-muted)"
+      },
+      "variant:warning": {
+        "backgroundColor": "var(--color-warning-muted)",
+        "color": "var(--color-on-warning-muted)"
+      },
+      "variant:error": {
+        "backgroundColor": "var(--color-error-muted)",
+        "color": "var(--color-on-error-muted)"
       }
     },
     "segmented-control": {

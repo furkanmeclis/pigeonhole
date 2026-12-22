@@ -72,6 +72,9 @@ html.tray body {
   grid-template-columns: 1fr 1fr;
   gap: 10px 14px;
 }
+.tray-row-icon {
+  display: inline-flex;
+}
 .tray-attempt {
   display: inline-flex;
   align-items: center;
