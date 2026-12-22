@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -242,5 +243,107 @@ func TestDetect_Kinds(t *testing.T) {
 	}
 	if _, m := Detect([]byte{1, 2, 3, 0, 0, 9}, "a.csv"); !strings.HasPrefix(m, "text/csv") {
 		t.Errorf("csv ext refine: %q", m)
+	}
+}
+
+func TestResolve_HardLinkRejected(t *testing.T) {
+	root, outbox := setup(t)
+	write(t, filepath.Join(root, "secret"), "s")
+	if err := os.Link(filepath.Join(root, "secret"), filepath.Join(outbox, "h")); err != nil {
+		t.Skip("hardlink unsupported:", err)
+	}
+	if _, err := Resolve(outbox, "h"); !errors.Is(err, ErrHardLink) {
+		t.Fatalf("got %v", err)
+	}
+	if f, _, err := Open(outbox, "h"); !errors.Is(err, ErrHardLink) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatalf("open got %v", err)
+	}
+}
+
+func TestOpen_RejectsOutsideFIFOOversize(t *testing.T) {
+	root, outbox := setup(t)
+	write(t, filepath.Join(root, "secret"), "s")
+	if f, _, err := Open(outbox, filepath.Join(root, "secret")); !errors.Is(err, ErrOutsideOutbox) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatalf("outside: %v", err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(outbox, "fifo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if f, _, err := Open(outbox, "fifo"); !errors.Is(err, ErrNotRegular) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatalf("fifo: %v", err)
+	}
+	fh, _ := os.Create(filepath.Join(outbox, "big"))
+	fh.Truncate(MaxBytes + 1)
+	fh.Close()
+	if f, _, err := Open(outbox, "big"); !errors.Is(err, ErrTooLarge) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatalf("big: %v", err)
+	}
+}
+
+func TestResolve_NULAndTilde(t *testing.T) {
+	_, outbox := setup(t)
+	if _, err := Resolve(outbox, "a\x00b"); err == nil {
+		t.Fatal("NUL accepted")
+	}
+	if _, err := Resolve(outbox, "~/x"); err == nil {
+		t.Fatal("~ accepted")
+	}
+}
+
+func TestResolve_OutboxIsSymlinkAndRelative(t *testing.T) {
+	root, outbox := setup(t)
+	write(t, filepath.Join(outbox, "a"), "x")
+	link := filepath.Join(root, "ob-link")
+	if err := os.Symlink(outbox, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve(link, "a"); err != nil {
+		t.Fatalf("symlinked outbox: %v", err)
+	}
+	wd, _ := os.Getwd()
+	defer os.Chdir(wd)
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve("outbox", "a"); err != nil {
+		t.Fatalf("relative outbox: %v", err)
+	}
+	if f, _, err := Open("outbox", "a"); err != nil {
+		t.Fatalf("relative open: %v", err)
+	} else {
+		data, err := ReadAll(f, 1)
+		f.Close()
+		if err != nil || string(data) != "x" {
+			t.Fatalf("ReadAll %q %v", data, err)
+		}
+	}
+}
+
+func TestReadAll_Oversize(t *testing.T) {
+	f, err := os.Open("/dev/zero")
+	if err != nil {
+		t.Skip()
+	}
+	defer f.Close()
+	if _, err := ReadAll(f, 1); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDecodeInline_DataURLNoBase64(t *testing.T) {
+	if _, err := DecodeInline("data:text/plain,hello"); err == nil {
+		t.Fatal("expected error")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -22,6 +23,7 @@ var (
 	ErrNotFound      = errors.New("media: file not found")
 	ErrNotRegular    = errors.New("media: not a regular file")
 	ErrTooLarge      = errors.New("media: too large (max 16 MB)")
+	ErrHardLink      = errors.New("media: hard-linked files are not allowed")
 )
 
 // maxEncoded is the largest base64 string we even try to decode.
@@ -34,6 +36,14 @@ func Resolve(outboxDir, path string) (string, error) {
 	if path == "" {
 		return "", fmt.Errorf("%w: empty path", ErrNotFound)
 	}
+	if strings.ContainsRune(path, 0) || strings.ContainsRune(outboxDir, 0) {
+		return "", fmt.Errorf("%w: NUL byte in path", ErrNotFound)
+	}
+	outboxAbs, err := filepath.Abs(outboxDir)
+	if err != nil {
+		return "", fmt.Errorf("%w: outbox dir: %v", ErrNotFound, err)
+	}
+	outboxDir = outboxAbs
 	outboxReal, err := filepath.EvalSymlinks(outboxDir)
 	if err != nil {
 		return "", fmt.Errorf("%w: outbox dir: %v", ErrNotFound, err)
@@ -77,11 +87,29 @@ func checkInfo(st os.FileInfo) error {
 	if st.Size() > MaxBytes {
 		return ErrTooLarge
 	}
+	if sys, ok := st.Sys().(*syscall.Stat_t); ok && uint64(sys.Nlink) > 1 {
+		return ErrHardLink
+	}
 	return nil
 }
 
+// ReadAll reads the whole file, never more than MaxBytes.
+func ReadAll(f *os.File, size int64) ([]byte, error) {
+	if size > MaxBytes {
+		return nil, ErrTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxBytes {
+		return nil, ErrTooLarge
+	}
+	return data, nil
+}
+
 func openNoFollow(p string) (*os.File, error) {
-	return os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	return os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 }
 
 // Open resolves path inside outboxDir and opens it read-only with O_NOFOLLOW,
@@ -104,6 +132,10 @@ func Open(outboxDir, path string) (*os.File, int64, error) {
 	}
 	st, err := f.Stat()
 	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	if err := verifyFDPath(f, outboxDir); err != nil {
 		f.Close()
 		return nil, 0, err
 	}
