@@ -4,6 +4,7 @@ import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { Icon } from "@astryxdesign/core/Icon";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { DateRangeInput } from "@astryxdesign/core/DateRangeInput";
@@ -246,7 +247,7 @@ export default function Report() {
                   {
                     key: "trend",
                     header: t("report.agents.trend"),
-                    width: pixel(110),
+                    width: pixel(104),
                     renderCell: (a: ReportAgent) =>
                       a.series?.length > 1 ? (
                         <Sparkline
@@ -262,9 +263,11 @@ export default function Report() {
                   {
                     key: "open",
                     header: "",
-                    width: pixel(130),
+                    width: pixel(56),
                     align: "end",
-                    renderCell: (a: ReportAgent) => <Button size="sm" variant="ghost" label={t("report.showActivity")} onClick={() => activity({ actor: a.name })} />,
+                    renderCell: (a: ReportAgent) => (
+                      <IconButton size="sm" variant="ghost" label={t("report.showActivity")} icon={<Icon icon={ArrowRight} />} onClick={() => activity({ actor: a.name })} />
+                    ),
                   },
                 ]}
                 emptyState={<EmptyState icon={<ToneIcon icon={Bot} tone="secondary" size="md" />} title={t("report.agents.empty")} isCompact />}
@@ -288,9 +291,11 @@ export default function Report() {
                   {
                     key: "open",
                     header: "",
-                    width: pixel(130),
+                    width: pixel(56),
                     align: "end",
-                    renderCell: (c: ReportChat) => <Button size="sm" variant="ghost" label={t("report.showActivity")} onClick={() => activity({ target: c.chat })} />,
+                    renderCell: (c: ReportChat) => (
+                      <IconButton size="sm" variant="ghost" label={t("report.showActivity")} icon={<Icon icon={ArrowRight} />} onClick={() => activity({ target: c.chat })} />
+                    ),
                   },
                 ]}
                 emptyState={<EmptyState icon={<ToneIcon icon={MessagesSquare} tone="secondary" size="md" />} title={t("report.chats.empty")} isCompact />}
@@ -315,7 +320,7 @@ function num<T extends object>(keys: (keyof T & string)[], t: (k: string) => str
   return keys.map((k) => ({
     key: k,
     header: t(`report.col.${k}`),
-    width: pixel(90),
+    width: pixel(80),
     align: "end" as const,
     renderCell: (row: T) => <Text hasTabularNumbers>{String(row[k])}</Text>,
   }));
