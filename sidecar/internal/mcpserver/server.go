@@ -22,6 +22,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
@@ -69,6 +70,8 @@ type Deps struct {
 	AfterSend func()
 	// Transcriber is the transcription extension (*transcribe.Manager); nil = unavailable.
 	Transcriber Transcriber
+	// Redact returns the sensitive-data masking configuration (redact.Load); nil = never mask.
+	Redact func(ctx context.Context) redact.Config
 }
 
 // Transcriber queues transcriptions and tells whether the extension applies to projects.

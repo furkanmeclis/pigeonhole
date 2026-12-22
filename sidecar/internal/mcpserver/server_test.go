@@ -20,6 +20,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow/types"
 
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
@@ -259,6 +260,7 @@ func newEnv(t *testing.T) *env {
 		RevokePoll:  20 * time.Millisecond,
 		AfterSend:   func() { e.afterSends.Add(1) },
 		Transcriber: e.tx,
+		Redact:      func(ctx context.Context) redact.Config { return redact.Load(ctx, db) },
 	})
 	e.srv = httptest.NewServer(h)
 	e.srvInt = h.(*authHandler).s

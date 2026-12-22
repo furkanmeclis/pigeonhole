@@ -70,10 +70,13 @@ func (s *Server) getTranscript(c *call, in messageIn) (*mcp.CallToolResult, tran
 		return nil, transcriptOut{}, err
 	}
 	out := transcriptOut{Chat: chat.String(), MessageID: ev.ID, Status: status}
+	mk := s.newMasker(c)
 	if status != "none" && status != "pending" {
+		t = mk.transcript(ev.Chat, t)
 		out.Transcript = &t
 	}
 	c.note("status=%s", status)
+	mk.note(c)
 	return nil, out, nil
 }
 

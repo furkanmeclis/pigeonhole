@@ -24,6 +24,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/transcribe"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
@@ -296,6 +297,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 		// Persist the account/day window after each counted send (also hourly and on exit).
 		AfterSend:   func() { snapshotLimiter(context.Background(), db, lim, log) },
 		Transcriber: mgr,
+		Redact:      func(ctx context.Context) redact.Config { return redact.Load(ctx, db) },
 	})
 	// Agents connect by owner approval (OAuth / device flow) on the MCP listener.
 	broker := oauth.New(oauth.Deps{Store: db, Log: log})

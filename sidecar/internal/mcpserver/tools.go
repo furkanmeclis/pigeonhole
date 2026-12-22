@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow/types"
 
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/media"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
@@ -346,6 +347,8 @@ type helloOut struct {
 	Limits   limitsOut    `json:"limits"`
 	// Extensions lists extensions active for any of the agent's projects; omitted when none.
 	Extensions []string `json:"extensions,omitempty"`
+	// Notes explain what active extensions change in what the agent reads; omitted when none.
+	Notes []string `json:"notes,omitempty"`
 }
 
 type emptyIn struct{}
@@ -546,7 +549,11 @@ func (s *Server) hello(c *call, in helloIn) (*mcp.CallToolResult, helloOut, erro
 		ids = append(ids, p.ID)
 	}
 	if s.d.Transcriber != nil && s.d.Transcriber.Enabled(ids) {
-		out.Extensions = []string{"transcribe"}
+		out.Extensions = append(out.Extensions, "transcribe")
+	}
+	if s.d.Redact != nil && s.d.Redact(c.ctx).Applies(ids) {
+		out.Extensions = append(out.Extensions, "redact")
+		out.Notes = append(out.Notes, redact.Note)
 	}
 	return nil, out, nil
 }
@@ -776,9 +783,10 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 		}
 		if len(b.Events) > 0 || b.Dropped > 0 {
 			out := eventsOut{Events: []model.Event{}, Dropped: b.Dropped}
+			mk := s.newMasker(c)
 			for _, ev := range b.Events {
 				if s.eventInProject(c.ctx, ev, info.ProjectID) {
-					out.Events = append(out.Events, ev)
+					out.Events = append(out.Events, mk.event(ev))
 				}
 			}
 			if n := len(out.Events); n > 0 {
@@ -787,6 +795,7 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 			out.Cursor = s.d.Hub.Cursor(info.ID)
 			c.note("events=%d", len(out.Events))
 			c.note("dropped=%d", out.Dropped)
+			mk.note(c)
 			return nil, out, nil
 		}
 	}
@@ -842,8 +851,13 @@ func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, history
 	if evs == nil {
 		evs = []model.Event{}
 	}
+	mk := s.newMasker(c)
+	for i := range evs {
+		evs[i] = mk.event(evs[i])
+	}
 	c.note("project=%s", pid)
 	c.note("count=%d", len(evs))
+	mk.note(c)
 	return nil, historyOut{Events: evs}, nil
 }
 
