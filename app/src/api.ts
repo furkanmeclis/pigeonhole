@@ -368,6 +368,36 @@ export type ReportNotify = { enabled: boolean; time: string };
 
 export type TranscribeTest = { ok: true; text: string; languages: string[]; ms: number } | { ok: false; error: string };
 
+// ---------------------------------------------------------------------------
+// AI clients (one-click setup)
+
+export type ClientState = "not_installed" | "ready" | "connected" | "outdated" | "conflict" | "error";
+
+/** An AI client found (or not) on this computer, from GET /api/clients. */
+export interface AIClient {
+  id: string;
+  name: string;
+  installed: boolean;
+  config_path: string;
+  transport: "http" | "stdio";
+  state: ClientState;
+  /** URL or command of an outdated or conflicting "pigeonhole" entry. */
+  existing?: string;
+  error?: string;
+}
+
+export interface ClientsView {
+  mcp_url: string;
+  bridge_path: string;
+  clients: AIClient[];
+}
+
+export interface ClientResult {
+  client: AIClient;
+  changed: boolean;
+  backup?: string;
+}
+
 /** Audit actor the sidecar records for the owner's own actions. */
 export const USER_ACTOR = "kullanıcı";
 
@@ -521,6 +551,9 @@ export const api = {
       expires_at: expiresAt,
     }),
   denyConnect: (id: string) => request<{ ok: boolean }>("POST", `/api/connect-requests/${enc(id)}/deny`),
+  clients: () => request<ClientsView>("GET", "/api/clients"),
+  connectClient: (id: string, replace = false) => request<ClientResult>("POST", `/api/clients/${enc(id)}/connect`, { replace }),
+  disconnectClient: (id: string) => request<ClientResult>("POST", `/api/clients/${enc(id)}/disconnect`),
 
   audit: (f: { actor?: string; action?: string; target?: string; before?: string; limit?: number } = {}) => {
     const q = new URLSearchParams();

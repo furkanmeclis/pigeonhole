@@ -53,6 +53,7 @@ import {
   SmilePlus,
   TimerOff,
   TimerReset,
+  Unplug,
   UserMinus,
   UserPlus,
   Wifi,
@@ -129,6 +130,8 @@ export const ACTION_ICONS: Record<AuditAction, ToneIcon> = {
   "queue.cancel": { icon: ListX, tone: "secondary" },
   "queue.expire": { icon: AlarmClockOff, tone: "warning" },
   "queue.fail": { icon: CircleAlert, tone: "error" },
+  "client.connect": { icon: PlugZap, tone: "success" },
+  "client.disconnect": { icon: Unplug, tone: "secondary" },
 };
 
 const UNKNOWN_ACTION: ToneIcon = { icon: MessageSquareText, tone: "secondary" };

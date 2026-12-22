@@ -8,6 +8,7 @@ import enWindows from "./locales/en.windows.json";
 import trWindows from "./locales/tr.windows.json";
 import { resourcesFor } from ".";
 import { ACTIONS } from "../pages/Audit.actions";
+import { CLIENT_HINTS } from "../connect";
 
 type Tree = { [k: string]: string | Tree };
 
@@ -79,6 +80,10 @@ describe("locales", () => {
     for (const k of ["manual", "oauth", "device"]) expect(has(EN, `agents.auth.${k}`), k).toBe(true);
     for (const k of ["claudeCode", "codex", "opencode", "other"]) expect(has(EN, `connect.prompts.${k}`), k).toBe(true);
     for (const k of ["oauth", "device"]) expect(has(EN, `connect.request.kind.${k}`), k).toBe(true);
+    for (const k of CLIENT_HINTS) expect(has(EN, `connect.clients.hint.${k}`), k).toBe(true);
+    for (const k of ["not_installed", "ready", "connected", "outdated", "conflict", "error"]) expect(has(EN, `connect.clients.state.${k}`), k).toBe(true);
+    for (const k of ["http", "stdio"]) expect(has(EN, `connect.clients.via.${k}`), k).toBe(true);
+    for (const k of ["connect", "update", "remove", "replace"]) expect(has(EN, `connect.clients.${k}`), k).toBe(true);
   });
 
   it("Windows overlays replace existing strings only, with the same keys and placeholders", () => {

@@ -16,8 +16,20 @@ vi.mock("./events", async (orig) => {
   return { ...real, subscribe: vi.fn(() => () => {}) };
 });
 
-import type { ConnectRequest, SseEvent } from "./api";
-import { ConnectRequests, approveRequest, clientSetup, denyRequest, processText, requestsFromEvent, suggestName } from "./connect";
+import { ApiError, type AIClient, type ConnectRequest, type SseEvent } from "./api";
+import {
+  ConnectRequests,
+  approveRequest,
+  clientActions,
+  clientErrorText,
+  clientHintKey,
+  clientSetup,
+  denyRequest,
+  processText,
+  requestsFromEvent,
+  sortClients,
+  suggestName,
+} from "./connect";
 
 const req = (id: string, client = "Claude Code"): ConnectRequest => ({
   id,
@@ -202,5 +214,47 @@ describe("processText", () => {
     // A Windows publisher may be a script host too.
     const node = processText({ path: String.raw`C:\Program Files\nodejs\node.exe`, trust: "verified_publisher", signer: "OpenJS Foundation", generic_tool: true }, t);
     expect(node).toContain("connect.request.genericTool");
+  });
+});
+
+describe("detected AI clients", () => {
+  const client = (id: string, state: AIClient["state"]): AIClient => ({
+    id,
+    name: id,
+    installed: state !== "not_installed",
+    config_path: `/home/u/${id}.json`,
+    transport: "http",
+    state,
+  });
+  const tt = ((k: string, o?: Record<string, unknown>) => `${k}${o ? JSON.stringify(o) : ""}`) as unknown as Parameters<typeof clientErrorText>[2];
+
+  it("offer the action that fits the state", () => {
+    expect(clientActions(client("a", "ready"))).toEqual(["connect"]);
+    expect(clientActions(client("a", "connected"))).toEqual(["remove"]);
+    expect(clientActions(client("a", "outdated"))).toEqual(["update", "remove"]);
+    expect(clientActions(client("a", "conflict"))).toEqual(["replace"]);
+    expect(clientActions(client("a", "not_installed"))).toEqual([]);
+    expect(clientActions(client("a", "error"))).toEqual([]);
+  });
+
+  it("list installed clients first, in the sidecar's order", () => {
+    const cs = [client("a", "not_installed"), client("b", "ready"), client("c", "not_installed"), client("d", "connected")];
+    expect(sortClients(cs).map((c) => c.id)).toEqual(["b", "d", "a", "c"]);
+  });
+
+  it("have a hint for every client the sidecar knows", () => {
+    for (const id of ["claude-code", "claude-desktop", "codex", "cursor", "opencode"]) expect(clientHintKey(id)).toBe(`connect.clients.hint.${id}`);
+    expect(clientHintKey("other")).toBeNull();
+  });
+
+  it("explain refusals by their code", () => {
+    const c = client("cursor", "ready");
+    expect(clientErrorText(new ApiError(422, "unsafe config file: x", { code: "unsafe" }), c, tt)).toContain("connect.clients.errors.unsafe");
+    expect(clientErrorText(new ApiError(422, "config file: /home/u/cursor.json: invalid JSON at byte 3", { code: "config" }), c, tt)).toBe(
+      'connect.clients.errors.config{"path":"/home/u/cursor.json","message":"invalid JSON at byte 3"}',
+    );
+    expect(clientErrorText(new ApiError(409, "x", { code: "not_installed" }), c, tt)).toContain("notInstalled");
+    expect(clientErrorText(new ApiError(500, "boom", { code: "failed" }), c, tt)).toContain("connect.clients.errors.failed");
+    expect(clientErrorText(new TypeError("fetch"), c, tt)).toBe("errors.network");
   });
 });

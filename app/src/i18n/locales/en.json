@@ -337,7 +337,9 @@
       "queue.fail": "Queued send dropped",
       "agent.expiry": "Changed an agent's time limit",
       "agent.expire": "Agent access expired",
-      "settings.report": "Changed the end-of-day summary"
+      "settings.report": "Changed the end-of-day summary",
+      "client.connect": "Added Pigeonhole to an AI app",
+      "client.disconnect": "Removed Pigeonhole from an AI app"
     },
     "notSent": "not necessarily sent",
     "transcriptBadge": "Transcript",
@@ -587,6 +589,48 @@
       "genericTool": "runs any script it is given",
       "processHint": "This names the program holding the connection, which another program could have handed it to. It is not a reason to approve: any program you run can ask, and a trusted app can be driven by another one.",
       "unknownProcess": "Unknown process"
+    },
+    "clients": {
+      "lead": "Pigeonhole can add itself to the AI apps on this Mac. When an app then connects, Pigeonhole asks you to approve it here and in the menu bar. No token is written to any file.",
+      "detecting": "Looking for AI apps…",
+      "refresh": "Look again",
+      "via": {
+        "http": "Signs in through the browser",
+        "stdio": "Starts Pigeonhole's bridge"
+      },
+      "state": {
+        "not_installed": "Not installed",
+        "ready": "Ready to connect",
+        "connected": "Connected",
+        "outdated": "Points to an old Pigeonhole",
+        "conflict": "Another server is named “pigeonhole”",
+        "error": "Its settings file cannot be read"
+      },
+      "connect": "Connect",
+      "update": "Update",
+      "remove": "Remove",
+      "replace": "Replace",
+      "existing": "Now: {{value}}",
+      "added": "Pigeonhole was added to {{client}}",
+      "removed": "Pigeonhole was removed from {{client}}. Restart it to apply.",
+      "backup": "The previous file was backed up to {{path}}",
+      "hint": {
+        "claude-code": "Restart Claude Code (or start a new session), run /mcp, select pigeonhole and choose Authenticate. Then approve the request in Pigeonhole.",
+        "claude-desktop": "Quit Claude Desktop completely and open it again. It starts Pigeonhole's bridge: approve the request in Pigeonhole. The bridge remembers the approval in your login Keychain.",
+        "codex": "Run `codex mcp login pigeonhole` in a terminal to sign in, then restart Codex. Approve the request in Pigeonhole.",
+        "cursor": "Reload Cursor (or open Cursor Settings → MCP), make sure pigeonhole is on and sign in when it asks. Approve the request in Pigeonhole.",
+        "opencode": "Run `opencode mcp auth pigeonhole` in a terminal to sign in, then restart OpenCode. Approve the request in Pigeonhole."
+      },
+      "replaceTitle": "Replace the “pigeonhole” server in {{client}}?",
+      "replaceBody": "{{client}} already has a server named “pigeonhole” that points somewhere else ({{existing}}). It will point to this Pigeonhole instead. A backup of the file is kept.",
+      "errors": {
+        "unsafe": "Pigeonhole does not edit {{path}}: it is a link or belongs to another user. Use the manual setup below.",
+        "config": "{{path}} could not be edited safely, so nothing was changed: {{message}}. Use the manual setup below.",
+        "notInstalled": "{{client}} was not found on this Mac.",
+        "failed": "Could not change the settings of {{client}}: {{message}}"
+      },
+      "manual": "Set up from the terminal instead",
+      "manualHint": "For apps not listed here, or if you prefer to add Pigeonhole yourself."
     }
   },
   "extensions": {

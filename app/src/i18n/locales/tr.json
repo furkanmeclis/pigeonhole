@@ -337,7 +337,9 @@
       "queue.fail": "Sıradaki gönderim düşürüldü",
       "agent.expiry": "Bir agent'ın süre sınırını değiştirdi",
       "agent.expire": "Agent'ın erişim süresi doldu",
-      "settings.report": "Gün sonu özetini değiştirdi"
+      "settings.report": "Gün sonu özetini değiştirdi",
+      "client.connect": "Pigeonhole bir yapay zekâ uygulamasına eklendi",
+      "client.disconnect": "Pigeonhole bir yapay zekâ uygulamasından kaldırıldı"
     },
     "notSent": "gönderilmemiş olabilir",
     "transcriptBadge": "Yazıya döküm",
@@ -587,6 +589,48 @@
       "genericTool": "kendisine verilen her betiği çalıştırır",
       "processHint": "Bu, bağlantıyı tutan programı gösterir; bağlantıyı ona başka bir program vermiş olabilir. Onay için bir gerekçe değildir: çalıştırdığın her program istekte bulunabilir ve güvenilir bir uygulama başka bir program tarafından yönetilebilir.",
       "unknownProcess": "Bilinmeyen işlem"
+    },
+    "clients": {
+      "lead": "Pigeonhole kendini bu Mac'teki yapay zekâ uygulamalarına ekleyebilir. Uygulama ardından bağlandığında Pigeonhole onayınızı burada ve menü çubuğunda ister. Hiçbir dosyaya token yazılmaz.",
+      "detecting": "Yapay zekâ uygulamaları aranıyor…",
+      "refresh": "Yeniden ara",
+      "via": {
+        "http": "Tarayıcı üzerinden giriş yapar",
+        "stdio": "Pigeonhole köprüsünü başlatır"
+      },
+      "state": {
+        "not_installed": "Yüklü değil",
+        "ready": "Bağlanmaya hazır",
+        "connected": "Bağlı",
+        "outdated": "Eski bir Pigeonhole'u gösteriyor",
+        "conflict": "Başka bir sunucunun adı “pigeonhole”",
+        "error": "Ayar dosyası okunamıyor"
+      },
+      "connect": "Bağla",
+      "update": "Güncelle",
+      "remove": "Kaldır",
+      "replace": "Değiştir",
+      "existing": "Şu an: {{value}}",
+      "added": "Pigeonhole, {{client}} uygulamasına eklendi",
+      "removed": "Pigeonhole, {{client}} uygulamasından kaldırıldı. Uygulanması için yeniden başlatın.",
+      "backup": "Önceki dosyanın yedeği: {{path}}",
+      "hint": {
+        "claude-code": "Claude Code'u yeniden başlatın (veya yeni bir oturum açın), /mcp komutunu çalıştırın, pigeonhole'u seçip Authenticate'e basın. Ardından isteği Pigeonhole'da onaylayın.",
+        "claude-desktop": "Claude Desktop'tan tamamen çıkıp yeniden açın. Pigeonhole köprüsünü başlatır: isteği Pigeonhole'da onaylayın. Köprü onayı giriş Anahtar Zinciri'nde saklar.",
+        "codex": "Giriş yapmak için terminalde `codex mcp login pigeonhole` komutunu çalıştırın, ardından Codex'i yeniden başlatın. İsteği Pigeonhole'da onaylayın.",
+        "cursor": "Cursor'ı yeniden yükleyin (veya Cursor Settings → MCP'yi açın), pigeonhole'un açık olduğundan emin olun ve isterse giriş yapın. İsteği Pigeonhole'da onaylayın.",
+        "opencode": "Giriş yapmak için terminalde `opencode mcp auth pigeonhole` komutunu çalıştırın, ardından OpenCode'u yeniden başlatın. İsteği Pigeonhole'da onaylayın."
+      },
+      "replaceTitle": "{{client}} içindeki “pigeonhole” sunucusu değiştirilsin mi?",
+      "replaceBody": "{{client}} uygulamasında başka bir yeri gösteren “pigeonhole” adlı bir sunucu zaten var ({{existing}}). Bunun yerine bu Pigeonhole'u gösterecek. Dosyanın bir yedeği saklanır.",
+      "errors": {
+        "unsafe": "Pigeonhole {{path}} dosyasını düzenlemez: bir bağlantı (link) ya da başka bir kullanıcıya ait. Aşağıdaki elle kurulumu kullanın.",
+        "config": "{{path}} güvenle düzenlenemediği için hiçbir şey değiştirilmedi: {{message}}. Aşağıdaki elle kurulumu kullanın.",
+        "notInstalled": "{{client}} bu Mac'te bulunamadı.",
+        "failed": "{{client}} ayarları değiştirilemedi: {{message}}"
+      },
+      "manual": "Bunun yerine terminalden kur",
+      "manualHint": "Burada listelenmeyen uygulamalar için ya da Pigeonhole'u kendiniz eklemek isterseniz."
     }
   },
   "extensions": {
