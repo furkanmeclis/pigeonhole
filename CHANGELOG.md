@@ -75,6 +75,15 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   Lucide icon and color per activity type and status, sparklines, an activity mix bar and
   send-limit usage bars, and Export on the Activity log and Report (CSV with a UTF-8 BOM, or
   JSON, saved to a file you pick; counts and metadata only, never message content).
+- Windows 10/11 (x64) support: a system-tray app with the panel placed next to the tray icon on
+  any taskbar edge and an icon that follows the light or dark taskbar, a per-user NSIS installer
+  with signed in-app updates (`windows-x86_64` in `latest.json`), data under
+  `%LOCALAPPDATA%\Pigeonhole`, tokens in Windows Credential Manager, the peer process of a
+  connection named from the TCP table and its Authenticode signature (`verified_publisher`,
+  `os_system`), transcription with `whisper-cli.exe` and winget's ffmpeg in a Job Object, and UI
+  text that names Windows things on Windows. The installer is not code-signed, so SmartScreen may
+  warn on first run.
+- `POST /api/shutdown` on the control API, used by the shell to stop the sidecar gracefully.
 - Released under the GNU General Public License v3.0 only (GPL-3.0-only).
 
 [Unreleased]: https://github.com/furkanmeclis/pigeonhole/commits/main

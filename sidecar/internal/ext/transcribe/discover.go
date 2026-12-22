@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Tool is one external program found (or not) on the Mac.
+// Tool is one external program found (or not) on this computer.
 type Tool struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
@@ -21,25 +21,29 @@ type Tool struct {
 }
 
 // Discovery is the result of looking for whisper-cli, ffmpeg and Homebrew.
-// InstallCommand is empty when both tools were found.
+// InstallCommand is empty when no missing tool can be installed with one command (on macOS:
+// both tools were found). WhisperURL is where to download whisper-cli where no package
+// manager has it (Windows), empty otherwise.
 type Discovery struct {
 	Whisper        Tool   `json:"whisper"`
 	FFmpeg         Tool   `json:"ffmpeg"`
 	Brew           bool   `json:"brew"`
 	InstallCommand string `json:"install_command"`
+	WhisperURL     string `json:"whisper_url,omitempty"`
 }
 
 // Search locations; package variables so tests can replace them.
 var (
-	searchDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
-	brewPaths  = []string{"/opt/homebrew/bin/brew", "/usr/local/bin/brew"}
+	searchDirs = defaultSearchDirs
+	brewPaths  = defaultBrewPaths()
 	lookPath   = exec.LookPath
 )
 
 const probeTimeout = 10 * time.Second
 
 // Discover finds whisper-cli and ffmpeg. For each, the order is: the configured path, then
-// /opt/homebrew/bin, /usr/local/bin, then PATH. A candidate counts only if it is a valid
+// the platform's usual install directories (macOS: /opt/homebrew/bin, /usr/local/bin; Windows:
+// see discover_windows.go), then PATH. A candidate counts only if it is a valid
 // executable and its version probe answers like the real tool.
 func Discover(ctx context.Context, r Runner, whisperPath, ffmpegPath string) Discovery {
 	d := Discovery{
@@ -52,16 +56,7 @@ func Discover(ctx context.Context, r Runner, whisperPath, ffmpegPath string) Dis
 			break
 		}
 	}
-	var missing []string
-	if !d.Whisper.Found {
-		missing = append(missing, "whisper-cpp")
-	}
-	if !d.FFmpeg.Found {
-		missing = append(missing, "ffmpeg")
-	}
-	if len(missing) > 0 {
-		d.InstallCommand = "brew install " + strings.Join(missing, " ")
-	}
+	d.InstallCommand, d.WhisperURL = installHint(!d.Whisper.Found, !d.FFmpeg.Found)
 	return d
 }
 
@@ -72,8 +67,8 @@ func find(ctx context.Context, r Runner, name, configured string, p probe) Tool 
 	if configured != "" {
 		cands = append(cands, configured)
 	}
-	for _, d := range searchDirs {
-		cands = append(cands, filepath.Join(d, name))
+	for _, d := range searchDirs() {
+		cands = append(cands, filepath.Join(d, name+exeSuffix))
 	}
 	if lp, err := lookPath(name); err == nil {
 		if abs, err := filepath.Abs(lp); err == nil {
@@ -122,7 +117,7 @@ func probeWhisper(ctx context.Context, r Runner, path string) (string, bool) {
 }
 
 // ValidateBinary checks that path is absolute and resolves (through symlinks) to a regular
-// file that its owner may execute.
+// file that its owner may execute (on Windows: an .exe file).
 func ValidateBinary(path string) error {
 	if !filepath.IsAbs(path) {
 		return fmt.Errorf("path must be absolute")
@@ -141,7 +136,7 @@ func ValidateBinary(path string) error {
 	if !fi.Mode().IsRegular() {
 		return fmt.Errorf("not a regular file")
 	}
-	if fi.Mode().Perm()&0o100 == 0 {
+	if !executable(resolved, fi) {
 		return fmt.Errorf("not executable")
 	}
 	return nil

@@ -1,14 +1,21 @@
 package transcribe
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+var ctx = context.Background()
 
 // fake returns the absolute path of a test double in testdata.
 func fake(t *testing.T, name string) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the test doubles are shell scripts")
+	}
 	p, err := filepath.Abs(filepath.Join("testdata", name))
 	if err != nil {
 		t.Fatal(err)

@@ -46,13 +46,23 @@ func (d *DB) Close() error {
 
 const basePragmas = "_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 
+// FileURI is path as an SQLite file: URI. Windows paths become file:///C:/dir/app.db, the
+// form SQLite expects there; a bare C:\dir would be read as a URI authority.
+func FileURI(path string) string {
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	u := url.URL{Scheme: "file", Path: p}
+	return u.String()
+}
+
 func dsn(path string, readOnly bool) string {
-	u := url.URL{Scheme: "file", Path: path}
 	q := basePragmas
 	if readOnly {
 		q += "&_pragma=query_only(1)"
 	}
-	return u.String() + "?" + q
+	return FileURI(path) + "?" + q
 }
 
 // Open opens (creating if needed) app.db at path, applies pragmas and migrations.

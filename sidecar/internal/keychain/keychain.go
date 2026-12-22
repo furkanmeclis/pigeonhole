@@ -1,5 +1,6 @@
-// Package keychain stores the stdio bridge's refresh token in the macOS login Keychain. The
-// item is written and read by the same `pigeonholed` executable, so macOS does not prompt.
+// Package keychain stores the stdio bridge's refresh token in the macOS login Keychain, or in
+// the Windows Credential Manager (keychain_windows.go). On macOS the item is written and read
+// by the same `pigeonholed` executable, so macOS does not prompt.
 package keychain
 
 import (

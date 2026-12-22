@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -248,11 +249,11 @@ func TestEngine_KeyframesCapped(t *testing.T) {
 	}
 	for _, e := range es {
 		fi, _ := e.Info()
-		if fi.Mode().Perm() != 0o600 {
+		if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 			t.Fatalf("%s mode %v", e.Name(), fi.Mode())
 		}
 	}
-	if di, _ := os.Stat(kf); di.Mode().Perm() != 0o700 {
+	if di, _ := os.Stat(kf); runtime.GOOS != "windows" && di.Mode().Perm() != 0o700 {
 		t.Fatalf("dir mode %v", di.Mode())
 	}
 	calls, _ := os.ReadFile(filepath.Join(f.home, "ffmpeg-calls"))
@@ -272,7 +273,7 @@ func TestEngine_TempDirRemoved(t *testing.T) {
 		t.Fatal("want failure")
 	}
 	f.assertNoTemp(t)
-	if fi, err := os.Stat(filepath.Join(f.home, "tmp")); err != nil || fi.Mode().Perm() != 0o700 {
+	if fi, err := os.Stat(filepath.Join(f.home, "tmp")); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o700) {
 		t.Fatalf("tmp root %v %v", fi, err)
 	}
 }

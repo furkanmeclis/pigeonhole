@@ -140,6 +140,20 @@ pub async fn set_kill(s: &Shared, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Asks the sidecar to stop gracefully (Windows has no SIGTERM; see sidecar::shutdown).
+#[cfg(windows)]
+pub async fn request_shutdown(s: &Shared, p: Ports) -> Result<(), String> {
+    s.http
+        .post(url(p, "/api/shutdown"))
+        .header("X-Control-Token", s.token())
+        .timeout(REQUEST_TIMEOUT)
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.without_url().to_string())?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // SSE parsing
 

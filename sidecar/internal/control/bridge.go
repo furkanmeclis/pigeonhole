@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -75,7 +74,7 @@ func ReadRuntime(home string) (Runtime, error) {
 		return Runtime{}, ErrNotRunning
 	}
 	if rt.PID > 0 {
-		if err := syscall.Kill(rt.PID, 0); errors.Is(err, syscall.ESRCH) {
+		if !processExists(rt.PID) {
 			return Runtime{}, ErrNotRunning
 		}
 	}

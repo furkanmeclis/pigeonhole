@@ -11,7 +11,7 @@
   <a href="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Version 0.0.1 (pre-release)" src="https://img.shields.io/badge/version-0.0.1%20pre--release-orange">
   <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-blue"></a>
-  <img alt="Platform: macOS 13+" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
+  <img alt="Platform: macOS 13+ | Windows 10/11" src="https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%2010%2F11-lightgrey">
 </p>
 
 > [!NOTE]
@@ -20,12 +20,12 @@
 
 ---
 
-Pigeonhole is a macOS menu-bar app that links your personal WhatsApp account as a linked device
+Pigeonhole is a menu-bar app for macOS (and a system-tray app for Windows) that links your personal WhatsApp account as a linked device
 (by QR code) and exposes **only the contacts and groups you explicitly allow** to AI agents over
 the [Model Context Protocol](https://modelcontextprotocol.io). You group allowed chats into
 projects, give each agent its own token and scope, and every agent action goes through a
 fail-closed permission gate, mandatory rate limits and an append-only audit log. Everything runs
-on your Mac. There is no Pigeonhole server and no cloud relay.
+on your computer. There is no Pigeonhole server and no cloud relay.
 
 > [!IMPORTANT]
 > Pigeonhole is **not affiliated with, endorsed by or sponsored by WhatsApp or Meta**. It uses an
@@ -125,7 +125,8 @@ flowchart LR
 ```
 
 - All business logic lives in the Go sidecar (`pigeonholed`). The Tauri shell only draws the UI and
-  the tray, supervises the sidecar and keeps the control token in the macOS Keychain.
+  the tray, supervises the sidecar and keeps the control token in the macOS Keychain (Windows
+  Credential Manager on Windows).
 - Every incoming WhatsApp event passes the gate first. If its chat is not in any project, it is
   dropped before it touches disk.
 - Every outgoing action passes the gate. If the target chat is not in a project the agent is
@@ -141,6 +142,27 @@ flowchart LR
    built-in updater and are signature-checked.
 
 Requires macOS 13 or later, Apple silicon or Intel.
+
+### Windows
+
+1. Download `Pigeonhole_<version>_x64-setup.exe` from
+   [Releases](https://github.com/furkanmeclis/pigeonhole/releases/latest).
+2. Run it. It installs for your user only (no administrator rights) into
+   `%LOCALAPPDATA%\Pigeonhole`.
+3. Start Pigeonhole. It lives in the notification area of the taskbar; if the icon is hidden,
+   open the overflow (^) and drag it onto the taskbar. Updates use the same signature-checked
+   updater as on macOS.
+
+> [!WARNING]
+> The Windows installer is **not code-signed** (Pigeonhole has no Windows code-signing
+> certificate). Microsoft Defender SmartScreen may say "Windows protected your PC" the first
+> time: choose **More info → Run anyway** only if you downloaded it from this repository's
+> Releases page. The updater still checks every update against Pigeonhole's update key.
+
+Requires Windows 10 (1809 or later) or Windows 11, x64. WebView2 is installed if missing.
+On Windows, data lives in `%LOCALAPPDATA%\Pigeonhole`, and the tokens that macOS keeps in the
+Keychain are kept in Windows Credential Manager (*Control Panel → Credential Manager → Windows
+Credentials*, entries starting with `Pigeonhole`).
 
 ## Quick start
 
@@ -178,8 +200,11 @@ HTTP endpoint. Add this to `claude_desktop_config.json`:
 }
 ```
 
-The bridge binary sits inside the app bundle at `Contents/MacOS/pigeonholed`. Pigeonhole must be
-running for the bridge to connect.
+The bridge binary sits inside the app bundle at `Contents/MacOS/pigeonholed`. On Windows it is
+`%LOCALAPPDATA%\Pigeonhole\pigeonholed.exe`; write the full path with doubled backslashes in
+the JSON, for example `"C:\\Users\\<you>\\AppData\\Local\\Pigeonhole\\pigeonholed.exe"`. The
+app's **Connect** page shows the ready-made snippet. Pigeonhole must be running for the bridge
+to connect.
 
 ### Codex, OpenCode, Antigravity and other MCP clients
 
@@ -356,13 +381,13 @@ reactions, media and read receipts. Reading is never affected.
 
 ## Extensions
 
-Extensions are optional features that need tools or models on your Mac. They are off by default
+Extensions are optional features that need tools or models on your computer. They are off by default
 and are turned on in the app's **Extensions** page. With every extension off, agents see exactly the same tools and
 events as without them.
 
 ### Voice and video transcription
 
-Turns voice messages, audio and videos from allowed chats into text on your Mac, with
+Turns voice messages, audio and videos from allowed chats into text on your computer, with
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and ffmpeg. Nothing is uploaded.
 
 - **Setup.** Pigeonhole does not install anything itself. It looks for `whisper-cli` and `ffmpeg`
@@ -372,9 +397,13 @@ Turns voice messages, audio and videos from allowed chats into text on your Mac,
   brew install whisper-cpp ffmpeg
   ```
 
+  On Windows, ffmpeg comes from winget (`winget install Gyan.FFmpeg`) and `whisper-cli.exe` from
+  the `whisper-bin-x64.zip` of a [whisper.cpp release](https://github.com/ggml-org/whisper.cpp/releases);
+  unzip it and choose `whisper-cli.exe` in the app.
+
 - **Models.** Downloaded from a pinned Hugging Face revision and checked against a fixed SHA-256
   before use: `tiny` (78 MB), `base` (148 MB), `small` (488 MB), `medium` (1.5 GB) and
-  `large-v3-turbo` (1.6 GB). The app recommends one for the Mac's memory. You can also use your
+  `large-v3-turbo` (1.6 GB). The app recommends one for the computer's memory. You can also use your
   own model file.
 - **What runs.** Only messages that passed the permission gate are transcribed, only for the
   projects you pick. Live messages are transcribed as they arrive; history synced at pairing is
@@ -458,6 +487,8 @@ cd sidecar
 go vet ./...
 go test -race -count=1 ./...
 ```
+
+On Windows, see [CONTRIBUTING.md](CONTRIBUTING.md#building-on-windows).
 
 Official releases are built, signed and notarized by GitHub Actions. See
 [docs/RELEASING.md](docs/RELEASING.md).

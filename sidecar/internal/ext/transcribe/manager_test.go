@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,6 +88,10 @@ type menv struct {
 
 func newMEnv(t *testing.T, cfg *Config) *menv {
 	t.Helper()
+	// The engine's test doubles are shell scripts; fake would skip from a worker goroutine.
+	if runtime.GOOS == "windows" {
+		t.Skip("the test doubles are shell scripts")
+	}
 	dir := t.TempDir()
 	db, err := store.Open(ctx, filepath.Join(dir, "app.db"))
 	if err != nil {
@@ -420,7 +425,7 @@ func TestManager_RequeuesPendingOnStart(t *testing.T) {
 		t.Fatal("stale temp dir kept")
 	}
 	for _, d := range []string{"tmp", "models"} {
-		if fi, err := os.Stat(filepath.Join(e.home, d)); err != nil || fi.Mode().Perm() != 0o700 {
+		if fi, err := os.Stat(filepath.Join(e.home, d)); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o700) {
 			t.Fatalf("%s: %v %v", d, fi, err)
 		}
 	}

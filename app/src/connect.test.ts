@@ -169,7 +169,7 @@ describe("processText", () => {
     expect(s).toContain("Developer ID Application: X (T)");
   });
   it("names a signer only for a verified Developer ID", () => {
-    for (const trust of ["untrusted_signature", "unsigned", "unknown", "apple_system"] as const) {
+    for (const trust of ["untrusted_signature", "unsigned", "unknown", "apple_system", "os_system"] as const) {
       const s = processText({ path: "/tmp/x", trust, signer: "Developer ID Application: Forged (F)", team_id: "F" }, t);
       expect(s).not.toContain("Forged");
       expect(s).not.toContain("developerId");
@@ -188,5 +188,19 @@ describe("processText", () => {
     const brew = processText({ path: "/opt/homebrew/bin/python3.13", trust: "untrusted_signature", generic_tool: true }, t);
     expect(brew).toContain("connect.request.trust.untrusted");
     expect(brew).toContain("connect.request.genericTool");
+  });
+  it("labels Windows signatures", () => {
+    const ps = String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`;
+    expect(processText({ path: ps, trust: "os_system", generic_tool: true }, t)).toContain("connect.request.trust.osSystemTool");
+    expect(processText({ path: String.raw`C:\Windows\explorer.exe`, trust: "os_system" }, t)).toContain("connect.request.trust.osSystem");
+    const claude = String.raw`C:\Users\x\AppData\Local\AnthropicClaude\claude.exe`;
+    const s = processText({ path: claude, trust: "verified_publisher", signer: "Anthropic, PBC" }, t);
+    expect(s).toContain("connect.request.trust.verifiedPublisher");
+    expect(s).toContain("Anthropic, PBC");
+    // A verified publisher without a signer name is not claimed.
+    expect(processText({ path: claude, trust: "verified_publisher" }, t)).toContain("connect.request.trust.untrusted");
+    // A Windows publisher may be a script host too.
+    const node = processText({ path: String.raw`C:\Program Files\nodejs\node.exe`, trust: "verified_publisher", signer: "OpenJS Foundation", generic_tool: true }, t);
+    expect(node).toContain("connect.request.genericTool");
   });
 });

@@ -248,19 +248,30 @@ pub fn parse_runtime(s: &str) -> Option<(Ports, u32)> {
     ))
 }
 
-/// The sidecar's data directory: $PIGEONHOLE_HOME, else ~/Library/Application Support/Pigeonhole
-/// (must match sidecar/internal/paths).
+/// The sidecar's data directory: $PIGEONHOLE_HOME, else the platform default (must match
+/// sidecar/internal/paths): ~/Library/Application Support/Pigeonhole on macOS,
+/// `%LOCALAPPDATA%\Pigeonhole` on Windows.
 /// A relative $PIGEONHOLE_HOME is ignored (the sidecar rejects it too) and the default is used.
 fn data_home() -> Option<PathBuf> {
     resolve_data_home(
         std::env::var_os("PIGEONHOLE_HOME"),
-        std::env::var_os("HOME"),
+        std::env::var_os(DEFAULT_BASE_ENV),
     )
 }
 
+/// The environment variable the default data directory is under, and its path below it.
+#[cfg(not(windows))]
+const DEFAULT_BASE_ENV: &str = "HOME";
+#[cfg(not(windows))]
+const DEFAULT_SUBDIR: &str = "Library/Application Support/Pigeonhole";
+#[cfg(windows)]
+const DEFAULT_BASE_ENV: &str = "LOCALAPPDATA";
+#[cfg(windows)]
+const DEFAULT_SUBDIR: &str = "Pigeonhole";
+
 fn resolve_data_home(
     env_home: Option<std::ffi::OsString>,
-    user_home: Option<std::ffi::OsString>,
+    base: Option<std::ffi::OsString>,
 ) -> Option<PathBuf> {
     if let Some(h) = env_home.filter(|h| !h.is_empty()) {
         let h = PathBuf::from(h);
@@ -272,7 +283,7 @@ fn resolve_data_home(
             h
         );
     }
-    user_home.map(|h| PathBuf::from(h).join("Library/Application Support/Pigeonhole"))
+    base.map(|h| PathBuf::from(h).join(DEFAULT_SUBDIR))
 }
 
 /// Ports from runtime.json `contents` if it still names `pid`.
@@ -286,24 +297,91 @@ fn runtime_ports_for(contents: Option<&str>, pid: u32) -> Option<Ports> {
 /// Re-checks, just before signalling, that `pid` is still the sidecar we adopted:
 /// runtime.json still names it and its control API still accepts our token. Guards
 /// against pid reuse and against a different instance having taken over the data dir.
-fn adopted_still_ours(shared: &Shared, pid: u32) -> bool {
+/// Returns its ports if so.
+fn adopted_still_ours(shared: &Shared, pid: u32) -> Option<Ports> {
     let contents = data_home().and_then(|h| std::fs::read_to_string(h.join("runtime.json")).ok());
     let Some(ports) = runtime_ports_for(contents.as_deref(), pid) else {
         log::warn!("adopted sidecar (pid {pid}) is no longer named in runtime.json");
-        return false;
+        return None;
     };
     match tauri::async_runtime::block_on(crate::control::get_status(shared, ports)) {
-        Ok(_) => true,
+        Ok(_) => Some(ports),
         Err(e) => {
             log::warn!("adopted sidecar (pid {pid}) no longer accepts our token: {e}");
-            false
+            None
         }
     }
 }
 
+#[cfg(unix)]
 fn pid_alive(pid: u32) -> bool {
     // SAFETY: signal 0 only checks for existence/permission.
     unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+}
+
+#[cfg(windows)]
+fn pid_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: plain Win32 calls on a handle we open and close here.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(h, &mut code) != 0;
+        CloseHandle(h);
+        ok && code == STILL_ACTIVE as u32
+    }
+}
+
+/// Asks the sidecar `pid` to stop gracefully: SIGTERM on Unix; on Windows, which has no
+/// SIGTERM, POST /api/shutdown with our control token (needs its ports).
+#[cfg(unix)]
+fn request_stop(_shared: &Shared, pid: u32, _ports: Option<Ports>) {
+    // SAFETY: kill(2) on a pid the caller verified: our child (residual risk: the shell plugin
+    // reaps the child on exit before run_child clears the slot, a window of microseconds), or
+    // an adopted sidecar re-verified just now via runtime.json + our token.
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+    }
+}
+
+#[cfg(windows)]
+fn request_stop(shared: &Shared, pid: u32, ports: Option<Ports>) {
+    let Some(p) = ports else {
+        log::warn!("sidecar (pid {pid}) has no control port yet; it will be terminated");
+        return;
+    };
+    if let Err(e) = tauri::async_runtime::block_on(crate::control::request_shutdown(shared, p)) {
+        log::warn!("shutdown request to the sidecar (pid {pid}) failed: {e}");
+    }
+}
+
+/// Ends an adopted sidecar that did not stop in time.
+#[cfg(unix)]
+fn force_kill(pid: u32) {
+    // SAFETY: plain kill(2); the pid was re-verified before the graceful stop.
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL);
+    }
+}
+
+#[cfg(windows)]
+fn force_kill(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    // SAFETY: plain Win32 calls on a handle we open and close here.
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !h.is_null() {
+            TerminateProcess(h, 1);
+            CloseHandle(h);
+        }
+    }
 }
 
 /// Restart delays 2, 4, 8, … capped at 60 seconds.
@@ -535,8 +613,8 @@ async fn watch_adopted(shared: &Shared) {
     }
 }
 
-/// Stops the supervisor and terminates the sidecar (spawned or adopted): SIGTERM, wait up
-/// to 5 s, then SIGKILL. Blocking; called from the main thread on RunEvent::Exit.
+/// Stops the supervisor and terminates the sidecar (spawned or adopted): SIGTERM (Windows:
+/// the control API's shutdown request), wait up to 5 s, then SIGKILL (Windows: terminate). Blocking; called from the main thread on RunEvent::Exit.
 pub fn shutdown(shared: &Shared) {
     let pid = {
         let slot = shared.child();
@@ -549,11 +627,7 @@ pub fn shutdown(shared: &Shared) {
     };
     if let Some(pid) = pid {
         log::info!("stopping sidecar (pid {pid})");
-        // SAFETY: kill(2) on our child's pid. Residual risk: the shell plugin reaps the
-        // child on exit before run_child clears the slot, a window of microseconds.
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGTERM);
-        }
+        request_stop(shared, pid, shared.ports());
         if wait_until(|| shared.child().is_none()) {
             log::info!("sidecar stopped");
             return;
@@ -567,15 +641,12 @@ pub fn shutdown(shared: &Shared) {
             let _ = c.kill();
         }
     } else if let Some(pid) = adopted {
-        if !adopted_still_ours(shared, pid) {
+        let Some(ports) = adopted_still_ours(shared, pid) else {
             log::warn!("not signalling pid {pid}: ownership could not be re-verified");
             return;
-        }
+        };
         log::info!("stopping adopted sidecar (pid {pid})");
-        // SAFETY: plain kill(2); the pid was re-verified just now via runtime.json + our token.
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGTERM);
-        }
+        request_stop(shared, pid, Some(ports));
         if wait_until(|| !pid_alive(pid)) {
             log::info!("adopted sidecar stopped");
         } else {
@@ -583,9 +654,7 @@ pub fn shutdown(shared: &Shared) {
                 "adopted sidecar did not stop within {}s; killing it",
                 STOP_GRACE.as_secs()
             );
-            unsafe {
-                libc::kill(pid as libc::pid_t, libc::SIGKILL);
-            }
+            force_kill(pid);
         }
     }
 }
@@ -605,6 +674,7 @@ fn wait_until(done: impl Fn() -> bool) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(not(windows))]
     #[test]
     fn data_home_rejects_relative() {
         let user = Some(std::ffi::OsString::from("/Users/x"));
@@ -623,6 +693,22 @@ mod tests {
         );
         assert_eq!(resolve_data_home(None, user), Some(def));
         assert_eq!(resolve_data_home(Some("rel".into()), None), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn data_home_windows() {
+        let local = Some(std::ffi::OsString::from(r"C:\Users\x\AppData\Local"));
+        let def = PathBuf::from(r"C:\Users\x\AppData\Local\Pigeonhole");
+        assert_eq!(
+            resolve_data_home(Some(r"D:\ph".into()), local.clone()),
+            Some(PathBuf::from(r"D:\ph"))
+        );
+        assert_eq!(
+            resolve_data_home(Some("relative".into()), local.clone()),
+            Some(def.clone())
+        );
+        assert_eq!(resolve_data_home(None, local), Some(def));
     }
 
     #[test]

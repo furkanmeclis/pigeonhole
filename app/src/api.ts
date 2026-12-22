@@ -101,8 +101,18 @@ export type ConnectRequest = {
   process: RequestProcess | null;
 };
 
-/** How the peer's code signature is anchored (sidecar peerproc.Trust). */
-export type ProcessTrust = "developer_id" | "apple_system" | "untrusted_signature" | "unsigned" | "unknown";
+/**
+ * How the peer's code signature is anchored (sidecar peerproc.Trust). developer_id and
+ * apple_system come from macOS, verified_publisher and os_system from Windows (Authenticode).
+ */
+export type ProcessTrust =
+  | "developer_id"
+  | "apple_system"
+  | "verified_publisher"
+  | "os_system"
+  | "untrusted_signature"
+  | "unsigned"
+  | "unknown";
 
 export type RequestProcess = {
   pid?: number;
@@ -111,7 +121,7 @@ export type RequestProcess = {
   /** Enclosing .app bundle, e.g. /Applications/Claude.app. */
   app?: string;
   trust: ProcessTrust;
-  /** Leaf certificate summary; set only for developer_id. */
+  /** Leaf certificate summary; set only for developer_id and verified_publisher. */
   signer?: string;
   /** Verified team; set only for developer_id. */
   team_id?: string;
@@ -203,6 +213,8 @@ export interface Discovery {
   whisper: ToolInfo;
   ffmpeg: ToolInfo;
   brew: boolean;
+  /** Windows: where to download whisper-cli when it is missing (no package manager has it). */
+  whisper_url?: string;
   /** Empty when both tools were found. */
   install_command: string;
 }

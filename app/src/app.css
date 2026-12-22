@@ -378,3 +378,7 @@ html.tray body {
 .ph-nav-dot[data-variant="orange"] {
   background: var(--color-warning);
 }
+/* Windows 11 flyouts have smaller corners than macOS menus. */
+html.platform-windows.tray .tray-panel {
+  border-radius: 8px;
+}

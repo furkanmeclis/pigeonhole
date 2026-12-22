@@ -579,7 +579,10 @@
         "systemTool": "macOS system tool: can be driven by any script",
         "untrusted": "signature not verified by Apple",
         "unsigned": "unsigned",
-        "unknown": "signature could not be checked"
+        "unknown": "signature could not be checked",
+        "verifiedPublisher": "signature verified by Windows: {{signer}}",
+        "osSystem": "part of Windows",
+        "osSystemTool": "Windows system tool: can be driven by any script"
       },
       "genericTool": "runs any script it is given",
       "processHint": "This names the program holding the connection, which another program could have handed it to. It is not a reason to approve: any program you run can ask, and a trusted app can be driven by another one.",
@@ -678,7 +681,9 @@
         "interrupted": "It was interrupted.",
         "cancelled": "It was cancelled.",
         "busy": "Too many jobs are waiting."
-      }
+      },
+      "whisperDownload": "whisper-cli is not in winget. Download whisper-bin-x64.zip from the whisper.cpp releases, unzip it (for example to C:\\Program Files\\whisper.cpp), then choose whisper-cli.exe above or press Check again.",
+      "openWhisperReleases": "Open whisper.cpp releases"
     }
   },
   "report": {

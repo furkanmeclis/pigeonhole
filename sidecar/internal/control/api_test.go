@@ -806,3 +806,23 @@ func TestAPI_KillBlocksReadingSetting(t *testing.T) {
 		t.Fatal("reads still blocked after turning the setting off")
 	}
 }
+
+func TestShutdown(t *testing.T) {
+	e := newAPIEnv(t)
+	if code, _ := e.req("POST", "/api/shutdown", nil, nil); code != http.StatusNotFound {
+		t.Fatalf("without Shutdown: %d", code)
+	}
+	called := make(chan struct{})
+	e.api.d.Shutdown = func() { close(called) }
+	if code, _ := e.req("POST", "/api/shutdown", nil, map[string]string{"X-Control-Token": "wrong"}); code != http.StatusUnauthorized {
+		t.Fatalf("bad token: %d", code)
+	}
+	if code, _ := e.req("POST", "/api/shutdown", nil, nil); code != http.StatusAccepted {
+		t.Fatalf("shutdown: %d", code)
+	}
+	select {
+	case <-called:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown not called")
+	}
+}

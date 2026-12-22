@@ -44,6 +44,28 @@ pnpm tauri dev
 To keep test data away from your real account data, point the sidecar at a scratch directory:
 `PIGEONHOLE_HOME=/absolute/path/to/scratch`.
 
+### Building on Windows
+
+You need Windows 10 or 11 (x64), the Visual Studio 2022 Build Tools with the "Desktop
+development with C++" workload, WebView2 (preinstalled on Windows 11), Go, Rust stable via
+rustup (the default `x86_64-pc-windows-msvc` toolchain), Node.js 22+, pnpm and Git for Windows
+(for Git Bash). From Git Bash:
+
+```sh
+# pigeonholed.exe for x64 and arm64 (cgo off) into app/src-tauri/binaries/
+bash scripts/build-sidecar.sh          # detects Windows; `bash scripts/build-sidecar.sh windows` elsewhere
+
+cd app
+pnpm install
+pnpm tauri dev
+pnpm tauri build                       # NSIS installer under src-tauri/target/release/bundle/nsis/
+```
+
+Platform code lives behind build tags (`_windows.go`, `_unix.go`, `_darwin.go`) in the sidecar
+and behind `#[cfg(windows)]` / `#[cfg(target_os = "macos")]` in the shell. Before pushing a
+sidecar change from a Mac or Linux, also run `GOOS=windows go vet ./...`. `go test -race` on
+Windows needs cgo, that is a gcc on `PATH` (the GitHub runner has MinGW).
+
 ### Demo data and screenshots
 
 `sidecar/cmd/pigeonhole-demo-seed` fills an empty home with fake data: three projects, contacts
@@ -96,7 +118,8 @@ go test -race -count=1 ./...
 
 On a Mac, `PIGEONHOLE_KEYCHAIN_TEST=1 go test ./internal/keychain` also runs a round trip
 through your login Keychain (a throwaway test item; macOS may ask for access). It is off by
-default and in CI.
+default and in CI. On Windows the same test writes a throwaway entry to Windows Credential
+Manager and runs by default; it skips itself when the vault cannot be written.
 
 Rust (from `app/src-tauri/`, after building the sidecar and running `pnpm build` in `app/`):
 

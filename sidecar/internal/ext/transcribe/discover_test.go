@@ -11,7 +11,7 @@ import (
 func withSearch(t *testing.T, dirs, brews []string) {
 	t.Helper()
 	oldDirs, oldBrew, oldLook := searchDirs, brewPaths, lookPath
-	searchDirs, brewPaths = dirs, brews
+	searchDirs, brewPaths = func() []string { return dirs }, brews
 	lookPath = func(string) (string, error) { return "", errors.New("not in PATH") }
 	t.Cleanup(func() { searchDirs, brewPaths, lookPath = oldDirs, oldBrew, oldLook })
 }
@@ -87,9 +87,9 @@ func TestValidateBinary_RejectsDirAndNonExec(t *testing.T) {
 	dir := t.TempDir()
 	plain := filepath.Join(dir, "plain")
 	os.WriteFile(plain, []byte("x"), 0o644)
-	exe := filepath.Join(dir, "exe")
+	exe := filepath.Join(dir, "exe"+exeSuffix)
 	os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700)
-	ln := link(t, dir, "ln", exe)
+	ln := link(t, dir, "ln"+exeSuffix, exe)
 	dangling := link(t, dir, "dangling", filepath.Join(dir, "missing"))
 	for _, c := range []struct {
 		path string
