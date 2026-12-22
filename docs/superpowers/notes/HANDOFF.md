@@ -57,3 +57,7 @@ Branch to work on: `wip/task18-oauth` (based on `feat/ui`, which is based on `fe
   - a real voice note and video end to end, with the tray line
   - the right-click menu and title-bar double-click from Task 17
 - After that, per the owner: final approval, then merge into main, tag v0.0.1 and run the release workflow.
+- Added later (owner request): the "sensitive-data masking" extension (`redact`, off by default). It masks IBAN, TCKN
+  and card numbers (optionally phone and email) in what agents receive; storage keeps the originals. It went through a
+  leak review and the bypasses it found were fixed. Owner check on the Mac: the Extensions page card, then a test
+  message with an IBAN in an enabled project.
