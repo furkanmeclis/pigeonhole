@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -98,7 +99,7 @@ func TestDownload_OKAtomicRename0600(t *testing.T) {
 	}
 	fi, _ := os.Stat(p)
 	di, _ := os.Stat(d.Dir)
-	if fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700 {
+	if (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) || (runtime.GOOS != "windows" && di.Mode().Perm() != 0o700) {
 		t.Fatalf("modes %v %v", fi.Mode(), di.Mode())
 	}
 	if !Present(d.Dir, m) {

@@ -11,7 +11,7 @@ import (
 func withSearch(t *testing.T, dirs, brews []string) {
 	t.Helper()
 	oldDirs, oldBrew, oldLook := searchDirs, brewPaths, lookPath
-	searchDirs, brewPaths = dirs, brews
+	searchDirs, brewPaths = func() []string { return dirs }, brews
 	lookPath = func(string) (string, error) { return "", errors.New("not in PATH") }
 	t.Cleanup(func() { searchDirs, brewPaths, lookPath = oldDirs, oldBrew, oldLook })
 }

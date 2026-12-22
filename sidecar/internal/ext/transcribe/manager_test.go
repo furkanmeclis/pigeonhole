@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -420,7 +421,7 @@ func TestManager_RequeuesPendingOnStart(t *testing.T) {
 		t.Fatal("stale temp dir kept")
 	}
 	for _, d := range []string{"tmp", "models"} {
-		if fi, err := os.Stat(filepath.Join(e.home, d)); err != nil || fi.Mode().Perm() != 0o700 {
+		if fi, err := os.Stat(filepath.Join(e.home, d)); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o700) {
 			t.Fatalf("%s: %v %v", d, fi, err)
 		}
 	}

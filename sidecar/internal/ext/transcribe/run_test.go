@@ -1,3 +1,5 @@
+//go:build !windows
+
 package transcribe
 
 import (
@@ -12,8 +14,6 @@ import (
 	"testing"
 	"time"
 )
-
-var ctx = context.Background()
 
 func TestRun_FixedArgvNoShell(t *testing.T) {
 	r := Runner{Home: fakeHome(t)}

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os/exec"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -42,18 +41,21 @@ func (r Runner) Run(ctx context.Context, bin string, args []string, timeout time
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "HOME=" + r.Home}
+	cmd.Env = childEnv(r.Home)
 	cmd.Dir = r.Home
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return killGroup(cmd) }
+	g := newGroup(cmd)
+	defer g.close()
+	cmd.Cancel = g.kill
 	cmd.WaitDelay = 2 * time.Second
 	var out, errb capped
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	err = cmd.Run()
-	// Leftover grandchildren (if any) go with the group. The group id cannot be reused
-	// while any member of the group is alive, so this never hits an unrelated process.
+	if err = cmd.Start(); err == nil {
+		g.started()
+		err = cmd.Wait()
+	}
+	// Leftover grandchildren (if any) go with the group (see the platform's group type).
 	if cmd.Process != nil {
-		_ = killGroup(cmd)
+		_ = g.kill()
 	}
 	stdout, stderr = out.buf.Bytes(), errb.buf.Bytes()
 	if err == nil {
@@ -74,17 +76,6 @@ func (r Runner) Run(ctx context.Context, bin string, args []string, timeout time
 		return stdout, stderr, &ExitError{Code: ee.ExitCode(), Stderr: string(tail)}
 	}
 	return stdout, stderr, err
-}
-
-func killGroup(cmd *exec.Cmd) error {
-	if cmd.Process == nil || cmd.Process.Pid <= 0 {
-		return nil
-	}
-	err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
-	}
-	return err
 }
 
 // capped keeps the first maxOutput bytes written and silently discards the rest.
