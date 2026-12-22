@@ -52,7 +52,7 @@ const (
 	msgAmbiguousID    = "message_id_ambiguous: this message_id exists in more than one of your chats; pass chat as well"
 	msgUnknownSince   = "unknown_since: since must be a message id from this project or an RFC 3339 time"
 	msgKillSwitch     = "Sending is paused by the owner (kill switch). Do not retry; it stays paused until the owner turns the kill switch off."
-	msgAccessPaused   = "Agent access is paused by the owner."
+	msgAccessPaused   = "Agent access is paused by the owner. Do not retry; it stays paused until the owner turns the kill switch off."
 )
 
 // toolErr is a tool failure. denied marks policy refusals (audit result "denied").
