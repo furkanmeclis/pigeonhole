@@ -277,9 +277,10 @@ func Run(parent context.Context, cfg Config) (err error) {
 	modelsDir := filepath.Join(home, "models")
 	runner := transcribe.Runner{Home: home}
 	var ctlAPI atomic.Pointer[control.API] // set below; job counts go to its SSE stream
+	engines := transcribe.NewEngineFactory(runner, modelsDir)
 	mgr := transcribe.NewManager(transcribe.Deps{
 		Store: db, Gate: g, Hub: hub, Media: client, MediaDir: mediaDir, Home: home,
-		Seconds: wa.MediaSeconds, Engine: transcribe.NewEngineFactory(runner, modelsDir), Log: log,
+		Seconds: wa.MediaSeconds, Engine: engines.Engine, RefreshTools: engines.Refresh, Log: log,
 		OnJobs: func(running, queued int) {
 			if a := ctlAPI.Load(); a != nil {
 				a.PublishJobs(running, queued)

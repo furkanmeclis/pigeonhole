@@ -23,6 +23,8 @@ type TranscribeDeps struct {
 	Manager interface {
 		Reconfigure(transcribe.Config)
 		Jobs() (running, queued int)
+		// RefreshTools makes the next job look for the tools again.
+		RefreshTools()
 	}
 	Runner     transcribe.Runner // Home = Pigeonhole home
 	ModelsDir  string
@@ -178,6 +180,10 @@ func (a *API) transcribeState(ctx context.Context) map[string]any {
 }
 
 func (a *API) getTranscribe(w http.ResponseWriter, r *http.Request) {
+	// The page fetches this on open and on "Check again": the jobs then use what it found.
+	if m := a.d.Transcribe.Manager; m != nil {
+		m.RefreshTools()
+	}
 	writeJSON(w, http.StatusOK, a.transcribeState(r.Context()))
 }
 

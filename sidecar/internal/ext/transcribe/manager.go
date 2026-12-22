@@ -50,6 +50,9 @@ type Deps struct {
 	// Engine builds an engine for the configuration; a *JobError (tool_missing or
 	// model_missing) when it cannot.
 	Engine func(Config) (*Engine, error)
+	// RefreshTools, if set, drops cached tool discovery (EngineFactory.Refresh). Called on
+	// Start, on Reconfigure and by RefreshTools.
+	RefreshTools func()
 	// OnJobs, if set, is told the job counts whenever they change (tray, SSE).
 	OnJobs func(running, queued int)
 	Log    zerolog.Logger
@@ -159,6 +162,7 @@ func (m *Manager) Start(ctx context.Context) {
 		}
 	}
 
+	m.RefreshTools()
 	cfg := Load(ctx, m.d.Store)
 	pending, err := m.d.Store.PendingTranscripts(ctx)
 	if err != nil {
@@ -199,6 +203,14 @@ func (m *Manager) Start(ctx context.Context) {
 		m.mu.Unlock()
 	}()
 	m.notify()
+}
+
+// RefreshTools makes the next job look for whisper-cli and ffmpeg again (the owner pressed
+// "Check again", or installed or moved a tool).
+func (m *Manager) RefreshTools() {
+	if m.d.RefreshTools != nil {
+		m.d.RefreshTools()
+	}
 }
 
 // Wait blocks until the workers have stopped (after Start's ctx is cancelled).
@@ -334,6 +346,7 @@ func (m *Manager) Enqueue(ctx context.Context, chat, id string) error {
 // Reconfigure applies a new configuration. Switched off, queued jobs are recorded as
 // cancelled (no monitor event) and running ones are cancelled.
 func (m *Manager) Reconfigure(c Config) {
+	m.RefreshTools()
 	m.mu.Lock()
 	m.cfg = c
 	var dropped []queuedJob
@@ -588,12 +601,48 @@ func sanitizeName(s string) string {
 	return out
 }
 
-// NewEngineFactory returns the production Deps.Engine: it discovers whisper-cli and ffmpeg
-// (configured paths first) and resolves the model in modelsDir, or the custom model file.
-func NewEngineFactory(r Runner, modelsDir string) func(Config) (*Engine, error) {
-	return func(c Config) (*Engine, error) {
-		return EngineFor(r, modelsDir, Discover(context.Background(), r, c.WhisperPath, c.FFmpegPath), c)
+// EngineFactory is the production Deps.Engine: it builds engines from the configured tool
+// paths and model. Tool discovery (which runs the binaries to probe them) is cached per
+// configured paths until Refresh, so jobs do not probe the tools every time.
+type EngineFactory struct {
+	r         Runner
+	modelsDir string
+	discover  func(whisperPath, ffmpegPath string) Discovery
+
+	mu     sync.Mutex
+	key    [2]string
+	cached *Discovery
+}
+
+// NewEngineFactory returns a factory for whisper-cli and ffmpeg (configured paths first) and
+// the model in modelsDir, or the custom model file.
+func NewEngineFactory(r Runner, modelsDir string) *EngineFactory {
+	return &EngineFactory{r: r, modelsDir: modelsDir, discover: func(w, f string) Discovery {
+		return Discover(context.Background(), r, w, f)
+	}}
+}
+
+// Engine builds an engine for c; a *JobError (tool_missing or model_missing) when it cannot.
+func (f *EngineFactory) Engine(c Config) (*Engine, error) {
+	return EngineFor(f.r, f.modelsDir, f.tools(c), c)
+}
+
+func (f *EngineFactory) tools(c Config) Discovery {
+	key := [2]string{c.WhisperPath, c.FFmpegPath}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cached == nil || f.key != key {
+		d := f.discover(c.WhisperPath, c.FFmpegPath)
+		f.cached, f.key = &d, key
 	}
+	return *f.cached
+}
+
+// Refresh drops the cached discovery; the next job looks for the tools again.
+func (f *EngineFactory) Refresh() {
+	f.mu.Lock()
+	f.cached = nil
+	f.mu.Unlock()
 }
 
 // ModelFile returns the model file configuration c uses, if it is ready: a downloaded and

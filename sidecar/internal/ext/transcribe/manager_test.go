@@ -595,7 +595,7 @@ func TestManager_JobsCounterCallsOnJobs(t *testing.T) {
 func TestEngineFactory_MissingParts(t *testing.T) {
 	withSearch(t, nil, nil)
 	home := fakeHome(t)
-	f := NewEngineFactory(Runner{Home: home}, filepath.Join(home, "models"))
+	f := NewEngineFactory(Runner{Home: home}, filepath.Join(home, "models")).Engine
 	c := Default()
 	if _, err := f(c); jobCode(err) != CodeToolMissing {
 		t.Fatalf("%v", err)
@@ -733,5 +733,47 @@ func TestManager_RemoveKeyframesOnlyInsideMedia(t *testing.T) {
 	}
 	if _, err := os.Stat(e.media); err != nil {
 		t.Fatal("removed the media dir itself")
+	}
+}
+
+func TestEngineFactory_CachesDiscoveryUntilRefresh(t *testing.T) {
+	home := fakeHome(t)
+	f := NewEngineFactory(Runner{Home: home}, filepath.Join(home, "models"))
+	var probes atomic.Int32
+	f.discover = func(w, ff string) Discovery {
+		probes.Add(1)
+		return Discovery{Whisper: Tool{Path: w, Found: true}, FFmpeg: Tool{Path: ff, Found: true}}
+	}
+	c := Default()
+	c.WhisperPath, c.FFmpegPath = "/a/whisper-cli", "/a/ffmpeg"
+	for i := 0; i < 3; i++ {
+		f.Engine(c)
+	}
+	if n := probes.Load(); n != 1 {
+		t.Fatalf("%d probes for 3 jobs", n)
+	}
+	c.FFmpegPath = "/b/ffmpeg" // other configured paths: probe again
+	f.Engine(c)
+	f.Engine(c)
+	if n := probes.Load(); n != 2 {
+		t.Fatalf("%d probes after a path change", n)
+	}
+	f.Refresh()
+	f.Engine(c)
+	if n := probes.Load(); n != 3 {
+		t.Fatalf("%d probes after refresh", n)
+	}
+}
+
+func TestManager_RefreshesToolsOnStartAndReconfigure(t *testing.T) {
+	e := newMEnv(t, onCfg())
+	var refreshes atomic.Int32
+	e.deps.RefreshTools = func() { refreshes.Add(1) }
+	m := NewManager(e.deps)
+	e.start(t, m)
+	m.Reconfigure(*onCfg())
+	m.RefreshTools()
+	if n := refreshes.Load(); n != 3 {
+		t.Fatalf("%d refreshes", n)
 	}
 }

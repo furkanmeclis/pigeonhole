@@ -27,9 +27,12 @@ import (
 )
 
 type fakeMgr struct {
-	mu   sync.Mutex
-	cfgs []transcribe.Config
+	mu        sync.Mutex
+	cfgs      []transcribe.Config
+	refreshes int
 }
+
+func (f *fakeMgr) RefreshTools() { f.mu.Lock(); f.refreshes++; f.mu.Unlock() }
 
 func (f *fakeMgr) Reconfigure(c transcribe.Config) {
 	f.mu.Lock()
@@ -182,6 +185,13 @@ func TestExt_ListDefaultsOff(t *testing.T) {
 	if st.Config.Enabled || st.Discovery.InstallCommand != "brew install whisper-cpp ffmpeg" || len(st.Models) != 1 ||
 		st.Models[0].Present || !st.Models[0].Recommended || st.RAM != 4<<30 || string(st.Download) != "null" {
 		t.Fatalf("%+v %s", st, st.Download)
+	}
+	// "Check again" (a fresh GET) makes the jobs look for the tools again
+	e.mgr.mu.Lock()
+	n := e.mgr.refreshes
+	e.mgr.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("refreshes %d", n)
 	}
 	// without the extension wired, the routes do not exist
 	plain := newAPIEnv(t)
