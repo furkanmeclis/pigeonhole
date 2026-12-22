@@ -72,8 +72,10 @@ type downloadState struct {
 
 func (a *API) extensionRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/extensions", a.listExtensions)
-	m.HandleFunc("GET /api/extensions/redact", a.getRedact)
-	m.HandleFunc("PUT /api/extensions/redact", a.putRedact)
+	m.HandleFunc("GET /api/privacy/masking", a.getMasking)
+	m.HandleFunc("PUT /api/privacy/masking", a.putMasking)
+	m.HandleFunc("GET /api/alerts/keywords", a.getKeywords)
+	m.HandleFunc("PUT /api/alerts/keywords", a.putKeywords)
 	m.HandleFunc("GET /api/extensions/transcribe", a.tx(a.getTranscribe))
 	m.HandleFunc("PUT /api/extensions/transcribe", a.tx(a.putTranscribe))
 	m.HandleFunc("POST /api/extensions/transcribe/models/{id}/download", a.tx(a.startDownload))

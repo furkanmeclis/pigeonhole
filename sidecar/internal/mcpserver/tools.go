@@ -17,11 +17,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow/types"
 
-	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/alerts"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/media"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -36,6 +37,7 @@ const (
 	maxInlineImage = 5 << 20
 	historyDefault = 50
 	historyMax     = 100
+	maxDays        = 30
 )
 
 // Error messages shown to agents. They never contain message content.
@@ -347,7 +349,11 @@ type helloOut struct {
 	Limits   limitsOut    `json:"limits"`
 	// Extensions lists extensions active for any of the agent's projects; omitted when none.
 	Extensions []string `json:"extensions,omitempty"`
-	// Notes explain what active extensions change in what the agent reads; omitted when none.
+	// Features lists core features on for any of the agent's projects (masking,
+	// keyword_alerts); omitted when none.
+	Features []string `json:"features,omitempty"`
+	// Notes explain what active extensions and features change in what the agent reads;
+	// omitted when none.
 	Notes []string `json:"notes,omitempty"`
 }
 
@@ -373,6 +379,7 @@ type openMonitorIn struct {
 	ProjectID  string `json:"project_id" jsonschema:"project id from list_projects"`
 	Since      string `json:"since,omitempty" jsonschema:"optional: replay stored messages after this point first: a message id you saw (e.g. the cursor of your last wait_for_messages) or an RFC 3339 time"`
 	IncludeOwn *bool  `json:"include_own,omitempty" jsonschema:"optional: deliver messages sent from this account (from_me: true); default true"`
+	AlertsOnly bool   `json:"alerts_only,omitempty" jsonschema:"optional: deliver only messages that match one of the owner's keywords (alert.keywords), plus history_filled/history_fill_failed events; default false"`
 }
 
 type monitorOut struct {
@@ -410,11 +417,27 @@ type historyIn struct {
 	ProjectID string `json:"project_id" jsonschema:"project id the chat belongs to"`
 	Chat      string `json:"chat" jsonschema:"chat: +905321234567, 905321234567, ...@s.whatsapp.net, ...@g.us or ...@lid"`
 	Before    string `json:"before,omitempty" jsonschema:"only messages older than this RFC3339 time"`
+	Since     string `json:"since,omitempty" jsonschema:"optional: only messages at or after this RFC3339 time"`
+	Days      int    `json:"days,omitempty" jsonschema:"optional: only messages of the last N days (1-30); not together with since"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"max messages (default 50, max 100)"`
 }
 
 type historyOut struct {
 	Events []model.Event `json:"events"`
+	// More (since/days only): older messages in the range were left out; call again with
+	// before = the timestamp of the first event.
+	More bool `json:"more,omitempty"`
+}
+
+type fetchHistoryIn struct {
+	Chat string `json:"chat" jsonschema:"chat in one of your projects (the chat value from list_projects)"`
+	Days int    `json:"days,omitempty" jsonschema:"how many days back to fetch (1-30, default 7)"`
+}
+
+type fetchHistoryOut struct {
+	Chat   string `json:"chat"`
+	Status string `json:"status"` // requested | already_stored
+	Since  string `json:"since"`
 }
 
 type messageIn struct {
@@ -482,14 +505,16 @@ func (s *Server) registerTools(ms *mcp.Server) {
 		`{"client":"claude-code","purpose":"answer customer questions in the Acme project"}`, ro), tool(s, "hello", s.hello))
 	mcp.AddTool(ms, add("list_projects", "List your projects and their member chats. Use a member's chat value as is wherever a tool takes chat.",
 		`{}`, ro), tool(s, "list_projects", s.listProjects))
-	mcp.AddTool(ms, add("open_monitor", "Open a monitor on a project; then loop wait_for_messages. since replays stored messages first: those stored after a message id (e.g. your last cursor) or with a timestamp after an RFC 3339 time, capped at 400 (truncated: fill the gap with get_history). Replay covers new messages and reactions only; edits and deletions of messages from before since are not replayed (a replayed message shows its current text). An edit or deletion id used as since resolves to the edited message's own row. include_own=false hides messages sent from this account.",
+	mcp.AddTool(ms, add("open_monitor", "Open a monitor on a project; then loop wait_for_messages. alerts_only=true delivers only messages matching the owner's keywords (keyword alerts extension) and history events. since replays stored messages first: those stored after a message id (e.g. your last cursor) or with a timestamp after an RFC 3339 time, capped at 400 (truncated: fill the gap with get_history). Replay covers new messages and reactions only; edits and deletions of messages from before since are not replayed (a replayed message shows its current text). An edit or deletion id used as since resolves to the edited message's own row. include_own=false hides messages sent from this account.",
 		`{"project_id":"prj_…","since":"3EB0…","include_own":false}`, nil), tool(s, "open_monitor", s.openMonitor))
 	mcp.AddTool(ms, add("wait_for_messages", "Long-poll a monitor for new events (default 25 s, max 55 s). Returns cursor, the last delivered event id. Monitors idle for 10 minutes are closed: reopen with open_monitor since=<cursor>.",
 		`{"monitor_id":"mon_…","timeout_s":25}`, ro), tool(s, "wait_for_messages", s.waitForMessages))
 	mcp.AddTool(ms, add("close_monitor", "Close a monitor.",
 		`{"monitor_id":"mon_…"}`, nil), tool(s, "close_monitor", s.closeMonitor))
-	mcp.AddTool(ms, add("get_history", "Stored message history of a chat in one of your projects.",
-		`{"project_id":"prj_…","chat":"+905321234567","limit":50}`, ro), tool(s, "get_history", s.getHistory))
+	mcp.AddTool(ms, add("get_history", "Stored message history of a chat in one of your projects, oldest first: the newest limit messages before before, optionally only those since an RFC 3339 time or of the last days (1-30). With since/days, more=true means older messages in the range were left out: call again with before = the first event's timestamp.",
+		`{"project_id":"prj_…","chat":"+905321234567","days":7,"limit":100}`, ro), tool(s, "get_history", s.getHistory))
+	mcp.AddTool(ms, add("fetch_history", "Ask the linked phone for older messages of a chat that Pigeonhole has not stored (e.g. from before the chat was added). Returns at once with status requested; the messages are stored as they arrive and your monitors get a history_filled event (history.count) or history_fill_failed (history.reason: no_response, not_connected, send_failed) within about a minute. Then read them with get_history days=N. status already_stored: stored messages already reach that far back. The phone must be online; it decides how much it sends. Max 3 per hour; one request per chat at a time.",
+		`{"chat":"+905321234567","days":7}`, nil), tool(s, "fetch_history", s.fetchHistory))
 	mcp.AddTool(ms, add("get_media", "Download a message's media. Images up to 5 MB are returned inline; otherwise a local file path with metadata. keyframe returns a still image of a transcribed video instead.",
 		`{"message_id":"3EB0…"}`, ro), tool(s, "get_media", s.getMedia))
 	mcp.AddTool(ms, add("get_transcript", "Read the stored transcript of a voice, audio or video message (Pigeonhole transcription extension). Video transcripts have timed segments with a language per segment.",
@@ -552,8 +577,12 @@ func (s *Server) hello(c *call, in helloIn) (*mcp.CallToolResult, helloOut, erro
 		out.Extensions = append(out.Extensions, "transcribe")
 	}
 	if s.d.Redact != nil && s.d.Redact(c.ctx).Applies(ids) {
-		out.Extensions = append(out.Extensions, "redact")
-		out.Notes = append(out.Notes, redact.Note)
+		out.Features = append(out.Features, "masking")
+		out.Notes = append(out.Notes, privacy.Note)
+	}
+	if s.d.Keywords != nil && s.d.Keywords.Active(ids) {
+		out.Features = append(out.Features, "keyword_alerts")
+		out.Notes = append(out.Notes, alerts.Note)
 	}
 	return nil, out, nil
 }
@@ -629,11 +658,14 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 			}
 		}
 	}
-	id := s.d.Hub.OpenWith(c.agent.ID, pid, monitor.Options{ExcludeOwn: !includeOwn})
+	id := s.d.Hub.OpenWith(c.agent.ID, pid, monitor.Options{ExcludeOwn: !includeOwn, AlertsOnly: in.AlertsOnly})
 	out.MonitorID = id
 	c.note("monitor=%s", id)
 	if !includeOwn {
 		c.note("include_own=false")
+	}
+	if in.AlertsOnly {
+		c.note("alerts_only=true")
 	}
 	if since != "" {
 		// Opened first, then read: a message arriving meanwhile is buffered live (Prepend skips
@@ -653,6 +685,9 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 		inScope := evs[:0]
 		for _, ev := range evs {
 			if s.eventInProject(c.ctx, ev, pid) { // the same gate as live events
+				if s.d.Keywords != nil {
+					ev.Alert = s.d.Keywords.AlertFor(ev, pid)
+				}
 				inScope = append(inScope, ev)
 			}
 		}
@@ -789,8 +824,12 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 					out.Events = append(out.Events, mk.event(ev))
 				}
 			}
-			if n := len(out.Events); n > 0 {
-				s.d.Hub.SetCursor(info.ID, out.Events[n-1].ID)
+			// history_filled/history_fill_failed events have no id and are not a cursor
+			for i := len(out.Events) - 1; i >= 0; i-- {
+				if out.Events[i].ID != "" {
+					s.d.Hub.SetCursor(info.ID, out.Events[i].ID)
+					break
+				}
 			}
 			out.Cursor = s.d.Hub.Cursor(info.ID)
 			c.note("events=%d", len(out.Events))
@@ -839,12 +878,26 @@ func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, history
 			return nil, historyOut{}, failed("invalid before (want RFC3339)")
 		}
 	}
+	since, err := historySince(in.Since, in.Days, s.d.Clock())
+	if err != nil {
+		return nil, historyOut{}, err
+	}
 	limit := in.Limit
 	if limit <= 0 {
 		limit = historyDefault
 	}
 	limit = min(limit, historyMax)
-	evs, err := s.d.Store.History(c.ctx, chat.String(), before, limit)
+	out := historyOut{}
+	var evs []model.Event
+	if since.IsZero() {
+		evs, err = s.d.Store.History(c.ctx, chat.String(), before, limit)
+	} else {
+		evs, err = s.d.Store.HistoryRange(c.ctx, chat.String(), since, before, limit+1)
+		if len(evs) > limit {
+			evs, out.More = evs[1:], true // the oldest extra row only tells there is more
+		}
+		c.note("since=%s", since.UTC().Format(time.RFC3339))
+	}
 	if err != nil {
 		return nil, historyOut{}, err
 	}
@@ -858,7 +911,29 @@ func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, history
 	c.note("project=%s", pid)
 	c.note("count=%d", len(evs))
 	mk.note(c)
-	return nil, historyOut{Events: evs}, nil
+	out.Events = evs
+	return nil, out, nil
+}
+
+// historySince turns get_history's since or days into a lower time bound (zero = none).
+func historySince(since string, days int, now time.Time) (time.Time, error) {
+	since = strings.TrimSpace(since)
+	switch {
+	case since != "" && days != 0:
+		return time.Time{}, failed("give since or days, not both")
+	case days != 0:
+		if days < 1 || days > maxDays {
+			return time.Time{}, failed("days must be 1-30")
+		}
+		return now.Add(-time.Duration(days) * 24 * time.Hour), nil
+	case since != "":
+		t, err := time.Parse(time.RFC3339, since)
+		if err != nil {
+			return time.Time{}, failed("invalid since (want RFC3339)")
+		}
+		return t, nil
+	}
+	return time.Time{}, nil
 }
 
 // insideDir reports whether p is inside dir (symlinks resolved).

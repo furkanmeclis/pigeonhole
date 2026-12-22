@@ -94,6 +94,8 @@ type Client struct {
 	pipe *Pipeline
 	base context.Context // lifetime context from Start
 
+	onFilled func(ctx context.Context, counts map[string]int) // ON_DEMAND history (history.go)
+
 	state   atomic.Int32
 	qr      chan string
 	cbMu    sync.Mutex
@@ -327,7 +329,8 @@ func (c *Client) handle(evt any) {
 		if p == nil || cli == nil {
 			return
 		}
-		p.IngestHistory(ctx, e.Data, cli.ParseWebMessage)
+		counts := p.IngestHistory(ctx, e.Data, cli.ParseWebMessage)
+		c.historyFilled(ctx, e.Data, counts)
 	case *events.Connected:
 		c.setState(Connected)
 		if p := c.pipeline(); p != nil {

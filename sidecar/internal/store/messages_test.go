@@ -180,3 +180,29 @@ func TestRetain_CustomDays(t *testing.T) {
 		t.Fatalf("audit=%+v", a)
 	}
 }
+
+func TestHistorySinceAndOldest(t *testing.T) {
+	db, _ := openTemp(t)
+	if _, ok, err := db.OldestMessage(ctx, chat); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	base := time.Now().Add(-10 * 24 * time.Hour).Truncate(time.Millisecond)
+	for i := 0; i < 10; i++ {
+		if err := db.SaveMessage(ctx, text(string(rune('a'+i)), base.Add(time.Duration(i)*24*time.Hour), "x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o, ok, err := db.OldestMessage(ctx, chat)
+	if err != nil || !ok || o.ID != "a" {
+		t.Fatal(o.ID, ok, err)
+	}
+	h, err := db.HistoryRange(ctx, chat, base.Add(7*24*time.Hour), time.Time{}, 100)
+	if err != nil || len(h) != 3 || h[0].ID != "h" || h[2].ID != "j" {
+		t.Fatalf("%d %v", len(h), err)
+	}
+	// since and before together; limit keeps the newest
+	h, _ = db.HistoryRange(ctx, chat, base.Add(2*24*time.Hour), base.Add(9*24*time.Hour), 2)
+	if len(h) != 2 || h[0].ID != "h" || h[1].ID != "i" {
+		t.Fatalf("%+v", h)
+	}
+}

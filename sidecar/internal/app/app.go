@@ -23,15 +23,17 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/alerts"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
-	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/redact"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/ext/transcribe"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/histfill"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/mcpserver"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/paths"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/privacy"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/wa"
 )
@@ -270,7 +272,11 @@ func Run(parent context.Context, cfg Config) (err error) {
 	lim := limits.New(control.LoadLimits(ctx, db), nil)
 	restoreLimiter(ctx, db, lim, log)
 	applyKillSwitch(ctx, db, lim, log)
-	pipe := &wa.Pipeline{Gate: g, Store: db, Hub: hub, Log: log}
+	// Keyword alerts (off by default) sit between the pipeline and the hub: they only see
+	// messages the gate let through and the store kept.
+	alerter := alerts.NewAlerter(hub, db, nil)
+	alerter.Set(alerts.Load(ctx, db))
+	pipe := &wa.Pipeline{Gate: g, Store: db, Hub: alerter, Log: log}
 	client.SetPipeline(pipe) // fills Namer and LIDMap
 
 	// Transcription extension (off by default): runs after the gate, on stored messages only.
@@ -280,7 +286,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 	var ctlAPI atomic.Pointer[control.API] // set below; job counts go to its SSE stream
 	engines := transcribe.NewEngineFactory(runner, modelsDir)
 	mgr := transcribe.NewManager(transcribe.Deps{
-		Store: db, Gate: g, Hub: hub, Media: client, MediaDir: mediaDir, Home: home,
+		Store: db, Gate: g, Hub: alerter, Media: client, MediaDir: mediaDir, Home: home,
 		Seconds: wa.MediaSeconds, Engine: engines.Engine, RefreshTools: engines.Refresh, Log: log,
 		OnJobs: func(running, queued int) {
 			if a := ctlAPI.Load(); a != nil {
@@ -290,6 +296,10 @@ func Run(parent context.Context, cfg Config) (err error) {
 	})
 	pipe.Ext = mgr
 
+	// On-demand history (fetch_history): the phone's answer takes the pipeline's history path.
+	filler := histfill.New(histfill.Deps{Req: client, Store: db, Gate: g, Hub: hub})
+	client.OnHistoryFilled(filler.Filled)
+
 	mcpH := mcpserver.New(mcpserver.Deps{
 		Store: db, Gate: g, Hub: hub, Limiter: lim, Sender: client, Media: client,
 		MediaDir: mediaDir, OutboxDir: filepath.Join(home, "outbox"), Log: log,
@@ -297,7 +307,9 @@ func Run(parent context.Context, cfg Config) (err error) {
 		// Persist the account/day window after each counted send (also hourly and on exit).
 		AfterSend:   func() { snapshotLimiter(context.Background(), db, lim, log) },
 		Transcriber: mgr,
-		Redact:      func(ctx context.Context) redact.Config { return redact.Load(ctx, db) },
+		Redact:      func(ctx context.Context) privacy.Config { return privacy.Load(ctx, db) },
+		Keywords:    alerter,
+		History:     filler,
 	})
 	// Agents connect by owner approval (OAuth / device flow) on the MCP listener.
 	broker := oauth.New(oauth.Deps{Store: db, Log: log})
@@ -306,9 +318,11 @@ func Run(parent context.Context, cfg Config) (err error) {
 		Dropped: pipe.Dropped, Token: cfg.ControlToken, Version: cfg.Version, Log: log, Ctx: ctx,
 		Transcribe: &control.TranscribeDeps{Manager: mgr, Runner: runner, ModelsDir: modelsDir,
 			Downloader: &transcribe.Downloader{Dir: modelsDir}},
+		Keywords: alerter,
 	})
 	defer api.Close()
 	ctlAPI.Store(api)
+	alerter.SetNotifier(api.NotifyKeyword)
 
 	mcpL, mcpPort, err := ListenPreferred(ctx, db, "mcp_port", cfg.MCPPort)
 	if err != nil {

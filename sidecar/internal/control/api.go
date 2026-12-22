@@ -88,6 +88,8 @@ type Deps struct {
 	MonitorPoll time.Duration
 	// Transcribe serves /api/extensions* (nil: those routes answer 404).
 	Transcribe *TranscribeDeps
+	// Keywords receives keyword configuration changes (nil: stored only).
+	Keywords KeywordsSink
 }
 
 // API is the control HTTP handler. Use New; call Close on shutdown.

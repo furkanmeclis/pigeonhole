@@ -452,3 +452,23 @@ func TestHub_ReplayCapLeavesRoomForLive(t *testing.T) {
 		t.Fatalf("dropped %d, first %s", b.Dropped, b.Events[0].ID)
 	}
 }
+
+func TestHub_AlertsOnly(t *testing.T) {
+	h, _ := newHub()
+	id := h.OpenWith("a", "p", Options{AlertsOnly: true})
+	all := h.Open("a", "p")
+	h.Publish(model.Event{ID: "1", Chat: "c", Type: "text"}, []string{"p"})
+	h.Publish(model.Event{ID: "2", Chat: "c", Type: "text", Alert: &model.Alert{Keywords: []string{"acil"}}}, []string{"p"})
+	h.Publish(model.Event{Chat: "c", Type: "history_filled", History: &model.HistoryFill{Count: 3}}, []string{"p"})
+	got := h.Prepend(id, []model.Event{{ID: "0", Chat: "c", Type: "text"}, {ID: "00", Chat: "c", Type: "text", Alert: &model.Alert{}}})
+	if len(got) != 1 || got[0].ID != "00" {
+		t.Fatalf("prepend %+v", got)
+	}
+	b, err := h.Wait(context.Background(), "a", id, time.Millisecond)
+	if err != nil || len(b.Events) != 3 || b.Events[0].ID != "00" || b.Events[1].ID != "2" || b.Events[2].Type != "history_filled" {
+		t.Fatalf("%+v %v", b.Events, err)
+	}
+	if b, _ := h.Wait(context.Background(), "a", all, time.Millisecond); len(b.Events) != 3 {
+		t.Fatalf("plain monitor gets everything: %d", len(b.Events))
+	}
+}

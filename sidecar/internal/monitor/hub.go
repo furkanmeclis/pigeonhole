@@ -62,6 +62,7 @@ type mon struct {
 	buf                []model.Event
 	dropped            int
 	excludeOwn         bool                // drop from_me events (Options.ExcludeOwn)
+	alertsOnly         bool                // only keyword alerts and history events (Options.AlertsOnly)
 	cursor             string              // last event id handed to the agent (SetCursor)
 	replayed           map[evKey]time.Time // replayed keys -> expiry (Prepend/Publish de-dup)
 	waiting            bool
@@ -98,6 +99,17 @@ func newID() string {
 type Options struct {
 	// ExcludeOwn drops events with FromMe set (they are still stored and audited elsewhere).
 	ExcludeOwn bool
+	// AlertsOnly keeps only events carrying a keyword alert, plus history_filled and
+	// history_fill_failed events.
+	AlertsOnly bool
+}
+
+// skip reports whether m filters ev out.
+func (m *mon) skip(ev model.Event) bool {
+	if m.excludeOwn && ev.FromMe {
+		return true
+	}
+	return m.alertsOnly && ev.Alert == nil && ev.History == nil
 }
 
 // Open creates a monitor with default options (own messages included). See OpenWith.
@@ -131,7 +143,7 @@ func (h *Hub) OpenWith(agentID, projectID string, o Options) string {
 	now := h.clock()
 	h.seq++
 	m := &mon{id: newID(), agent: agentID, project: projectID, seq: h.seq, opened: now, last: now, excludeOwn: o.ExcludeOwn,
-		notify: make(chan struct{}, 1), done: make(chan struct{})}
+		alertsOnly: o.AlertsOnly, notify: make(chan struct{}, 1), done: make(chan struct{})}
 	h.mons[m.id] = m
 	return m.id
 }
@@ -152,7 +164,7 @@ func (h *Hub) Publish(ev model.Event, projectIDs []string) {
 		if _, ok := set[m.project]; !ok {
 			continue
 		}
-		if m.excludeOwn && ev.FromMe {
+		if m.skip(ev) {
 			continue
 		}
 		if exp, ok := m.replayed[keyOf(ev)]; ok {
@@ -197,7 +209,7 @@ func (h *Hub) Prepend(monitorID string, evs []model.Event) []model.Event {
 	}
 	var add []model.Event
 	for _, e := range evs {
-		if m.excludeOwn && e.FromMe {
+		if m.skip(e) {
 			continue
 		}
 		if _, dup := have[keyOf(e)]; dup {

@@ -27,6 +27,24 @@ type Event struct {
 	// (and omitted from JSON) when it is off, so events keep their 0.0.1 shape.
 	Processing *Processing `json:"processing,omitempty"`
 	Transcript *Transcript `json:"transcript,omitempty"`
+
+	// Alert is set by the keyword alerts extension on the copy delivered to monitors when the
+	// message matches one of the owner's keywords; nil (omitted) otherwise.
+	Alert *Alert `json:"alert,omitempty"`
+	// History is set only on history_filled and history_fill_failed events (fetch_history).
+	History *HistoryFill `json:"history,omitempty"`
+}
+
+// Alert lists the owner's keywords a message matched.
+type Alert struct {
+	Keywords []string `json:"keywords"`
+}
+
+// HistoryFill reports the outcome of an on-demand history request: Count messages of the chat
+// were stored (history_filled), or Reason says why none arrived (history_fill_failed).
+type HistoryFill struct {
+	Count  int    `json:"count"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // Processing tells an agent that an extension is still working on the message.

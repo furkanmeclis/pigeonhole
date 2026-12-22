@@ -28,9 +28,15 @@ type Saver interface {
 	SaveMessage(ctx context.Context, ev model.Event) error
 }
 
-// Publisher fans events out to monitors (*monitor.Hub).
+// Publisher fans events out to monitors (*monitor.Hub, or *alerts.Alerter in front of it).
 type Publisher interface {
 	Publish(ev model.Event, projectIDs []string)
+}
+
+// HistoryPublisher is implemented by publishers that treat history-sync messages differently
+// from live ones (*alerts.Alerter: no notification for old messages).
+type HistoryPublisher interface {
+	PublishHistory(ev model.Event, projectIDs []string)
 }
 
 // LIDWriter records LID -> phone-number mappings (*store.DB).
@@ -87,25 +93,26 @@ func (p *Pipeline) Ingest(ctx context.Context, ev model.Event, rawChat types.JID
 	p.ingest(ctx, ev, rawChat, true)
 }
 
-func (p *Pipeline) ingest(ctx context.Context, ev model.Event, rawChat types.JID, live bool) {
+// ingest returns the canonical chat when the event was saved ("" otherwise).
+func (p *Pipeline) ingest(ctx context.Context, ev model.Event, rawChat types.JID, live bool) string {
 	raw := rawChat.ToNonAD()
 	if raw.User == "" || ev.Chat != raw.String() {
 		p.drop(1, "chat_mismatch")
-		return
+		return ""
 	}
 	canonical, ok := p.Gate.Canonical(ctx, raw)
 	if !ok {
 		if raw.Server == types.HiddenUserServer {
 			p.Gate.Hold(ev, raw) // memory only; re-ingested by ReleaseHeld once resolved
-			return
+			return ""
 		}
 		p.drop(1, "unresolvable")
-		return
+		return ""
 	}
 	projects := p.Gate.Projects(ctx, canonical)
 	if len(projects) == 0 {
 		p.drop(1, "not_allowed")
-		return
+		return ""
 	}
 
 	ev.Chat = canonical.String()
@@ -124,19 +131,24 @@ func (p *Pipeline) ingest(ctx context.Context, ev model.Event, rawChat types.JID
 			// Edit/revoke by someone other than the sender, or an id reused by another
 			// sender: not applied and not published. No ids or content in the log.
 			p.Log.Debug().Str("type", ev.Type).Msg("message mutation ignored: sender mismatch")
-			return
+			return ""
 		}
 		p.Log.Error().Err(err).Str("type", ev.Type).Msg("save message failed; not published")
-		return
+		return ""
 	}
 	var start func()
 	if p.Ext != nil {
 		ev.Processing, start = p.Ext.Accept(ctx, ev, projects, live)
 	}
-	p.Hub.Publish(ev, projects)
+	if hp, ok := p.Hub.(HistoryPublisher); ok && !live {
+		hp.PublishHistory(ev, projects)
+	} else {
+		p.Hub.Publish(ev, projects)
+	}
 	if start != nil {
 		start()
 	}
+	return ev.Chat
 }
 
 // cosmeticPN rewrites a LID sender to its phone-number JID when known; otherwise unchanged.
@@ -168,8 +180,9 @@ func (p *Pipeline) ReleaseHeld(ctx context.Context) {
 // is skipped whole. Allowed messages go through parse -> Normalize -> Ingest.
 //
 // LID -> PN mappings in the blob are stored first (if LIDMap is set) so LID conversations
-// in the same blob can be resolved.
-func (p *Pipeline) IngestHistory(ctx context.Context, hs *waHistorySync.HistorySync, parse ParseFunc) {
+// in the same blob can be resolved. It returns how many messages were saved per canonical chat.
+func (p *Pipeline) IngestHistory(ctx context.Context, hs *waHistorySync.HistorySync, parse ParseFunc) map[string]int {
+	saved := map[string]int{}
 	p.storeHistoryLIDs(ctx, hs)
 	for _, conv := range hs.GetConversations() {
 		msgs := conv.GetMessages()
@@ -184,6 +197,7 @@ func (p *Pipeline) IngestHistory(ctx context.Context, hs *waHistorySync.HistoryS
 				p.drop(len(msgs), "history_not_allowed")
 				continue
 			}
+			saved[c.String()] += 0 // an allowed chat is reported even when nothing was stored
 		} else if chat.Server != types.HiddenUserServer {
 			p.drop(len(msgs), "history_unresolvable")
 			continue
@@ -202,9 +216,12 @@ func (p *Pipeline) IngestHistory(ctx context.Context, hs *waHistorySync.HistoryS
 			if !ok {
 				continue
 			}
-			p.ingest(ctx, ev, evt.Info.Chat, false)
+			if c := p.ingest(ctx, ev, evt.Info.Chat, false); c != "" {
+				saved[c]++
+			}
 		}
 	}
+	return saved
 }
 
 func (p *Pipeline) storeHistoryLIDs(ctx context.Context, hs *waHistorySync.HistorySync) {
