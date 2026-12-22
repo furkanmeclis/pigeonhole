@@ -12,6 +12,12 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type WaState = "connected" | "connecting" | "waiting_qr" | "disconnected" | "logged_out";
 
+/**
+ * Screenshot builds (`VITE_DEMO=1 pnpm tauri build --debug`) fake a linked account and a QR
+ * placeholder so README images never involve a real WhatsApp session. Release builds never set it.
+ */
+export const DEMO = import.meta.env.VITE_DEMO === "1";
+
 export interface Status {
   state: WaState;
   phone: string;
@@ -188,7 +194,11 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
 const enc = encodeURIComponent;
 
 export const api = {
-  status: () => request<Status>("GET", "/api/status"),
+  status: async () => {
+    const s = await request<Status>("GET", "/api/status");
+    // Screenshot builds show a linked account without pairing a real one.
+    return DEMO ? { ...s, state: "connected" as const, phone: "+90 555 000 00 00" } : s;
+  },
   connect: () => request<{ state: WaState }>("POST", "/api/connect"),
   logout: () => request<{ ok: boolean }>("POST", "/api/logout"),
   riskAck: () => request<{ ok: boolean }>("POST", "/api/risk-ack"),

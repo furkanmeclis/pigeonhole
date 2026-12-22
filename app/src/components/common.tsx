@@ -13,7 +13,7 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Check, Copy } from "lucide-react";
 
-import { stream, type WaState } from "../api";
+import { DEMO, stream, type WaState } from "../api";
 import { payload } from "../events";
 import { errorText } from "../util";
 
@@ -86,9 +86,8 @@ export function ConnectionDot({ state }: { state: WaState | undefined }) {
   );
 }
 
-// Screenshot builds (VITE_DEMO_QR set at build time) show a fixed placeholder code instead of
-// contacting WhatsApp. Release builds never set it.
-const DEMO_QR = import.meta.env.VITE_DEMO_QR as string | undefined;
+// Screenshot builds (VITE_DEMO=1) show a fixed placeholder code instead of contacting WhatsApp.
+const DEMO_QR = DEMO ? "pigeonhole-demo: this is not a WhatsApp pairing code" : undefined;
 
 /**
  * Streams pairing QR codes from /api/qr and renders the current one. Dark on light whatever

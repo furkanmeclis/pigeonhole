@@ -11,7 +11,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { useToast } from "@astryxdesign/core/Toast";
 
-import { api, type Project } from "../api";
+import { api, DEMO, type Project } from "../api";
 import { useApp } from "../App";
 import { QrPanel } from "../components/common";
 import { AgentToken } from "../components/AgentToken";
@@ -63,7 +63,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   const onConnected = useCallback(() => void refreshStatus(), [refreshStatus]);
 
   useEffect(() => {
-    if (import.meta.env.VITE_DEMO_QR) return; // screenshot builds never contact WhatsApp
+    if (DEMO) return; // screenshot builds never contact WhatsApp
     if (step === 1 && (status.state === "disconnected" || status.state === "logged_out")) {
       void api.connect().catch(() => {});
     }
@@ -108,7 +108,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
             </VStack>
           )}
           {step === 1 &&
-            (status.state === "connected" ? (
+            (status.state === "connected" && !DEMO ? (
               <Banner status="success" title={t("onboarding.link.done", { phone: status.phone })} collapsible={false} />
             ) : (
               <QrPanel onConnected={onConnected} />
