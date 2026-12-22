@@ -1,11 +1,13 @@
 //! Pigeonhole menu-bar shell. All gateway logic lives in the Go sidecar `pigeonholed`; this crate
 //! manages its lifecycle (sidecar.rs), the tray icon and menu (tray.rs), the menu-bar popover
-//! panel (popover.rs), the control API client and event stream (control.rs) and the main window.
+//! panel (popover.rs), the control API client and event stream (control.rs) and the main window
+//! (title-bar double-click: titlebar.rs).
 
 mod control;
 mod i18n;
 mod popover;
 mod sidecar;
+mod titlebar;
 mod tray;
 
 use std::sync::Arc;
@@ -199,6 +201,15 @@ pub fn run() {
             let token = sidecar::load_or_create_token();
             let shared = Arc::new(Shared::new(token));
             app.manage(shared.clone());
+
+            // Title-bar double-click zooms and restores like a native window (titlebar.rs).
+            #[cfg(target_os = "macos")]
+            if let Some(w) = app.get_webview_window("main") {
+                match w.ns_window() {
+                    Ok(p) => titlebar::install(p),
+                    Err(e) => log::warn!("titlebar: no NSWindow: {e}"),
+                }
+            }
 
             tray::init(app.handle(), shared.clone())?;
             sidecar::start(app.handle().clone(), shared.clone());
