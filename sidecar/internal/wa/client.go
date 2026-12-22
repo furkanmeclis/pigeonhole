@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"mime"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,8 +117,7 @@ func Open(ctx context.Context, dbPath string, db *store.DB, log zerolog.Logger) 
 	wastore.SetOSInfo("Pigeonhole", [3]uint32{0, 0, 1})
 	wastore.DeviceProps.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum()
 
-	u := url.URL{Scheme: "file", Path: dbPath}
-	dsn := u.String() + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := store.FileURI(dbPath) + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 	container, err := sqlstore.New(ctx, "sqlite", dsn, redactLogger(waLog.Zerolog(log.With().Str("mod", "wa-store").Logger())))
 	if err != nil {
 		return nil, fmt.Errorf("wa store: %w", err)
