@@ -15,6 +15,21 @@ All builds happen on GitHub Actions. Nothing is built, signed or notarized on a 
 
 ## One-time setup
 
+> **Shortcut:** `scripts/release-secrets.sh` does steps 1–4 for you. It keeps every
+> value in your login Keychain under `pigeonhole/<name>` (account `pigeonhole`) — the
+> backup of record, since GitHub secrets cannot be read back — and copies them to
+> Actions secrets. Values are read with hidden prompts and never printed.
+>
+> ```bash
+> scripts/release-secrets.sh store-apple      # .p12, identity, Apple ID, app-specific password, Team ID
+> scripts/release-secrets.sh gen-updater-key  # updater key pair; writes the public key into tauri.conf.json
+> scripts/release-secrets.sh push             # Keychain -> GitHub Actions secrets
+> scripts/release-secrets.sh status
+> ```
+>
+> Commit the public key change after `gen-updater-key`. Never regenerate the updater key
+> after the first release: installed copies would stop accepting updates.
+
 ### 1. Apple Developer ID certificate
 
 You need a paid Apple Developer account and a **Developer ID Application** certificate.
