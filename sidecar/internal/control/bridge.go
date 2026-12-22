@@ -85,10 +85,13 @@ func ReadRuntime(home string) (Runtime, error) {
 // MCPEndpoint is the MCP URL for a runtime.
 func (rt Runtime) MCPEndpoint() string { return fmt.Sprintf("http://127.0.0.1:%d/mcp", rt.MCPPort) }
 
+// TokenFunc returns the bearer token for the next request (it may refresh it).
+type TokenFunc func(ctx context.Context) (string, error)
+
 // bridgeRT adds the agent's bearer token and, once known, the negotiated MCP protocol version
 // to every request (the raw client connection is not told about the initialize result).
 type bridgeRT struct {
-	token string
+	token TokenFunc
 	base  http.RoundTripper
 
 	mu      sync.Mutex
@@ -102,8 +105,12 @@ func (b *bridgeRT) setVersion(v string) {
 }
 
 func (b *bridgeRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	tok, err := b.token(r.Context())
+	if err != nil {
+		return nil, fmt.Errorf("pigeonhole bridge: no token: %w", err)
+	}
 	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+b.token)
+	r.Header.Set("Authorization", "Bearer "+tok)
 	b.mu.Lock()
 	v := b.version
 	b.mu.Unlock()
@@ -128,6 +135,11 @@ func fatalWriteErr(err error) bool {
 // and the Pigeonhole MCP server's streamable HTTP endpoint, authenticating with token. It
 // returns nil when the local side closes (EOF) and an error when the remote side fails.
 func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) error {
+	return BridgeAuth(ctx, local, endpoint, func(context.Context) (string, error) { return token, nil })
+}
+
+// BridgeAuth is Bridge with a token source (OAuth access tokens that refresh).
+func BridgeAuth(ctx context.Context, local mcp.Transport, endpoint string, token TokenFunc) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	lc, err := local.Connect(ctx)

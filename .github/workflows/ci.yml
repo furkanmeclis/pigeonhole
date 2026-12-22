@@ -20,6 +20,12 @@ jobs:
     defaults:
       run:
         working-directory: sidecar
+    env:
+      # cgo: internal/keychain uses the Security framework (stdio bridge refresh token).
+      CGO_ENABLED: "1"
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      # The runner's login keychain is not interactive; the round-trip test runs locally.
+      PIGEONHOLE_SKIP_KEYCHAIN_TEST: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -42,6 +48,13 @@ jobs:
 
       - name: go test
         run: go test -race -count=1 ./...
+
+      # Both release architectures build with cgo (the runner is arm64).
+      - name: go build (darwin/amd64, cgo)
+        env:
+          GOARCH: amd64
+          CC: clang -arch x86_64
+        run: go build -o /dev/null ./cmd/pigeonholed
 
   app:
     name: app
@@ -75,6 +88,9 @@ jobs:
 
       # tauri-build checks that the externalBin sidecar exists, so build it first.
       - name: Build sidecar
+        env:
+          CGO_ENABLED: "1"
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: bash scripts/build-sidecar.sh
 
       - name: Install frontend dependencies

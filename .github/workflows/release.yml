@@ -90,6 +90,9 @@ jobs:
       - name: Build sidecar (universal)
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          # cgo for both arches (Security framework, internal/keychain); see the script.
+          CGO_ENABLED: "1"
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: bash scripts/build-sidecar.sh
 
       - name: Install frontend dependencies
