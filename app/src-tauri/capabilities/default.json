@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core APIs, control_info, clipboard write, launch-at-login, updater, the open-file dialog (Extensions: choose whisper-cli, ffmpeg or a model file) and opening https://brew.sh and the whisper.cpp releases page (Windows downloads of whisper-cli) only. No notification permission: Rust posts the connection-request notifications itself. No shell access: Rust spawns the sidecar.",
+  "description": "Main window: core APIs, control_info, clipboard write, launch-at-login, updater, the open-file dialog (Extensions: choose whisper-cli, ffmpeg or a model file), the save dialog and save_export (Activity and Report exports to the file the owner picks) and opening https://brew.sh and the whisper.cpp releases page (Windows downloads of whisper-cli) only. No notification permission: Rust posts the connection-request notifications itself. No shell access: Rust spawns the sidecar.",
   "windows": [
     "main"
   ],
@@ -15,6 +15,8 @@
     "autostart:allow-is-enabled",
     "updater:default",
     "dialog:allow-open",
+    "dialog:allow-save",
+    "allow-save-export",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

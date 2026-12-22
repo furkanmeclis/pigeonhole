@@ -18,11 +18,12 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
-import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Plus, KeyRound, Timer, TimerOff } from "lucide-react";
+import { BookOpen, Bot, Plus, KeyRound, SendHorizontal, Timer, TimerOff } from "lucide-react";
 
-import { api, controlInfo, type Agent, type Project } from "../api";
+import { api, controlInfo, type Agent, type Project, type Report } from "../api";
+import { PageSkeleton } from "../ui/PageSkeleton";
+import { Sparkline } from "../ui/charts";
 import { subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { AgentToken } from "../components/AgentToken";
@@ -33,6 +34,7 @@ import { CopyButton } from "../components/common";
 import { DurationPicker, durationOK, durationToISO, NO_LIMIT, type DurationValue } from "../components/DurationPicker";
 import { expiryStatus, extendByDay, inText } from "../expiry";
 import { errorText, formatDateTime } from "../util";
+import { ToneIcon } from "../ui/ToneIcon";
 
 export default function Agents() {
   const { t } = useTranslation();
@@ -48,6 +50,7 @@ export default function Agents() {
   const [limiting, setLimiting] = useState<Agent | null>(null);
   const [mcpUrl, setMcpUrl] = useState("");
   const [now, setNow] = useState(() => new Date());
+  const [week, setWeek] = useState<Report | null>(null);
 
   // "Expires in …" counts down.
   useEffect(() => {
@@ -63,6 +66,8 @@ export default function Agents() {
     } catch (e) {
       toast({ body: errorText(e, t), type: "error" });
     }
+    // The 7-day trend per agent is extra: the list works without it.
+    api.report("7d").then(setWeek, () => setWeek(null));
   }, [t, toast]);
 
   useEffect(() => {
@@ -75,8 +80,10 @@ export default function Agents() {
     });
   }, [load]);
 
-  if (!agents) return <Spinner size="lg" />;
+  if (!agents) return <PageSkeleton />;
   const pname = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
+  const trend = (name: string) => week?.agents.find((a) => a.name === name);
+  const day = (start: string) => new Intl.DateTimeFormat(lang, { weekday: "short", day: "numeric", month: "short" }).format(new Date(start));
   const sorted = [...agents].sort((a, b) => Number(!!a.revoked_at) - Number(!!b.revoked_at) || a.name.localeCompare(b.name));
 
   return (
@@ -118,11 +125,9 @@ export default function Agents() {
                       {a.name}
                     </Text>
                     {/* Reported by the client when it connected: plain text only. */}
-                    {a.client && (
-                      <Text type="supporting" color="secondary">
-                        {a.client}
-                      </Text>
-                    )}
+                    <Text type="supporting" color="secondary" maxLines={1}>
+                      {a.client ? `${a.client} · ${t(`agents.auth.${a.auth ?? "manual"}`)}` : t(`agents.auth.${a.auth ?? "manual"}`)}
+                    </Text>
                   </VStack>
                 </HStack>
               ),
@@ -139,21 +144,40 @@ export default function Agents() {
               ),
             },
             {
-              key: "auth",
-              header: t("agents.via"),
-              width: pixel(130),
-              renderCell: (a: Agent) => <Text type="supporting">{t(`agents.auth.${a.auth ?? "manual"}`)}</Text>,
-            },
-            {
               key: "access",
               header: t("agents.access"),
-              width: pixel(190),
-              renderCell: (a: Agent) => <Badge label={a.can_write ? t("agents.readWrite") : t("agents.readOnly")} variant={a.can_write ? "orange" : "neutral"} />,
+              width: pixel(140),
+              renderCell: (a: Agent) => (
+                <Badge
+                  label={a.can_write ? t("agents.readWrite") : t("agents.readOnly")}
+                  variant={a.can_write ? "orange" : "neutral"}
+                  icon={<Icon icon={a.can_write ? SendHorizontal : BookOpen} size="xsm" />}
+                />
+              ),
+            },
+            {
+              key: "week",
+              header: t("agents.week"),
+              width: pixel(116),
+              renderCell: (a: Agent) => {
+                const r = trend(a.name);
+                if (!week) return null;
+                const series = r?.series ?? week.buckets.map(() => 0);
+                return (
+                  <Sparkline
+                    width={96}
+                    height={24}
+                    series={a.revoked_at ? "neutral" : "blue"}
+                    label={t("agents.weekLabel", { name: a.name, count: r?.calls ?? 0 })}
+                    points={series.map((v, i) => ({ value: v, title: t("report.agents.trendPoint", { when: day(week.buckets[i]?.start ?? ""), count: v }) }))}
+                  />
+                );
+              },
             },
             {
               key: "created_at",
               header: t("agents.created"),
-              width: pixel(160),
+              width: pixel(150),
               renderCell: (a: Agent) => (
                 <Text type="supporting">{a.revoked_at ? t("agents.revokedAt", { when: formatDateTime(a.revoked_at, lang) }) : formatDateTime(a.created_at, lang)}</Text>
               ),
@@ -161,19 +185,20 @@ export default function Agents() {
             {
               key: "expires_at",
               header: t("agents.expiry.column"),
-              width: pixel(170),
+              width: pixel(160),
               renderCell: (a: Agent) => <ExpiryCell agent={a} now={now} lang={lang} onChange={() => setLimiting(a)} />,
             },
             {
               key: "actions",
               header: "",
-              width: pixel(110),
+              width: pixel(100),
               align: "end",
               renderCell: (a: Agent) => (a.revoked_at ? null : <Button size="sm" variant="ghost" label={t("agents.revoke")} onClick={() => setRevoking(a)} />),
             },
           ]}
           emptyState={
             <EmptyState
+              icon={<ToneIcon icon={Bot} tone="accent" size="lg" />}
               title={t("agents.emptyTitle")}
               description={t("agents.emptyBody")}
               actions={<Button variant="primary" label={t("connect.title")} onClick={() => setConnecting(true)} />}
@@ -316,7 +341,7 @@ function ExpiryCell({ agent, now, lang, onChange }: { agent: Agent; now: Date; l
   const { t } = useTranslation();
   const st = expiryStatus(agent.expires_at, agent.revoked_at, now);
   if (agent.revoked_at) {
-    return st.kind === "expired" ? <Badge label={t("agents.expiry.expired")} variant="neutral" /> : null;
+    return st.kind === "expired" ? <Badge label={t("agents.expiry.expired")} variant="neutral" icon={<Icon icon={TimerOff} size="xsm" />} /> : null;
   }
   return (
     <HStack gap={1} vAlign="center">
@@ -331,7 +356,7 @@ function ExpiryCell({ agent, now, lang, onChange }: { agent: Agent; now: Date; l
             )}
           </VStack>
         ) : st.kind === "expired" ? (
-          <Badge label={t("agents.expiry.expired")} variant="neutral" />
+          <Badge label={t("agents.expiry.expired")} variant="neutral" icon={<Icon icon={TimerOff} size="xsm" />} />
         ) : (
           <Text type="supporting" color="secondary">
             {t("agents.expiry.none")}

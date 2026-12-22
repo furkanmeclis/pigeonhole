@@ -21,9 +21,11 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Archive, ArchiveRestore, FolderKanban, Plus, Trash2, UserPlus, UsersRound } from "lucide-react";
 
 import { api, type Agent, type CheckedNumber, type Group, type Member, type Project } from "../api";
+import { PageSkeleton } from "../ui/PageSkeleton";
 import { subscribe } from "../events";
 import { useApp } from "../App";
 import { errorText, formatPhone } from "../util";
+import { ToneIcon } from "../ui/ToneIcon";
 
 export default function Projects() {
   const { t } = useTranslation();
@@ -52,7 +54,7 @@ export default function Projects() {
     });
   }, [load]);
 
-  if (!projects) return <Spinner size="lg" />;
+  if (!projects) return <PageSkeleton />;
 
   const visible = projects.filter((p) => showArchived || !p.archived || p.id === selected);
   const project = projects.find((p) => p.id === selected) ?? null;
@@ -64,7 +66,7 @@ export default function Projects() {
         <VStack gap={2}>
           <Button variant="primary" label={t("projects.new")} icon={<Icon icon={Plus} />} onClick={() => setCreating(true)} width="100%" />
           {visible.length === 0 ? (
-            <EmptyState title={t("projects.emptyTitle")} description={t("projects.emptyBody")} isCompact />
+            <EmptyState icon={<ToneIcon icon={FolderKanban} tone="secondary" size="md" />} title={t("projects.emptyTitle")} description={t("projects.emptyBody")} isCompact />
           ) : (
             <List density="balanced">
               {visible.map((p) => (
@@ -91,6 +93,7 @@ export default function Projects() {
         ) : (
           <Card>
             <EmptyState
+              icon={<ToneIcon icon={FolderKanban} tone="accent" size="lg" />}
               title={t("projects.emptyTitle")}
               description={t("projects.emptyBody")}
               actions={<Button variant="primary" label={t("projects.new")} onClick={() => setCreating(true)} />}
@@ -244,7 +247,7 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
                 ),
               },
             ]}
-            emptyState={<EmptyState title={t("projects.noMembersTitle")} description={t("projects.noMembersBody")} isCompact />}
+            emptyState={<EmptyState icon={<ToneIcon icon={UsersRound} tone="secondary" size="md" />} title={t("projects.noMembersTitle")} description={t("projects.noMembersBody")} isCompact />}
           />
         </VStack>
       </Card>
@@ -378,7 +381,7 @@ function GroupPicker({ isOpen, onOpenChange, project, onAdded }: { isOpen: boole
         ) : !groups ? (
           <Spinner />
         ) : shown.length === 0 ? (
-          <EmptyState title={t("projects.noGroups")} isCompact />
+          <EmptyState icon={<ToneIcon icon={UsersRound} tone="secondary" size="md" />} title={t("projects.noGroups")} isCompact />
         ) : (
           <VStack isScrollable height={340}>
             <List hasDividers density="compact">

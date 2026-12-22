@@ -71,6 +71,10 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   or, as an option, queued and sent when sending opens (re-checked then, kept across restarts,
   expire after 72 hours, cancellable, audited without content). `hello` reports the state; the
   tray popover shows "Quiet hours until …".
+- Design pass: a Pigeonhole theme from the logo colors (light and dark, contrast checked), one
+  Lucide icon and color per activity type and status, sparklines, an activity mix bar and
+  send-limit usage bars, and Export on the Activity log and Report (CSV with a UTF-8 BOM, or
+  JSON, saved to a file you pick; counts and metadata only, never message content).
 - Windows 10/11 (x64) support: a system-tray app with the panel placed next to the tray icon on
   any taskbar edge and an icon that follows the light or dark taskbar, a per-user NSIS installer
   with signed in-app updates (`windows-x86_64` in `latest.json`), data under

@@ -3,6 +3,8 @@
 
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
+// Figtree, the type the Pigeonhole theme inherits from Neutral, from font files in the package.
+import "@astryxdesign/theme-neutral/fonts.css";
 import "./app.css";
 import "./i18n";
 

@@ -35,6 +35,7 @@ import { payload, subscribe } from "../events";
 import { Snippet } from "../components/common";
 import { errorText } from "../util";
 import { isWindows } from "../platform";
+import { PageSkeleton } from "../ui/PageSkeleton";
 import { checklist, formatBytes, LANGUAGES, missingFromError, modelLabelKey, validLanguage } from "./Extensions.logic";
 
 const BREW_URL = "https://brew.sh";
@@ -171,7 +172,7 @@ export default function Extensions() {
     }
   };
 
-  if (!exts || !s || !draft) return <Spinner size="lg" label={t("common.loading")} />;
+  if (!exts || !s || !draft) return <PageSkeleton rows={4} />;
 
   const cl = checklist(s);
   const dl = s.download;

@@ -4,6 +4,7 @@
 //! (title-bar double-click: titlebar.rs).
 
 mod control;
+mod export;
 mod i18n;
 mod popover;
 mod sidecar;
@@ -222,7 +223,8 @@ pub fn run() {
             retry_sidecar,
             open_main,
             hide_tray,
-            quit_app
+            quit_app,
+            export::save_export
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

@@ -11,11 +11,11 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Monitor, Moon, Sun } from "lucide-react";
 
 import { api, type Project, type Settings as S, type UiLocale, type UiTheme } from "../api";
+import { PageSkeleton } from "../ui/PageSkeleton";
 import { useApp } from "../App";
 import { usePrefs } from "../prefs";
 import { errorText } from "../util";
@@ -69,7 +69,7 @@ export default function Settings() {
       .catch(() => setAutostart(false));
   }, [fail]);
 
-  if (!draft || !saved) return <Spinner size="lg" />;
+  if (!draft || !saved) return <PageSkeleton rows={6} />;
 
   const num = (k: NumKey, label: string, hint: string, units?: string) => (
     <NumberInput

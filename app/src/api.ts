@@ -353,7 +353,7 @@ export type ReportTotals = {
   masked: number;
 };
 export type ReportBucket = { start: string; read: number; sent: number; reactions: number; alerts: number; denied: number };
-export type ReportAgent = { name: string; calls: number; read: number; sent: number; reactions: number; denied: number; masked: number; last: string };
+export type ReportAgent = { name: string; calls: number; read: number; sent: number; reactions: number; denied: number; masked: number; last: string; series: number[] };
 export type ReportChat = { chat: string; read: number; sent: number; reactions: number; alerts: number; calls: number; last: string };
 export type Report = {
   from: string;

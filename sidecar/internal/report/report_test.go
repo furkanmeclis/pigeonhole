@@ -85,6 +85,9 @@ func TestBuild(t *testing.T) {
 	if len(rep.Agents) != 3 || rep.Agents[0].Name != "bot" || rep.Agents[0].Sent != 4 || rep.Agents[0].Read != 41 || rep.Agents[0].Masked != 2 || !rep.Agents[0].Last.Equal(at(23, 50)) {
 		t.Fatalf("%+v", rep.Agents)
 	}
+	if s := rep.Agents[0].Series; len(s) != 24 || s[9] != 7 || s[10] != 5 || s[22] != 2 || sum(s) != rep.Agents[0].Calls {
+		t.Fatalf("series %v (calls %d)", s, rep.Agents[0].Calls)
+	}
 	if len(rep.Chats) != 2 || rep.Chats[0].Chat != chat || rep.Chats[0].Read != 30 || rep.Chats[0].Sent != 3 || rep.Chats[0].Alerts != 2 || rep.Chats[1].Sent != 1 {
 		t.Fatalf("%+v", rep.Chats)
 	}
@@ -102,4 +105,12 @@ func TestBuildDaily(t *testing.T) {
 	if rep.Bucket != "day" || len(rep.Buckets) != 7 || rep.Buckets[0].Sent != 1 || rep.Buckets[6].Sent != 2 {
 		t.Fatalf("%+v", rep.Buckets)
 	}
+}
+
+func sum(xs []int) int {
+	n := 0
+	for _, x := range xs {
+		n += x
+	}
+	return n
 }

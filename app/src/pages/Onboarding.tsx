@@ -99,13 +99,22 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
       header={
         <LayoutHeader padding={4}>
           <VStack gap={4}>
-            <HStack gap={2} vAlign="center">
-              <img src="/logo.png" width={32} height={32} alt="" />
-              <StackItem size="fill">
-                <Heading level={1}>{t("onboarding.title")}</Heading>
-              </StackItem>
-              {status.risk_ack && <Button variant="ghost" label={t("onboarding.skip")} onClick={finish} />}
-            </HStack>
+            <div className="ph-hero">
+              <HStack gap={4} vAlign="center">
+                <img className="ph-hero-logo" src="/logo.png" width={64} height={64} alt="" />
+                <StackItem size="fill">
+                  <VStack gap={1}>
+                    <Heading level={1}>{t("onboarding.title")}</Heading>
+                    <Text color="secondary">{t("onboarding.tagline")}</Text>
+                  </VStack>
+                </StackItem>
+                {status.risk_ack && (
+                  <span className="ph-nowrap">
+                    <Button variant="ghost" label={t("onboarding.skip")} onClick={finish} />
+                  </span>
+                )}
+              </HStack>
+            </div>
             <Stepper activeStep={step} label={t("onboarding.progress")}>
               {steps.map((s, i) => (
                 <Step key={s} step={i} label={s} />

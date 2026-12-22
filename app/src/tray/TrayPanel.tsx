@@ -26,7 +26,11 @@ import { ConnectionDot } from "../components/common";
 import { ConnectRequestCards } from "../components/ConnectRequests";
 import { useConnectRequests } from "../connect";
 import { resultVariant } from "../pages/Audit.actions";
-import { activeAgents, prependRecent, quotaLevel, quotaShare } from "./quota";
+import { activeAgents, prependRecent } from "./quota";
+import { UsageBar } from "../ui/charts";
+import { actionIcon, resultIcon } from "../ui/icons";
+
+const TONE_COLOR = { accent: "accent", success: "success", warning: "warning", error: "error", secondary: "secondary" } as const;
 
 const RECENT = 8;
 const USAGE_POLL_MS = 5000;
@@ -383,7 +387,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
 
             {quietText && (
               <HStack gap={1.5} vAlign="center">
-                <Icon icon={Moon} size="sm" />
+                <Icon icon={Moon} size="sm" color="warning" />
                 <StackItem size="fill">
                   <Text weight="medium">{quietText}</Text>
                 </StackItem>
@@ -393,7 +397,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
 
             {todayText && (
               <HStack gap={1.5} vAlign="center">
-                <Icon icon={ChartColumn} size="sm" />
+                <Icon icon={ChartColumn} size="sm" color="accent" />
                 <Text type="supporting">{todayText}</Text>
               </HStack>
             )}
@@ -406,11 +410,11 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
 
             <Section title={t("tray.limits")}>
               {usage ? (
-                <div className="tray-quotas">
-                  <Quota label={t("tray.limitAccount")} w={usage.account_day} />
-                  <Quota label={t("tray.limitChat")} who={usage.chat_hour.key && names.get(usage.chat_hour.key)} w={usage.chat_hour} />
-                  <Quota label={t("tray.limitAgentMinute")} who={usage.agent_minute.key && names.get(usage.agent_minute.key)} w={usage.agent_minute} />
-                  <Quota label={t("tray.limitAgentHour")} who={usage.agent_hour.key && names.get(usage.agent_hour.key)} w={usage.agent_hour} />
+                <div className="ph-usage-grid tray-quotas">
+                  <UsageBar label={t("tray.limitAccount")} w={usage.account_day} />
+                  <UsageBar label={t("tray.limitChat")} who={usage.chat_hour.key && names.get(usage.chat_hour.key)} w={usage.chat_hour} />
+                  <UsageBar label={t("tray.limitAgentMinute")} who={usage.agent_minute.key && names.get(usage.agent_minute.key)} w={usage.agent_minute} />
+                  <UsageBar label={t("tray.limitAgentHour")} who={usage.agent_hour.key && names.get(usage.agent_hour.key)} w={usage.agent_hour} />
                 </div>
               ) : (
                 <Spinner label={t("common.loading")} />
@@ -460,6 +464,9 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
                           {shortTime(e.ts, lang)}
                         </Text>
                       </span>
+                      <span className="tray-fixed tray-row-icon">
+                        <Icon icon={actionIcon(e.action).icon} size="sm" color={TONE_COLOR[actionIcon(e.action).tone]} />
+                      </span>
                       <StackItem size="fill">
                         <Text maxLines={1}>
                           {actorLabel(e.actor)} · {actionLabel(e.action)}
@@ -470,12 +477,13 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
                         // Same meaning as on the Audit page: the send was tried, delivery is unknown.
                         <Tooltip content={t("audit.attemptHint")}>
                           <span className="tray-fixed tray-attempt">
-                            <Text type="supporting" color="secondary">
-                              {t("tray.attemptShort")}
-                            </Text>
                             <Badge label={t("audit.results.attempt")} variant="info" />
                           </span>
                         </Tooltip>
+                      ) : e.result === "ok" ? (
+                        <span className="tray-fixed">
+                          <Icon icon={resultIcon("ok").icon} size="sm" color="success" label={resultLabel(e.result)} />
+                        </span>
                       ) : (
                         <span className="tray-fixed">
                           <Badge label={resultLabel(e.result)} variant={resultVariant(e.result)} />
@@ -518,39 +526,4 @@ function Section({ title, count, end, children }: { title: string; count?: numbe
       {children}
     </VStack>
   );
-}
-
-/** One send window: label and used / limit on one line, a thin bar under it. The busiest chat
- * or agent is named in a tooltip. */
-function Quota({ label, who, w }: { label: string; who?: string | false; w: LimitWindow }) {
-  const { t } = useTranslation();
-  const value = t("tray.usedOf", { used: w.used, limit: w.limit });
-  const cell = (
-    <div className="tray-quota">
-      <HStack gap={1} vAlign="center">
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {label}
-          </Text>
-        </StackItem>
-        <span className="tray-fixed">
-          <Text type="supporting" hasTabularNumbers>
-            {value}
-          </Text>
-        </span>
-      </HStack>
-      <div
-        className={`tray-bar tray-bar-${quotaLevel(w)}`}
-        role="progressbar"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={w.limit}
-        aria-valuenow={w.used}
-        aria-valuetext={value}
-      >
-        <div style={{ width: `${quotaShare(w) * 100}%` }} />
-      </div>
-    </div>
-  );
-  return who ? <Tooltip content={t("tray.limitWho", { label, name: who })}>{cell}</Tooltip> : cell;
 }

@@ -12,6 +12,9 @@ import { api } from "../api";
 import { useApp } from "../App";
 import { usePrefs } from "../prefs";
 import { ConnectionDot, QrPanel } from "../components/common";
+import { SendLimits } from "../components/SendLimits";
+import { STATE_ICONS } from "../ui/icons";
+import { ToneIcon } from "../ui/ToneIcon";
 import { errorText, formatDateTime } from "../util";
 
 export default function Connection() {
@@ -30,6 +33,7 @@ export default function Connection() {
       <Card>
         <VStack gap={3}>
           <HStack vAlign="center" gap={2} wrap="wrap">
+            <ToneIcon icon={STATE_ICONS[status.state ?? "unknown"].icon} tone={STATE_ICONS[status.state ?? "unknown"].tone} size="md" />
             <Heading level={2}>{t("connection.whatsapp")}</Heading>
             <ConnectionDot state={status.state} />
           </HStack>
@@ -76,6 +80,7 @@ export default function Connection() {
           <QrPanel onConnected={onConnected} />
         </Card>
       )}
+      {linked && <SendLimits />}
       <AlertDialog
         isOpen={confirmLogout}
         onOpenChange={setConfirmLogout}
