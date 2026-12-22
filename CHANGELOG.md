@@ -44,6 +44,10 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   keyframes, and a self-test with a spoken sample.
 - MCP: `get_transcript` and `transcribe` tools, a `keyframe` option on `get_media`, and
   `processing`, `transcript` and `transcript_failed` monitor events.
+- Sensitive data masking extension: masks IBANs, Turkish national ID numbers and card numbers
+  (checksums required), and optionally phone numbers and e-mail addresses, in what agents read
+  (monitor events, history, transcripts). Stored data is never changed; audit rows record only
+  how many values were masked.
 - Activity marks transcript rows with a badge; the menu-bar panel shows how many messages are
   being transcribed.
 - Released under the GNU General Public License v3.0 only (GPL-3.0-only).

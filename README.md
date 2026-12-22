@@ -60,8 +60,8 @@ lets through only what you allow.
 - **Append-only audit log.** Every MCP call (allowed or denied), send, monitor change, project,
   member or agent change and connection event. It cannot be edited or deleted from the UI.
 - **Local-only.** The MCP server and the control API listen on `127.0.0.1` only.
-- **Extensions (optional).** Voice and video transcription on your Mac, off until you turn it on.
-  See [Extensions](#extensions).
+- **Extensions (optional).** Voice and video transcription on your Mac, and masking of sensitive
+  data in what agents read. Both are off until you turn them on. See [Extensions](#extensions).
 
 ## Screenshots
 
@@ -243,6 +243,23 @@ Turns voice messages, audio and videos from allowed chats into text on your Mac,
   because it sends nothing to WhatsApp.
 - **Settings.** Projects, language (automatic or fixed), longest message, parallel jobs, video on
   or off, keyframes. A "Test with a sample" button checks the whole setup.
+
+### Sensitive data masking
+
+Masks sensitive values in what agents read: message text, media captions, quoted text and
+transcripts in `wait_for_messages`, `get_history` and `get_transcript`. WhatsApp and Pigeonhole
+keep the original; only the agent's copy is masked. Ids, chat values, timestamps and names are
+never changed.
+
+- **Categories.** On by default: IBANs (any country, checked with the ISO 13616 mod-97 checksum)
+  as `[IBAN]`, Turkish national ID numbers (with their checksum) as `[TCKN]` and card numbers
+  (13–19 digits passing the Luhn check) as `[CARD]`. Off by default: phone numbers as `[PHONE]`
+  and e-mail addresses as `[EMAIL]`. Values are replaced whole.
+- **Scope.** All projects or selected ones. A chat is masked for an agent if any of the agent's
+  projects that contain the chat has masking on, as of the moment the agent reads.
+- **For agents.** `hello` lists `redact` under `extensions` with a short note. The audit log
+  records how many values were masked (`redacted=<n>`), never the values.
+- If the masking setting cannot be read, everything is masked.
 
 ## Safety model
 
