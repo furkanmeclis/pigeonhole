@@ -2,15 +2,14 @@
 package paths
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 )
 
-// Home returns the data directory: $PIGEONHOLE_HOME (must be absolute), else
-// ~/Library/Application Support/Pigeonhole. It errors if the home directory
-// cannot be determined.
+// Home returns the data directory: $PIGEONHOLE_HOME (must be absolute), else the platform
+// default: ~/Library/Application Support/Pigeonhole on macOS, %LOCALAPPDATA%\Pigeonhole on
+// Windows. It errors if that cannot be determined.
 func Home() (string, error) {
 	if h := os.Getenv("PIGEONHOLE_HOME"); h != "" {
 		if !filepath.IsAbs(h) {
@@ -18,14 +17,7 @@ func Home() (string, error) {
 		}
 		return filepath.Clean(h), nil
 	}
-	u, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("cannot determine home directory: %w", err)
-	}
-	if u == "" || !filepath.IsAbs(u) {
-		return "", errors.New("cannot determine home directory")
-	}
-	return filepath.Join(u, "Library", "Application Support", "Pigeonhole"), nil
+	return defaultHome()
 }
 
 // Ensure creates Home (0700) plus media/, outbox/, backups/ (0700).
