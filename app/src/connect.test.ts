@@ -117,7 +117,7 @@ describe("approve and deny", () => {
   });
   it("sends the owner's choices to the control API", async () => {
     await approveRequest("r1", "claude-code", ["p1"], true);
-    expect(approveConnect).toHaveBeenCalledWith("r1", "claude-code", ["p1"], true);
+    expect(approveConnect).toHaveBeenCalledWith("r1", "claude-code", ["p1"], true, null);
   });
   it("denies with one call", async () => {
     await denyRequest("r9");
