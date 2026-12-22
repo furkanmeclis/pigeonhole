@@ -11,6 +11,7 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "skipLibCheck": true,
     "types": [
@@ -21,6 +22,8 @@
   },
   "include": [
     "src",
-    "vite.config.ts"
+    "vite.config.ts",
+    "demo-guard.ts",
+    "demo-guard.test.ts"
   ]
 }

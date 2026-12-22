@@ -96,6 +96,22 @@ jobs:
         working-directory: app
         run: pnpm install --frozen-lockfile
 
+      # Screenshot builds (VITE_DEMO=1) fake a linked account and a fixed agent token. vite.config.ts
+      # already refuses them outside `tauri build --debug`; this checks the release inputs and the
+      # built frontend as well. The marker string exists only in demo code paths (app/src/api.ts).
+      - name: Refuse demo builds
+        working-directory: app
+        run: |
+          if [ -n "${VITE_DEMO:-}" ]; then
+            echo "::error::VITE_DEMO is set; demo builds are never released"
+            exit 1
+          fi
+          pnpm build
+          if grep -rlF "pigeonhole-demo-build" dist/; then
+            echo "::error::The built frontend contains demo code"
+            exit 1
+          fi
+
       # Notarization uses an App Store Connect API key. The .p8 is stored base64-encoded
       # in APPLE_API_KEY_P8 and written to a private temp file for this job only.
       - name: Write App Store Connect API key
