@@ -7,6 +7,8 @@ mod control;
 mod i18n;
 mod popover;
 mod sidecar;
+// macOS only (AppKit); its pure logic is unit-tested everywhere.
+#[cfg(any(target_os = "macos", test))]
 mod titlebar;
 mod tray;
 
@@ -27,13 +29,25 @@ struct ControlInfo {
     bridge_path: String,
 }
 
-/// `pigeonholed` sits next to the app binary (Contents/MacOS in the bundle).
+/// `pigeonholed` sits next to the app binary (Contents/MacOS in the macOS bundle, the
+/// install directory on Windows).
 fn bridge_path() -> String {
+    const NAME: &str = if cfg!(windows) {
+        "pigeonholed.exe"
+    } else {
+        "pigeonholed"
+    };
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("pigeonholed")))
+        .and_then(|p| p.parent().map(|d| d.join(NAME)))
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed".into())
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                r"%LOCALAPPDATA%\Pigeonhole\pigeonholed.exe".into()
+            } else {
+                "/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed".into()
+            }
+        })
 }
 
 /// Returns the control API port and token once the sidecar is ready.
@@ -115,9 +129,16 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// SIGTERM / SIGINT (e.g. `kill`, Ctrl-C in `tauri dev`) exit through the normal path so
-/// RunEvent::Exit stops the sidecar instead of orphaning it.
+/// SIGTERM / SIGINT (e.g. `kill`, Ctrl-C in `tauri dev`; on Windows Ctrl-C in the dev console)
+/// exit through the normal path so RunEvent::Exit stops the sidecar instead of orphaning it.
 fn exit_on_signal(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    tauri::async_runtime::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            log::info!("Ctrl-C received; exiting");
+            app.exit(0);
+        }
+    });
     #[cfg(unix)]
     tauri::async_runtime::spawn(async move {
         use tokio::signal::unix::{signal, SignalKind};
