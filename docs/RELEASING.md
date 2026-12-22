@@ -1,0 +1,206 @@
+# Releasing Pigeonhole
+
+All builds happen on GitHub Actions. Nothing is built, signed or notarized on a local machine.
+
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) is the pull request gate (jobs
+  `sidecar` and `app`).
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds the universal macOS
+  app:
+  - **Tag push `vX.Y.Z`:** signed, notarized and stapled build. It creates a **draft** GitHub
+    Release named `Pigeonhole vX.Y.Z` with the DMG, the updater bundle (`.app.tar.gz` + `.sig`)
+    and `latest.json`.
+  - **Manual run** (*Actions → Release → Run workflow*): test build uploaded as a workflow
+    artifact. With `sign` off (default) it is unsigned. With `sign` on it is signed and
+    notarized. Neither creates a release.
+
+## One-time setup
+
+### 1. Apple Developer ID certificate
+
+You need a paid Apple Developer account and a **Developer ID Application** certificate.
+
+1. Create the certificate in Xcode (*Settings → Accounts → Manage Certificates → + →
+   Developer ID Application*) or at <https://developer.apple.com/account/resources/certificates>.
+2. In **Keychain Access**, find *Developer ID Application: Your Name (TEAMID)*, expand it, select
+   the certificate **and** its private key, then *File → Export Items…* as `pigeonhole.p12` with a
+   strong password.
+3. Find the exact identity string:
+
+   ```sh
+   security find-identity -v -p codesigning
+   # 1) ABC123... "Developer ID Application: Your Name (TEAMID)"
+   ```
+
+### 2. App-specific password for notarization
+
+1. Sign in at <https://account.apple.com> → *Sign-In and Security → App-Specific Passwords*.
+2. Create one named `pigeonhole-notarize`. Copy it now; it is shown once.
+3. Your Team ID is on <https://developer.apple.com/account> under *Membership details*.
+
+### 3. Updater signing key
+
+The in-app updater only installs updates signed with this key. **If you lose the private key,
+existing installs can never update again.** Back it up in your password manager.
+
+```sh
+cd app
+pnpm tauri signer generate -w ~/.tauri/pigeonhole.key
+```
+
+This writes `~/.tauri/pigeonhole.key` (private) and `~/.tauri/pigeonhole.key.pub` (public) and
+asks for a password.
+
+Put the **public** key and the update endpoint into `app/src-tauri/tauri.conf.json`:
+
+```json
+"plugins": {
+  "updater": {
+    "pubkey": "<contents of ~/.tauri/pigeonhole.key.pub>",
+    "endpoints": [
+      "https://github.com/furkanmeclis/pigeonhole/releases/latest/download/latest.json"
+    ]
+  }
+}
+```
+
+Commit that through a pull request. The release workflow refuses to build a signed release
+while the `REPLACE_WITH_…` placeholder is still there.
+
+### 4. GitHub secrets
+
+| Secret                                | What it is                                                         |
+|---------------------------------------|--------------------------------------------------------------------|
+| `APPLE_CERTIFICATE`                   | The exported `.p12`, base64-encoded                                |
+| `APPLE_CERTIFICATE_PASSWORD`          | Password you set when exporting the `.p12`                         |
+| `APPLE_SIGNING_IDENTITY`              | Full identity, e.g. `Developer ID Application: Your Name (TEAMID)` |
+| `APPLE_ID`                            | Apple ID e-mail of the developer account                           |
+| `APPLE_PASSWORD`                      | The app-specific password from step 2 (not your Apple ID password) |
+| `APPLE_TEAM_ID`                       | 10-character Team ID                                               |
+| `TAURI_SIGNING_PRIVATE_KEY`           | Contents of `~/.tauri/pigeonhole.key`                              |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`  | Password of the updater key                                        |
+
+Set them with the GitHub CLI from the repository folder. Each `gh secret set` without `--body`
+prompts for the value, so it does not end up in your shell history:
+
+```sh
+base64 -i pigeonhole.p12 | gh secret set APPLE_CERTIFICATE
+gh secret set APPLE_CERTIFICATE_PASSWORD
+gh secret set APPLE_SIGNING_IDENTITY
+gh secret set APPLE_ID
+gh secret set APPLE_PASSWORD
+gh secret set APPLE_TEAM_ID
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/pigeonhole.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+```
+
+Then delete `pigeonhole.p12` from disk (keep a copy in your password manager).
+
+The Tauri CLI imports `APPLE_CERTIFICATE` into a temporary keychain on the runner by itself. It
+signs the app and the bundled `wagated` sidecar with hardened runtime, then notarizes and staples
+the app. The workflow then checks all of this with `codesign`, `spctl` and `xcrun stapler`.
+
+### 5. Protect `main`
+
+Run once after the repository exists. This requires a pull request with one approval (code
+owner), the `sidecar` and `app` checks, resolved conversations and an up-to-date branch. Direct
+pushes and force pushes are blocked. Repository admins can bypass the rules for their own pull
+requests (GitHub does not let you approve your own pull request).
+
+```sh
+gh api -X POST repos/furkanmeclis/pigeonhole/rulesets --input - <<'JSON'
+{
+  "name": "main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "bypass_actors": [
+    { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }
+  ],
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    { "type": "required_linear_history" },
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": true,
+        "require_last_push_approval": false,
+        "required_review_thread_resolution": true
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          { "context": "sidecar" },
+          { "context": "app" }
+        ]
+      }
+    }
+  ]
+}
+JSON
+```
+
+`actor_id: 5` is the built-in *Admin* repository role. `bypass_mode: pull_request` means admins
+can merge their own pull requests without an approval, but still only through a pull request.
+
+Also enable, under *Settings → Code security*: private vulnerability reporting, Dependabot alerts
+and Dependabot security updates.
+
+## Cutting a release
+
+1. **Bump the version** on a branch. The version lives in two files that must match:
+   `app/src-tauri/tauri.conf.json` and `app/package.json`. From the repository root:
+
+   ```sh
+   V=0.1.0
+   git switch -c release/v$V
+   for f in app/src-tauri/tauri.conf.json app/package.json; do
+     jq --arg v "$V" '.version = $v' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+   done
+   ```
+
+   Optionally keep `version` in `app/src-tauri/Cargo.toml` in step (the bundle uses the
+   `tauri.conf.json` value).
+
+2. **Update `CHANGELOG.md`:** rename *Unreleased* to `[X.Y.Z] - YYYY-MM-DD` and add a fresh,
+   empty *Unreleased* section.
+
+3. **Open a pull request**, let CI pass and merge it:
+
+   ```sh
+   git commit -s -am "chore(release): v$V"
+   git push -u origin release/v$V
+   gh pr create --fill
+   ```
+
+4. **Tag the merge commit on `main`** and push the tag:
+
+   ```sh
+   git switch main && git pull
+   git tag -a v$V -m "Pigeonhole v$V"
+   git push origin v$V
+   ```
+
+   The workflow fails early if the tag does not match both version files.
+
+5. **Review the draft.** When the *Release* workflow is green, open the draft release. Check
+   that it has the `.dmg`, `.app.tar.gz`, `.app.tar.gz.sig` and `latest.json`. Download the DMG
+   and test it on a Mac. Paste the changelog section into the release notes.
+
+6. **Publish** the draft. Only a published, non-prerelease release is served by
+   `https://github.com/furkanmeclis/pigeonhole/releases/latest/download/latest.json`, so
+   publishing is what ships the update to existing installs.
+
+If the workflow fails after the draft was created, delete the draft and the tag, fix the problem
+through a pull request and tag again. Never publish a draft from a failed run.
+
+## Test builds
+
+*Actions → Release → Run workflow*, choose the branch, leave `sign` off for a quick unsigned
+build or turn it on to test signing and notarization. The DMG is attached to the workflow run as
+an artifact for 14 days. Unsigned builds need a right-click → *Open* the first time.

@@ -1,0 +1,209 @@
+name: Release
+
+# Tag push (v*): signed + notarized universal build, uploaded to a DRAFT GitHub Release
+#   together with the updater bundle (.app.tar.gz + .sig) and latest.json.
+# Manual run: universal build uploaded as a workflow artifact for testing.
+#   sign=false (default) -> unsigned, no notarization, no updater artifacts.
+#   sign=true            -> signed + notarized, still only a workflow artifact.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign and notarize the build (uses the Apple secrets)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (universal macOS)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      SIGNED: ${{ github.event_name == 'push' || inputs.sign }}
+      TARGET: universal-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check versions
+        id: version
+        run: |
+          conf="$(jq -r .version app/src-tauri/tauri.conf.json)"
+          pkg="$(jq -r .version app/package.json)"
+          echo "tauri.conf.json: $conf"
+          echo "package.json:    $pkg"
+          if [ "$conf" != "$pkg" ]; then
+            echo "::error::Version mismatch: tauri.conf.json=$conf package.json=$pkg"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+            if [ "$tag" != "$conf" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match app version $conf"
+              exit 1
+            fi
+          fi
+          echo "version=$conf" >> "$GITHUB_OUTPUT"
+
+      - name: Check updater configuration
+        if: env.SIGNED == 'true'
+        run: |
+          if grep -q 'REPLACE_WITH' app/src-tauri/tauri.conf.json; then
+            echo "::error::tauri.conf.json still has a placeholder (updater pubkey). See docs/RELEASING.md."
+            exit 1
+          fi
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache-dependency-path: sidecar/go.sum
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Build sidecar (universal)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/build-sidecar.sh
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      # Signed path. The Tauri CLI imports APPLE_CERTIFICATE into a temporary keychain,
+      # signs the app and the bundled sidecar with hardened runtime, then notarizes and
+      # staples the app using APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID.
+      - name: Build, sign and notarize (release draft)
+        if: env.SIGNED == 'true' && github.event_name == 'push'
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          args: --target universal-apple-darwin
+          tagName: v__VERSION__
+          releaseName: Pigeonhole v__VERSION__
+          releaseBody: |
+            See CHANGELOG.md for what changed.
+
+            Download the `.dmg` below. It is a universal build for Apple silicon and Intel, signed with a Developer ID and notarized by Apple.
+          releaseDraft: true
+          prerelease: false
+          uploadUpdaterJson: true
+
+      - name: Build, sign and notarize (test artifact)
+        if: env.SIGNED == 'true' && github.event_name != 'push'
+        uses: tauri-apps/tauri-action@v1
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          args: --target universal-apple-darwin
+
+      # Unsigned path: no Apple identity, no updater artifacts (they need the updater key).
+      - name: Build (unsigned)
+        if: env.SIGNED != 'true'
+        working-directory: app
+        run: >-
+          pnpm tauri build --target universal-apple-darwin
+          --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Locate bundle
+        id: bundle
+        run: |
+          dir="app/src-tauri/target/$TARGET/release/bundle"
+          app="$(find "$dir/macos" -maxdepth 1 -name '*.app' -print -quit)"
+          dmg="$(find "$dir/dmg" -maxdepth 1 -name '*.dmg' -print -quit)"
+          if [ -z "$app" ] || [ -z "$dmg" ]; then
+            echo "::error::Bundle not found under $dir"
+            ls -R "$dir" || true
+            exit 1
+          fi
+          {
+            echo "app=$app"
+            echo "dmg=$dmg"
+            echo "dir=$dir"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the bundled sidecar is universal
+        env:
+          APP: ${{ steps.bundle.outputs.app }}
+        run: |
+          bin="$APP/Contents/MacOS/wagated"
+          test -x "$bin" || { echo "::error::sidecar missing at $bin"; exit 1; }
+          lipo -info "$bin"
+          lipo "$bin" -verify_arch arm64 x86_64
+
+      - name: Verify signature, hardened runtime and notarization
+        if: env.SIGNED == 'true'
+        env:
+          APP: ${{ steps.bundle.outputs.app }}
+          DMG: ${{ steps.bundle.outputs.dmg }}
+        run: |
+          set -euo pipefail
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          for bin in "$APP"/Contents/MacOS/*; do
+            echo "--- $bin"
+            info="$(codesign -dvv "$bin" 2>&1)"
+            echo "$info" | grep -E '^(Authority|TeamIdentifier|CodeDirectory)'
+            echo "$info" | grep -q 'Authority=Developer ID Application' \
+              || { echo "::error::$bin is not signed with a Developer ID"; exit 1; }
+            echo "$info" | grep -Eq 'flags=0x[0-9a-f]*\(.*runtime' \
+              || { echo "::error::$bin is not signed with hardened runtime"; exit 1; }
+          done
+          spctl --assess --type execute -vv "$APP"
+          xcrun stapler validate "$APP"
+          codesign --verify --verbose=2 "$DMG" || echo "::warning::DMG itself is not signed"
+
+      - name: Upload test build
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pigeonhole-${{ steps.version.outputs.version }}-${{ env.SIGNED == 'true' && 'signed' || 'unsigned' }}-universal
+          path: |
+            ${{ steps.bundle.outputs.dir }}/dmg/*.dmg
+            ${{ steps.bundle.outputs.dir }}/macos/*.app.tar.gz
+            ${{ steps.bundle.outputs.dir }}/macos/*.app.tar.gz.sig
+          if-no-files-found: error
+          retention-days: 14

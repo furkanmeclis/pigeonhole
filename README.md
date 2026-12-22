@@ -1,0 +1,279 @@
+<p align="center">
+  <img src="assets/brand/icon-mark.svg" alt="Pigeonhole" width="160">
+</p>
+
+<h1 align="center">Pigeonhole</h1>
+
+<p align="center">
+  <strong>Many agents, one guarded door.</strong><br>
+  Give AI agents access to the WhatsApp chats you choose, and nothing else.
+</p>
+
+<p align="center">
+  <a href="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue"></a>
+  <img alt="Platform: macOS 13+" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
+</p>
+
+---
+
+Pigeonhole is a macOS menu-bar app that links your personal WhatsApp account as a linked device
+(by QR code) and exposes **only the contacts and groups you explicitly allow** to AI agents over
+the [Model Context Protocol](https://modelcontextprotocol.io). You group allowed chats into
+projects, give each agent its own token and scope, and every agent action goes through a
+fail-closed permission gate, mandatory rate limits and an append-only audit log. Everything runs
+on your Mac. There is no Pigeonhole server and no cloud relay.
+
+> [!IMPORTANT]
+> Pigeonhole is **not affiliated with, endorsed by or sponsored by WhatsApp or Meta**. It uses an
+> unofficial client protocol (via [whatsmeow](https://github.com/tulir/whatsmeow)). Using
+> unofficial clients can get a WhatsApp account restricted or banned. You use it at your own
+> risk, and you are responsible for having the consent of the people whose conversations you
+> share with an agent.
+
+## Why
+
+An AI agent that helps you with a client project needs to read and answer that client's
+messages. It does not need your family group, your bank's OTP messages or the rest of your
+account. Generic WhatsApp bridges hand an agent everything. Pigeonhole starts from nothing and
+lets through only what you allow.
+
+## Features
+
+- **Pair by QR.** Links as a WhatsApp linked device. Your phone stays the primary device.
+- **Projects.** Name a project, add contacts (by phone number, checked against WhatsApp) and
+  groups (picked from your account). A chat can belong to several projects.
+- **Per-agent tokens.** Each agent gets its own token, project scope and read or read+write
+  permission. Tokens are shown once, stored only as hashes, and can be revoked at any time.
+- **Mandatory identification.** Every MCP session must call `hello` first and say which client it
+  is and why it connected. That text goes into the audit log.
+- **Live monitor.** Agents open a monitor on a project and long-poll for new events: incoming and
+  your own outgoing messages, media, reactions, replies, edits and deletions.
+- **History and media.** Stored history for allowed chats, and media download (images inline,
+  other files by local path).
+- **Sending, with limits.** Text, replies, reactions and media, only to chats in the agent's
+  projects, under rate limits that cannot be turned off.
+- **Kill switch.** One click in the menu bar stops all sending.
+- **Append-only audit log.** Every MCP call (allowed or denied), send, monitor change, project,
+  member or agent change and connection event. It cannot be edited or deleted from the UI.
+- **Local-only.** The MCP server and the control API listen on `127.0.0.1` only.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Agents
+        A1[Claude Code]
+        A2[Claude Desktop]
+        A3[Other MCP clients]
+    end
+    subgraph Mac["Your Mac"]
+        subgraph App["Pigeonhole.app"]
+            UI["Window + menu-bar tray (Tauri)"]
+            subgraph Sidecar["wagated (Go sidecar)"]
+                MCP["MCP server<br/>127.0.0.1:47821/mcp"]
+                CTRL["Control API<br/>127.0.0.1, per-launch token"]
+                GATE{"Permission gate<br/>+ rate limits<br/>+ audit log"}
+                WA["whatsmeow client"]
+                DB[("SQLite<br/>app.db + wa.db")]
+            end
+        end
+    end
+    WAN(("WhatsApp"))
+
+    A1 -- "Bearer agent token" --> MCP
+    A2 -- "stdio bridge" --> MCP
+    A3 -- "Streamable HTTP" --> MCP
+    UI --> CTRL
+    MCP --> GATE
+    CTRL --> GATE
+    GATE <--> WA
+    GATE <--> DB
+    WA <--> WAN
+```
+
+- All business logic lives in the Go sidecar (`wagated`). The Tauri shell only draws the UI and
+  the tray, supervises the sidecar and keeps the control token in the macOS Keychain.
+- Every incoming WhatsApp event passes the gate first. If its chat is not in any project, it is
+  dropped before it touches disk.
+- Every outgoing action passes the gate. If the target chat is not in a project the agent is
+  allowed to use, it is refused and the refusal is logged.
+
+## Install
+
+1. Download the latest `Pigeonhole_<version>_universal.dmg` from
+   [Releases](https://github.com/furkanmeclis/pigeonhole/releases/latest).
+2. Open the DMG and drag Pigeonhole into Applications. Release builds are signed with a Developer
+   ID certificate and notarized by Apple.
+3. Start Pigeonhole. It lives in the menu bar (no Dock icon). Updates are delivered through the
+   built-in updater and are signature-checked.
+
+Requires macOS 13 or later, Apple silicon or Intel.
+
+## Quick start
+
+1. **Pair.** Open the window from the menu-bar icon, go to **Connection** and scan the QR code
+   with WhatsApp on your phone (*Settings → Linked devices → Link a device*). Read and accept the
+   risk notice.
+2. **Create a project.** Under **Projects**, create one, for example "Acme website".
+3. **Add chats.** Add contacts by phone number in international format (`+905551112233`) and/or
+   pick groups from your account.
+4. **Create an agent.** Under **Agents**, add an agent, choose its projects and whether it may
+   send. Copy the token: it is shown only once.
+5. **Connect your client** (below). The agent's first call must be `hello`.
+
+### Claude Code
+
+```sh
+claude mcp add --transport http pigeonhole http://127.0.0.1:47821/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+### Claude Desktop
+
+Claude Desktop starts MCP servers over stdio. The sidecar binary has a stdio bridge to the local
+HTTP endpoint. Add this to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "pigeonhole": {
+      "command": "/Applications/Pigeonhole.app/Contents/MacOS/wagated",
+      "args": ["mcp-stdio"],
+      "env": { "WAGATE_AGENT_TOKEN": "<token>" }
+    }
+  }
+}
+```
+
+The bridge binary sits inside the app bundle at `Contents/MacOS/wagated`. Pigeonhole must be
+running for the bridge to connect.
+
+### Codex, OpenCode, Antigravity and other MCP clients
+
+Any client that supports the Streamable HTTP transport with custom headers can connect:
+
+| Setting   | Value                                  |
+|-----------|----------------------------------------|
+| Transport | Streamable HTTP                        |
+| URL       | `http://127.0.0.1:47821/mcp`           |
+| Header    | `Authorization: Bearer <token>`        |
+
+Clients that only speak stdio can use the `wagated mcp-stdio` command shown above, with the token
+in the `WAGATE_AGENT_TOKEN` environment variable. Check your client's documentation for where its
+MCP server configuration lives.
+
+> [!TIP]
+> 47821 is the default MCP port. The **Agents** tab shows the current endpoint and a
+> ready-to-copy configuration snippet.
+
+## MCP tools
+
+| Tool                | What it does                                                                    |
+|---------------------|---------------------------------------------------------------------------------|
+| `hello`             | Introduce the session (required first call). Returns projects, write permission and limits. |
+| `list_projects`     | List the agent's projects and their member chats.                               |
+| `open_monitor`      | Open a monitor on a project and return a `monitor_id`.                          |
+| `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s).                    |
+| `close_monitor`     | Close a monitor. Monitors idle for 10 minutes close on their own.               |
+| `get_history`       | Stored message history of a chat in one of the agent's projects.                |
+| `get_media`         | Download a message's media. Images up to 5 MB inline, otherwise a local path.   |
+| `send_message`      | Send text, optionally as a reply. Rate limited.                                 |
+| `send_reaction`     | React to a message with an emoji (empty emoji removes it). Rate limited.        |
+| `send_media`        | Send an image, video, audio or document from base64 data or the outbox folder. Rate limited. |
+| `mark_read`         | Send a read receipt. Only when explicitly called.                               |
+
+## Safety model
+
+- **Fail-closed gate.** An event or action is allowed only if its chat is a member of a project
+  the agent may use. Anything unknown is denied.
+- **LID handling.** WhatsApp may address the same person by phone number or by a hidden LID.
+  Pigeonhole resolves LIDs to phone numbers. A message from an LID with no known mapping is held
+  in memory for up to 10 minutes while the mapping is requested, and dropped if it does not
+  resolve to an allowed member. It is never written to disk before that.
+- **Rate limits (always on; values adjustable, not removable).**
+
+  | Scope       | Default        |
+  |-------------|----------------|
+  | Per agent   | 6 per minute, 60 per hour |
+  | Per chat    | 20 per hour    |
+  | Per account | 200 per 24 hours |
+
+  Each send also waits a random 1–3 s and shows a "typing…" indicator first.
+- **Kill switch.** Stops every send at once. It is persisted, and if its state cannot be read the
+  app treats it as on.
+- **Agent identity.** Agents are identified by their token, never by what they claim. Revoking a
+  token closes its open monitors immediately.
+- **Audit log.** Append-only at the database level. Kept for 90 days by default.
+- **Retention.** Messages and media of allowed chats are kept for 30 days by default. When a chat
+  is removed from its last project, its stored messages and media are deleted.
+- **File access.** `send_media` accepts inline base64 data (up to 16 MB) or a file inside the
+  app's `outbox/` folder. Symlinks and `..` are resolved and checked.
+- **Local surfaces.** Both servers bind to `127.0.0.1` and reject foreign `Host` headers and
+  browser `Origin` headers, which blocks DNS rebinding and calls from web pages. The control API
+  also needs a per-launch token that only the app knows.
+- **Storage.** Data lives in `~/Library/Application Support/` with `0700` directories and `0600`
+  files. Agent tokens are stored only as hashes.
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
+## Works with
+
+Any MCP client that supports Streamable HTTP or stdio, including Claude Code, Claude Desktop,
+Codex, OpenCode and Antigravity. These names belong to their respective owners. Pigeonhole is
+not affiliated with any of them.
+
+## Build from source
+
+Requirements:
+
+- macOS 13+ with Xcode Command Line Tools
+- Go (version from [`sidecar/go.mod`](sidecar/go.mod), currently 1.26.4)
+- Rust stable (via [rustup](https://rustup.rs)) with the `aarch64-apple-darwin` and
+  `x86_64-apple-darwin` targets
+- Node.js 22 or later and [pnpm](https://pnpm.io)
+
+```sh
+git clone https://github.com/furkanmeclis/pigeonhole.git
+cd pigeonhole
+
+# Build the Go sidecar (arm64 + x86_64 + universal) into app/src-tauri/binaries/
+bash scripts/build-sidecar.sh
+
+# Run the app in development mode
+cd app
+pnpm install
+pnpm tauri dev
+```
+
+Sidecar tests:
+
+```sh
+cd sidecar
+go vet ./...
+go test -race -count=1 ./...
+```
+
+Official releases are built, signed and notarized by GitHub Actions. See
+[docs/RELEASING.md](docs/RELEASING.md).
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md) first. All changes reach `main` through pull requests
+that pass CI and get maintainer approval.
+
+## License
+
+Pigeonhole is **source-available**, not open source in the OSI sense. It is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE).
+
+- **Free** for personal and other noncommercial use, including by charities, schools, research
+  and public institutions.
+- **Commercial use requires a separate license.** Contact the maintainer through
+  [GitHub](https://github.com/furkanmeclis) to ask about one.
+
+Third-party components keep their own licenses. See [NOTICE](NOTICE).
+
+WhatsApp is a trademark of its respective owner. It is mentioned here only to describe
+compatibility.

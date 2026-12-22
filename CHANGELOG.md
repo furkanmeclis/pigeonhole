@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+First public release, planned as v0.1.0.
+
+### Added
+
+- macOS menu-bar app (Tauri 2) with a Go sidecar (`wagated`) built on whatsmeow.
+- Pair a personal WhatsApp account as a linked device by QR code, with a risk notice to accept.
+- Projects: group allowed contacts (added by phone number, checked against WhatsApp) and groups
+  (picked from the account).
+- Fail-closed permission gate for every incoming event and outgoing action, with phone number to
+  LID resolution. Unknown LIDs are held in memory for up to 10 minutes and dropped if they do not
+  resolve to an allowed member.
+- Agents with their own tokens (stored as hashes), project scope and read or read+write
+  permission. Tokens can be revoked.
+- MCP server over Streamable HTTP on `127.0.0.1` and a `wagated mcp-stdio` bridge for stdio-only
+  clients.
+- MCP tools: `hello` (required first call), `list_projects`, `open_monitor`,
+  `wait_for_messages`, `close_monitor`, `get_history`, `get_media`, `send_message`,
+  `send_reaction`, `send_media`, `mark_read`.
+- Mandatory rate limits (defaults: 6/min and 60/h per agent, 20/h per chat, 200/24 h per
+  account), 1–3 s random delay with typing indicator, and a persisted kill switch.
+- Append-only audit log of every MCP call, send, monitor, project, member, agent and connection
+  event.
+- Retention: messages and media 30 days, audit log 90 days (adjustable).
+- Local control API with a per-launch token and `Host`/`Origin` checks.
+- Signed and notarized universal DMG builds and signed in-app updates, built by GitHub Actions.
+
+[Unreleased]: https://github.com/furkanmeclis/pigeonhole/commits/main
