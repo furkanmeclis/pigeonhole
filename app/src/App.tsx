@@ -9,7 +9,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Badge } from "@astryxdesign/core/Badge";
-import { Bot, FolderKanban, Link2, Radar, ScrollText, Settings2 } from "lucide-react";
+import { Bot, FolderKanban, Link2, Puzzle, Radar, ScrollText, Settings2 } from "lucide-react";
 
 import { api, type Status, type WaState } from "./api";
 import { payload, subscribe } from "./events";
@@ -25,8 +25,9 @@ const Agents = lazy(() => import("./pages/Agents"));
 const Audit = lazy(() => import("./pages/Audit"));
 const Monitors = lazy(() => import("./pages/Monitors"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Extensions = lazy(() => import("./pages/Extensions"));
 
-export type Page = "connection" | "projects" | "agents" | "audit" | "monitors" | "settings";
+export type Page = "connection" | "projects" | "agents" | "audit" | "monitors" | "settings" | "extensions";
 
 interface AppValue {
   status: Status;
@@ -50,6 +51,7 @@ const NAV: { page: Page; icon: ComponentType }[] = [
   { page: "audit", icon: ScrollText },
   { page: "monitors", icon: Radar },
   { page: "settings", icon: Settings2 },
+  { page: "extensions", icon: Puzzle },
 ];
 
 const PAGES: Record<Page, ComponentType> = {
@@ -59,6 +61,7 @@ const PAGES: Record<Page, ComponentType> = {
   audit: Audit,
   monitors: Monitors,
   settings: Settings,
+  extensions: Extensions,
 };
 
 function initialPage(): Page {

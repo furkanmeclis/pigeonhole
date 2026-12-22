@@ -12,7 +12,8 @@
     "agents": "Agent'lar",
     "audit": "Etkinlik",
     "monitors": "Monitörler",
-    "settings": "Ayarlar"
+    "settings": "Ayarlar",
+    "extensions": "Eklentiler"
   },
   "pageHint": {
     "connection": "Bu Mac'in bağlı olduğu WhatsApp hesabı",
@@ -20,7 +21,8 @@
     "agents": "Yapay zekâ agent'ları ve erişebildikleri projeler",
     "audit": "Agent'ların ve sizin yaptığınız her şey, en yeni üstte",
     "monitors": "Şu anda yeni mesajları dinleyen agent'lar",
-    "settings": "Limitler, veri saklama ve tercihler"
+    "settings": "Limitler, veri saklama ve tercihler",
+    "extensions": "Bu Mac'te çalışan isteğe bağlı özellikler"
   },
   "state": {
     "connected": "Bağlı",
@@ -413,6 +415,101 @@
       "genericTool": "kendisine verilen her betiği çalıştırır",
       "processHint": "Bu, bağlantıyı tutan programı gösterir; bağlantıyı ona başka bir program vermiş olabilir. Onay için bir gerekçe değildir: çalıştırdığın her program istekte bulunabilir ve güvenilir bir uygulama başka bir program tarafından yönetilebilir.",
       "unknownProcess": "Bilinmeyen işlem"
+    }
+  },
+  "extensions": {
+    "enable": "Aç",
+    "choose": "Seç…",
+    "checkAgain": "Yeniden kontrol et",
+    "enableHint": "Yazıya dökmeyi açmak için aşağıdaki kurulumu tamamlayın.",
+    "setupIncomplete": "Kurulum tamamlanmadı",
+    "missing": {
+      "whisper": "whisper-cli",
+      "ffmpeg": "ffmpeg",
+      "model": "bir konuşma modeli"
+    },
+    "transcribe": {
+      "name": "Ses ve video yazıya dökme",
+      "description": "Sesli mesajları ve videoları bu Mac'te yazıya döker, ajanlar okuyabilir. Hiçbir şey bilgisayarınızdan çıkmaz.",
+      "setup": "Kurulum",
+      "setupHint": "Yazıya dökme, Homebrew ile kurulan whisper-cli ve ffmpeg ile bir konuşma modeli kullanır.",
+      "notFound": "Bulunamadı",
+      "modelLabel": "Konuşma modeli",
+      "modelMissing": "Henüz indirilmedi",
+      "installHint": "Eksik araçları Terminal'de kurun, sonra Yeniden kontrol et'e basın:",
+      "noBrew": "Homebrew kurulu değil. Önce brew.sh'tan kurun.",
+      "openBrew": "brew.sh'ı aç",
+      "model": {
+        "title": "Model",
+        "hint": "Büyük modeller daha doğru ama daha yavaştır. Bu Mac'in belleği: {{ram}}.",
+        "pick": "Model",
+        "recommended": "{{id}} · {{size}} · {{speed}}, {{quality}} · bu Mac için önerilen",
+        "plain": "{{id}} · {{size}} · {{speed}}, {{quality}}",
+        "custom": "Özel model dosyası",
+        "installed": "İndirildi ve doğrulandı",
+        "downloading": "İndiriliyor",
+        "download": "İndir ({{size}})",
+        "failed": "İndirme başarısız",
+        "useFile": "Model dosyası kullan…",
+        "speed": {
+          "fastest": "en hızlı",
+          "fast": "hızlı",
+          "medium": "orta hız",
+          "slow": "yavaş"
+        },
+        "quality": {
+          "basic": "temel kalite",
+          "good": "iyi kalite",
+          "better": "daha iyi kalite",
+          "best": "en iyi kalite"
+        }
+      },
+      "settings": "Ayarlar",
+      "settingsHint": "Hangi sohbetlerin nasıl yazıya döküleceği.",
+      "allProjects": "Tüm projeler",
+      "projects": "Projeler",
+      "language": "Dil",
+      "langCode": "Dil kodu",
+      "langCodeHint": "İki ya da üç harf, ör. it veya nl",
+      "lang": {
+        "auto": "Otomatik algıla",
+        "en": "İngilizce",
+        "tr": "Türkçe",
+        "de": "Almanca",
+        "fr": "Fransızca",
+        "es": "İspanyolca",
+        "ar": "Arapça",
+        "ru": "Rusça",
+        "other": "Diğer…"
+      },
+      "maxSeconds": "En uzun mesaj",
+      "maxSecondsHint": "Daha uzun mesajlar atlanır (10 ile 3600 saniye).",
+      "seconds": "sn",
+      "concurrency": "Paralel iş",
+      "concurrencyHint": "Aynı anda kaç mesajın yazıya döküleceği (1 ile 4).",
+      "video": "Videoları yazıya dök",
+      "videoHint": "Videolar, her bölüm için dili belirtilmiş zamanlı bölümler alır.",
+      "keyframes": "Anahtar kareleri kaydet",
+      "keyframesHint": "Videodan ajanların bakabileceği kareler.",
+      "keyframeEvery": "Anahtar kare aralığı",
+      "test": "Test",
+      "testHint": "Kısa bir örnek seslendirir ve mevcut kurulumla yazıya döker.",
+      "runTest": "Örnekle test et",
+      "testing": "Test ediliyor…",
+      "testOk": "Çalışıyor ({{ms}} ms):",
+      "testFailed": "Test başarısız",
+      "jobs": "{{running}} çalışıyor, {{queued}} bekliyor",
+      "error": {
+        "tool_missing": "whisper-cli, ffmpeg ya da konuşma aracı eksik.",
+        "model_missing": "Model indirilmemiş.",
+        "timeout": "Çok uzun sürdü.",
+        "decode_error": "Ses okunamadı.",
+        "too_long": "Mesaj çok uzun.",
+        "download_failed": "Medya indirilemedi.",
+        "interrupted": "Yarıda kesildi.",
+        "cancelled": "İptal edildi.",
+        "busy": "Bekleyen iş çok fazla."
+      }
     }
   }
 }

@@ -12,7 +12,8 @@
     "agents": "Agents",
     "audit": "Activity",
     "monitors": "Monitors",
-    "settings": "Settings"
+    "settings": "Settings",
+    "extensions": "Extensions"
   },
   "pageHint": {
     "connection": "The WhatsApp account this Mac is linked to",
@@ -20,7 +21,8 @@
     "agents": "AI agents and the projects they can access",
     "audit": "Everything agents and you did, newest first",
     "monitors": "Agents listening for new messages right now",
-    "settings": "Limits, data retention and preferences"
+    "settings": "Limits, data retention and preferences",
+    "extensions": "Optional features that run on this Mac"
   },
   "state": {
     "connected": "Connected",
@@ -413,6 +415,101 @@
       "genericTool": "runs any script it is given",
       "processHint": "This names the program holding the connection, which another program could have handed it to. It is not a reason to approve: any program you run can ask, and a trusted app can be driven by another one.",
       "unknownProcess": "Unknown process"
+    }
+  },
+  "extensions": {
+    "enable": "Enable",
+    "choose": "Choose…",
+    "checkAgain": "Check again",
+    "enableHint": "Finish the setup below to turn transcription on.",
+    "setupIncomplete": "Setup is not complete",
+    "missing": {
+      "whisper": "whisper-cli",
+      "ffmpeg": "ffmpeg",
+      "model": "a speech model"
+    },
+    "transcribe": {
+      "name": "Voice and video transcription",
+      "description": "Turns voice messages and videos into text on this Mac, for agents to read. Nothing leaves your computer.",
+      "setup": "Setup",
+      "setupHint": "Transcription uses whisper-cli and ffmpeg, installed with Homebrew, plus a speech model.",
+      "notFound": "Not found",
+      "modelLabel": "Speech model",
+      "modelMissing": "Not downloaded yet",
+      "installHint": "Install the missing tools in Terminal, then press Check again:",
+      "noBrew": "Homebrew is not installed. Install it first from brew.sh.",
+      "openBrew": "Open brew.sh",
+      "model": {
+        "title": "Model",
+        "hint": "Bigger models are more accurate but slower. This Mac has {{ram}} of memory.",
+        "pick": "Model",
+        "recommended": "{{id}} · {{size}} · {{speed}}, {{quality}} · recommended for this Mac",
+        "plain": "{{id}} · {{size}} · {{speed}}, {{quality}}",
+        "custom": "Custom model file",
+        "installed": "Downloaded and verified",
+        "downloading": "Downloading",
+        "download": "Download ({{size}})",
+        "failed": "Download failed",
+        "useFile": "Use a model file…",
+        "speed": {
+          "fastest": "fastest",
+          "fast": "fast",
+          "medium": "medium speed",
+          "slow": "slow"
+        },
+        "quality": {
+          "basic": "basic quality",
+          "good": "good quality",
+          "better": "better quality",
+          "best": "best quality"
+        }
+      },
+      "settings": "Settings",
+      "settingsHint": "Which chats are transcribed and how.",
+      "allProjects": "All projects",
+      "projects": "Projects",
+      "language": "Language",
+      "langCode": "Language code",
+      "langCodeHint": "Two or three letters, e.g. it or nl",
+      "lang": {
+        "auto": "Detect automatically",
+        "en": "English",
+        "tr": "Turkish",
+        "de": "German",
+        "fr": "French",
+        "es": "Spanish",
+        "ar": "Arabic",
+        "ru": "Russian",
+        "other": "Other…"
+      },
+      "maxSeconds": "Longest message",
+      "maxSecondsHint": "Longer messages are skipped (10 to 3600 seconds).",
+      "seconds": "s",
+      "concurrency": "Parallel jobs",
+      "concurrencyHint": "How many messages are transcribed at once (1 to 4).",
+      "video": "Transcribe videos",
+      "videoHint": "Videos get timed segments with a language per segment.",
+      "keyframes": "Save keyframes",
+      "keyframesHint": "Stills from the video that agents can look at.",
+      "keyframeEvery": "One keyframe every",
+      "test": "Test",
+      "testHint": "Speaks a short sample and transcribes it with the current setup.",
+      "runTest": "Test with a sample",
+      "testing": "Testing…",
+      "testOk": "It works ({{ms}} ms):",
+      "testFailed": "The test failed",
+      "jobs": "{{running}} running, {{queued}} waiting",
+      "error": {
+        "tool_missing": "whisper-cli, ffmpeg or the speech tool is missing.",
+        "model_missing": "The model is not downloaded.",
+        "timeout": "It took too long.",
+        "decode_error": "The audio could not be read.",
+        "too_long": "The message is too long.",
+        "download_failed": "The media could not be downloaded.",
+        "interrupted": "It was interrupted.",
+        "cancelled": "It was cancelled.",
+        "busy": "Too many jobs are waiting."
+      }
     }
   }
 }

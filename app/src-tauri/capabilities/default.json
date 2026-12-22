@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core APIs, control_info, clipboard write, launch-at-login, updater. No notification permission: Rust posts the connection-request notifications itself. No shell access: Rust spawns the sidecar.",
+  "description": "Main window: core APIs, control_info, clipboard write, launch-at-login, updater, the open-file dialog (Extensions: choose whisper-cli, ffmpeg or a model file) and opening https://brew.sh only. No notification permission: Rust posts the connection-request notifications itself. No shell access: Rust spawns the sidecar.",
   "windows": [
     "main"
   ],
@@ -13,6 +13,18 @@
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",
-    "updater:default"
+    "updater:default",
+    "dialog:allow-open",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://brew.sh"
+        },
+        {
+          "url": "https://brew.sh/"
+        }
+      ]
+    }
   ]
 }

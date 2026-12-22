@@ -161,6 +161,76 @@ export interface Settings {
   ui_theme: UiTheme;
 }
 
+// Extensions (sidecar internal/ext, internal/control/extensions.go)
+
+export interface ExtInfo {
+  id: string;
+  enabled: boolean;
+  version: string;
+}
+
+export interface TranscribeConfig {
+  enabled: boolean;
+  /** Project ids; null or empty = all projects. */
+  projects: string[] | null;
+  /** "auto" or a 2-3 letter language code. */
+  language: string;
+  max_seconds: number;
+  /** Catalog model id or "custom". */
+  model: string;
+  model_path: string;
+  /** "" = found automatically. */
+  whisper_path: string;
+  ffmpeg_path: string;
+  concurrency: number;
+  video: boolean;
+  keyframes: boolean;
+  keyframe_every_s: number;
+}
+
+export interface ToolInfo {
+  name: string;
+  path: string;
+  version: string;
+  found: boolean;
+}
+
+export interface Discovery {
+  whisper: ToolInfo;
+  ffmpeg: ToolInfo;
+  brew: boolean;
+  /** Empty when both tools were found. */
+  install_command: string;
+}
+
+export interface ModelRow {
+  id: string;
+  size: number;
+  speed: string;
+  quality: string;
+  present: boolean;
+  recommended: boolean;
+}
+
+export interface DownloadState {
+  id: string;
+  done: number;
+  total: number;
+  status: "running" | "done" | "failed" | "cancelled";
+  error?: string;
+}
+
+export interface TranscribeState {
+  config: TranscribeConfig;
+  discovery: Discovery;
+  models: ModelRow[];
+  ram_bytes: number;
+  jobs: { running: number; queued: number };
+  download: DownloadState | null;
+}
+
+export type TranscribeTest = { ok: true; text: string; languages: string[]; ms: number } | { ok: false; error: string };
+
 /** Audit actor the sidecar records for the owner's own actions. */
 export const USER_ACTOR = "kullanıcı";
 
@@ -209,6 +279,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The decoded JSON error body, when there was one (e.g. a 409's `missing` list). */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -260,7 +332,7 @@ export function parseResponse<T>(status: number, ok: boolean, statusText: string
   }
   if (!ok) {
     const err = data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string" ? (data as { error: string }).error : "";
-    throw new ApiError(status, err || statusText || `HTTP ${status}`);
+    throw new ApiError(status, err || statusText || `HTTP ${status}`, data ?? undefined);
   }
   return data as T;
 }
@@ -319,6 +391,13 @@ export const api = {
   limitsUsage: () => request<LimitsUsage>("GET", "/api/limits/usage"),
   settings: () => request<Settings>("GET", "/api/settings"),
   putSettings: (s: Partial<Settings>) => request<Settings>("PUT", "/api/settings", s),
+
+  extensions: () => request<ExtInfo[]>("GET", "/api/extensions"),
+  transcribe: () => request<TranscribeState>("GET", "/api/extensions/transcribe"),
+  putTranscribe: (p: Partial<TranscribeConfig>) => request<TranscribeState>("PUT", "/api/extensions/transcribe", p),
+  downloadModel: (id: string) => request<{ id: string; status: string }>("POST", `/api/extensions/transcribe/models/${enc(id)}/download`),
+  cancelDownload: (id: string) => request<{ ok: boolean }>("DELETE", `/api/extensions/transcribe/models/${enc(id)}/download`),
+  testTranscribe: () => request<TranscribeTest>("POST", "/api/extensions/transcribe/test"),
 };
 
 // ---------------------------------------------------------------------------
