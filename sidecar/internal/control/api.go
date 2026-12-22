@@ -88,6 +88,9 @@ type Deps struct {
 	MonitorPoll time.Duration
 	// Transcribe serves /api/extensions* (nil: those routes answer 404).
 	Transcribe *TranscribeDeps
+	// Shutdown is called by POST /api/shutdown (nil: 404). It stops the sidecar gracefully. The
+	// desktop shell uses it on Windows, where there is no SIGTERM to send.
+	Shutdown func()
 }
 
 // API is the control HTTP handler. Use New; call Close on shutdown.
@@ -372,8 +375,23 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/kill", a.kill)
 	m.HandleFunc("GET /api/events", a.events)
 	m.HandleFunc("POST /api/risk-ack", a.riskAck)
+	m.HandleFunc("POST /api/shutdown", a.shutdown)
 	a.extensionRoutes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
+}
+
+// shutdown answers, then stops the process gracefully (the same path as SIGTERM).
+func (a *API) shutdown(w http.ResponseWriter, r *http.Request) {
+	if a.d.Shutdown == nil {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	a.d.Log.Info().Msg("shutdown requested over the control API")
+	w.WriteHeader(http.StatusAccepted)
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	go a.d.Shutdown()
 }
 
 // ---------------------------------------------------------------------------

@@ -286,6 +286,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 	api := control.New(control.Deps{
 		Store: db, WA: client, Gate: g, Hub: hub, Limiter: lim, Connect: broker,
 		Dropped: pipe.Dropped, Token: cfg.ControlToken, Version: cfg.Version, Log: log, Ctx: ctx,
+		Shutdown: cancelRun,
 		Transcribe: &control.TranscribeDeps{Manager: mgr, Runner: runner, ModelsDir: modelsDir,
 			Downloader: &transcribe.Downloader{Dir: modelsDir}},
 	})
