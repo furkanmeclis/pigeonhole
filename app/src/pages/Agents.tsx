@@ -13,7 +13,6 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Switch } from "@astryxdesign/core/Switch";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
@@ -234,15 +233,16 @@ export default function Agents() {
         </VStack>
       </Collapsible>
 
-      <Dialog isOpen={connecting} onOpenChange={setConnecting} purpose="form" width={720}>
-        <VStack gap={3}>
-          <DialogHeader title={t("connect.title")} onOpenChange={setConnecting} />
-          <ConnectAgent />
-          <HStack hAlign="end">
-            <Button variant="primary" label={t("common.done")} onClick={() => setConnecting(false)} />
-          </HStack>
-        </VStack>
-      </Dialog>
+      <AppDialog
+        isOpen={connecting}
+        onOpenChange={setConnecting}
+        title={t("connect.title")}
+        width={720}
+        gap={3}
+        footer={<Button variant="primary" label={t("common.done")} onClick={() => setConnecting(false)} />}
+      >
+        <ConnectAgent />
+      </AppDialog>
 
       <CreateAgentDialog
         isOpen={creating}
