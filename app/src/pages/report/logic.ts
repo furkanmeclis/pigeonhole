@@ -3,6 +3,7 @@
 import type { TFunction } from "i18next";
 
 import type { Report, ReportBucket, ReportTotals } from "../../api";
+import { reportSections } from "../../export";
 
 export type Metric = "read" | "sent" | "reactions" | "alerts" | "denied";
 export const METRICS: Metric[] = ["read", "sent", "reactions", "alerts", "denied"];
@@ -28,30 +29,9 @@ export function trayLine(tot: ReportTotals | null | undefined, t: TFunction): st
   return t("report.tray.line", { parts: parts.join(" · ") });
 }
 
-function csvCell(v: string | number): string {
-  const s = String(v);
-  // Quote when needed; a leading =,+,-,@ would run as a formula in a spreadsheet.
-  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
-
-function csvRows(rows: (string | number)[][]): string {
-  return rows.map((r) => r.map(csvCell).join(",")).join("\n");
-}
-
 /** The report as CSV sections (totals, per period, per agent, per chat): counts only. */
 export function reportCSV(rep: Report, chatName: (jid: string) => string): string {
-  const tot = rep.totals;
-  const sections = [
-    csvRows([["metric", "value"], ...(Object.keys(tot) as (keyof ReportTotals)[]).map((k) => [k, tot[k]])]),
-    csvRows([["start", "read", "sent", "reactions", "alerts", "denied"], ...rep.buckets.map((b) => [b.start, b.read, b.sent, b.reactions, b.alerts, b.denied])]),
-    csvRows([
-      ["agent", "calls", "read", "sent", "reactions", "denied", "masked", "last"],
-      ...rep.agents.map((a) => [a.name, a.calls, a.read, a.sent, a.reactions, a.denied, a.masked, a.last]),
-    ]),
-    csvRows([["chat", "jid", "read", "sent", "reactions", "alerts", "calls", "last"], ...rep.chats.map((c) => [chatName(c.chat), c.chat, c.read, c.sent, c.reactions, c.alerts, c.calls, c.last])]),
-  ];
-  return `${sections.join("\n\n")}\n`;
+  return `${reportSections(rep, chatName).join("\r\n\r\n")}\r\n`;
 }
 
 /** Local YYYY-MM-DD. */

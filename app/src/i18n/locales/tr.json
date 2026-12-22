@@ -689,8 +689,6 @@
       "7d": "Son 7 gün",
       "custom": "Özel"
     },
-    "copyCSV": "CSV olarak kopyala",
-    "copied": "Rapor CSV olarak kopyalandı.",
     "showActivity": "Etkinliği göster",
     "card": {
       "agents": "Etkin agent",
@@ -765,5 +763,17 @@
     "mix": {
       "title": "Etkinlik dağılımı"
     }
+  },
+  "export": {
+    "button": "Dışa aktar",
+    "csv": "CSV olarak kaydet…",
+    "csvHint": "Excel, Numbers veya başka bir tabloda açılır",
+    "json": "JSON olarak kaydet…",
+    "jsonHint": "Betikler ve diğer araçlar için",
+    "copyCSV": "CSV olarak kopyala",
+    "copied": "CSV olarak kopyalandı.",
+    "saved": "{{name}} kaydedildi.",
+    "badPath": ".csv veya .json ile biten bir dosya adı seçin.",
+    "dialogTitle": "Dışa aktar"
   }
 }

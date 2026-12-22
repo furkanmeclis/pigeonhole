@@ -9,6 +9,7 @@ fn main() {
             "open_main",
             "hide_tray",
             "quit_app",
+            "save_export",
         ]),
     ))
     .expect("failed to run tauri-build");

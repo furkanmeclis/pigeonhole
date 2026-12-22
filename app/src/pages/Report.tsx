@@ -12,13 +12,11 @@ import { Table, pixel } from "@astryxdesign/core/Table";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   ArrowRight,
   BellRing,
   BookOpen,
   Bot,
-  ClipboardCopy,
   EyeOff,
   Inbox,
   Mic,
@@ -38,6 +36,8 @@ import { subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { errorText, formatDateTime } from "../util";
 import { DailySummary } from "./report/DailySummary";
+import { ExportMenu } from "../components/ExportMenu";
+import { reportCSVFile, reportJSON } from "../export";
 import { bucketLabel, isoDay, METRICS, reportCSV, type Metric } from "./report/logic";
 
 type SummaryCard = { key: string; icon: ComponentType; tone: Tone; value: number; spark?: Metric; filter?: AuditPrefilter };
@@ -149,19 +149,11 @@ export default function Report() {
         )}
         <StackItem size="fill">{null}</StackItem>
         {busy && <Spinner size="sm" />}
-        <Button
-          variant="secondary"
-          label={t("report.copyCSV")}
-          icon={<Icon icon={ClipboardCopy} />}
+        <ExportMenu
+          kind="report"
           isDisabled={empty}
-          clickAction={async () => {
-            try {
-              await writeText(reportCSV(rep, chatName));
-              toast({ body: t("report.copied"), type: "info" });
-            } catch (e) {
-              toast({ body: errorText(e, t), type: "error" });
-            }
-          }}
+          build={(f) => (f === "csv" ? reportCSVFile(rep, chatName) : reportJSON(rep, chatName, new Date()))}
+          copyCSV={() => reportCSV(rep, chatName)}
         />
       </HStack>
 

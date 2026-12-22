@@ -19,8 +19,13 @@ import { payload, subscribe } from "../events";
 import { usePrefs } from "../prefs";
 import { errorText, formatTime } from "../util";
 import { ACTIONS, isTranscriptAction, resultVariant } from "./Audit.actions";
+import { ExportMenu } from "../components/ExportMenu";
+import { auditCSV, auditJSON } from "../export";
 
 const PAGE = 100;
+const EXPORT_PAGE = 500;
+/** An export stops here; the audit log keeps 90 days by default. */
+const EXPORT_MAX = 50_000;
 const ALL = "__all";
 
 export default function Audit() {
@@ -92,6 +97,25 @@ export default function Audit() {
     return m;
   }, [projects, agents]);
 
+  const resultLabel = (r: string) => (i18n.exists(`audit.results.${r}`) ? t(`audit.results.${r}`) : r);
+  const labels = { actor: (a: string) => actorLabel(a), action: (a: string) => actionLabel(a), result: resultLabel, target: (x: string) => names.get(x) ?? x };
+  const current = { actor: actor === ALL ? "" : actor, action: action === ALL ? "" : action, target };
+  // Everything that matches the current filter, newest first, page by page.
+  const allRows = async () => {
+    const out: AuditEntry[] = [];
+    const seen = new Set<number>();
+    let before: string | undefined;
+    while (out.length < EXPORT_MAX) {
+      const rs = await api.audit({ ...current, before, limit: EXPORT_PAGE });
+      const fresh = rs.filter((r) => !seen.has(r.id));
+      for (const r of fresh) seen.add(r.id);
+      out.push(...fresh);
+      if (rs.length < EXPORT_PAGE || fresh.length === 0) break;
+      before = rs[rs.length - 1].ts;
+    }
+    return out.slice(0, EXPORT_MAX);
+  };
+
   const actorLabel = (a: string) => (a === USER_ACTOR ? t("audit.you") : a === "anonymous" ? t("audit.anonymous") : a);
   const actionLabel = (a: string) => (i18n.exists(`audit.actions.${a}`) ? t(`audit.actions.${a}`) : a);
 
@@ -115,6 +139,15 @@ export default function Audit() {
             {t("audit.live")}
           </Text>
         </HStack>
+        <ExportMenu
+          kind="activity"
+          isDisabled={!rows?.length}
+          build={async (f) => {
+            const rs = await allRows();
+            return f === "csv" ? auditCSV(rs, labels) : auditJSON(rs, labels, current, new Date());
+          }}
+          copyCSV={async () => auditCSV(await allRows(), labels).replace(/^\uFEFF/, "")}
+        />
       </HStack>
       <Card padding={0}>
         <Table

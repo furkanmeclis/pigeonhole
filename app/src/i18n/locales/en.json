@@ -689,8 +689,6 @@
       "7d": "Last 7 days",
       "custom": "Custom"
     },
-    "copyCSV": "Copy as CSV",
-    "copied": "The report was copied as CSV.",
     "showActivity": "Show activity",
     "card": {
       "agents": "Agents active",
@@ -765,5 +763,17 @@
     "mix": {
       "title": "Activity mix"
     }
+  },
+  "export": {
+    "button": "Export",
+    "csv": "Save as CSV…",
+    "csvHint": "Opens in Excel, Numbers or any spreadsheet",
+    "json": "Save as JSON…",
+    "jsonHint": "For scripts and other tools",
+    "copyCSV": "Copy as CSV",
+    "copied": "Copied as CSV.",
+    "saved": "Saved {{name}}.",
+    "badPath": "Choose a file name ending in .csv or .json.",
+    "dialogTitle": "Export"
   }
 }
