@@ -174,7 +174,11 @@ func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) er
 		}
 	}
 
+	// The local reader is itself counted in wg, so its wg.Add calls for in-flight writes
+	// always happen while the counter is > 0 (Add racing with Wait is a WaitGroup misuse).
+	wg.Add(1)
 	go func() { // local -> remote
+		defer wg.Done()
 		for {
 			msg, err := lc.Read(ctx)
 			if err != nil {
@@ -232,6 +236,7 @@ func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) er
 
 	err = <-errc
 	cancel()
+	_ = lc.Close() // unblocks the local reader
 	wg.Wait()
 	if err != nil && errors.Is(err, context.Canceled) {
 		err = nil
