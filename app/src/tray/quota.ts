@@ -16,10 +16,6 @@ export function quotaLevel(w: LimitWindow): QuotaLevel {
   return quotaShare(w) >= 0.8 ? "warn" : "ok";
 }
 
-export function quotaVariant(l: QuotaLevel): "accent" | "warning" | "error" {
-  return l === "full" ? "error" : l === "warn" ? "warning" : "accent";
-}
-
 export interface ActiveAgent {
   agent: string;
   projects: string[];

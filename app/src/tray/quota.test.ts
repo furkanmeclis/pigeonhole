@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Agent, AuditEntry, MonitorInfo, Project } from "../api";
-import { activeAgents, prependRecent, quotaLevel, quotaShare, quotaVariant } from "./quota";
+import { activeAgents, prependRecent, quotaLevel, quotaShare } from "./quota";
 
 describe("quota", () => {
   it("computes the share and level of a window", () => {
@@ -13,9 +13,6 @@ describe("quota", () => {
     expect(quotaLevel({ used: 5, limit: 6 })).toBe("warn");
     expect(quotaLevel({ used: 6, limit: 6 })).toBe("full");
     expect(quotaLevel({ used: 0, limit: 0 })).toBe("ok");
-    expect(quotaVariant("ok")).toBe("accent");
-    expect(quotaVariant("warn")).toBe("warning");
-    expect(quotaVariant("full")).toBe("error");
   });
 });
 

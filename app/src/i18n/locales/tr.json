@@ -322,11 +322,11 @@
     "stoppedHint": "Agent'lar okumaya devam eder. Sen sürdürene kadar hiçbir şey gönderilmez.",
     "resume": "Gönderimi sürdür",
     "limits": "Gönderim limitleri",
-    "limitAccount": "Tüm hesap, 24 saat",
-    "limitChat": "En yoğun sohbet, bu saat",
-    "limitAgentMinute": "En yoğun agent, bu dakika",
-    "limitAgentHour": "En yoğun agent, bu saat",
-    "limitWho": "{{label}} · {{name}}",
+    "limitAccount": "Hesap, 24 sa",
+    "limitChat": "Sohbet, saat",
+    "limitAgentMinute": "Agent, dakika",
+    "limitAgentHour": "Agent, saat",
+    "limitWho": "{{label}}: {{name}}",
     "usedOf": "{{used}} / {{limit}}",
     "active": "Aktif monitörler",
     "noActive": "Şu an hiçbir agent bir projeyi izlemiyor.",
@@ -334,6 +334,9 @@
     "noRecent": "Henüz etkinlik yok.",
     "allActivity": "Tüm etkinlik",
     "open": "Pigeonhole'u aç",
-    "quit": "Çık"
+    "quit": "Çık",
+    "attemptShort": "gönderildiği kesin değil",
+    "resumeTitle": "Gönderim sürdürülsün mü?",
+    "resumeBody": "Yazma izni olan agent'lar limitler içinde yeniden mesaj gönderebilir."
   }
 }

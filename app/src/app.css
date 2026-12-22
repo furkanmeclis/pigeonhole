@@ -35,21 +35,22 @@ html.tray body {
   color: var(--color-text-primary);
 }
 .tray-header {
-  padding: 12px 16px 10px;
+  padding: 10px 14px 8px;
   border-bottom: 1px solid var(--color-border);
 }
 .tray-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 16px;
+  padding: 10px 14px;
 }
 .tray-footer {
-  padding: 10px 16px 12px;
+  padding: 8px 14px 10px;
   border-top: 1px solid var(--color-border);
 }
-.tray-kill {
-  padding: 10px;
+/* Off: just the button and a one-line hint. On: a red card. */
+.tray-kill-on {
+  padding: 8px;
   border-radius: 10px;
   border: 1px solid var(--color-border);
 }
@@ -65,4 +66,36 @@ html.tray body {
 .tray-fixed {
   flex-shrink: 0;
   white-space: nowrap;
+}
+/* Send windows: a 2x2 grid of compact rows (label and value on one line, thin bar). */
+.tray-quotas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+}
+.tray-quota {
+  min-width: 0;
+}
+.tray-bar {
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--color-background-muted);
+}
+.tray-bar > div {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--color-icon-primary);
+}
+.tray-bar-warn > div {
+  background: var(--color-icon-warning);
+}
+.tray-bar-full > div {
+  background: var(--color-icon-error);
+}
+.tray-attempt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }

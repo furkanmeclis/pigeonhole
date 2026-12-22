@@ -10,7 +10,8 @@ import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Icon } from "@astryxdesign/core/Icon";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { OctagonPause, Play } from "lucide-react";
 
@@ -20,10 +21,12 @@ import { usePrefs } from "../prefs";
 import { shell, type ShellState } from "../shell";
 import { ConnectionDot } from "../components/common";
 import { resultVariant } from "../pages/Audit.actions";
-import { activeAgents, prependRecent, quotaLevel, quotaVariant } from "./quota";
+import { activeAgents, prependRecent, quotaLevel, quotaShare } from "./quota";
 
 const RECENT = 8;
 const USAGE_POLL_MS = 5000;
+/** While the panel is open and live, how often to ask Rust whether the sidecar is still up. */
+const SHELL_POLL_MS = 5000;
 
 function shortTime(ts: string, lang: string): string {
   const d = new Date(ts);
@@ -33,7 +36,28 @@ function shortTime(ts: string, lang: string): string {
 export default function TrayPanel() {
   const { t } = useTranslation();
   const [shellState, setShellState] = useState<ShellState | null>(null);
+  const [focused, setFocused] = useState(() => document.hasFocus());
   const ready = shellState?.ready ?? false;
+
+  useEffect(() => {
+    const onFocus = () => setFocused(true);
+    const onBlur = () => setFocused(false);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  const checkShell = useCallback(async () => {
+    try {
+      const s = await shell.state();
+      setShellState((prev) => (prev && prev.ready === s.ready && prev.already_running === s.already_running ? prev : s));
+    } catch {
+      // not allowed or not yet registered: keep waiting
+    }
+  }, []);
 
   // Escape closes the panel, like a menu.
   useEffect(() => {
@@ -44,30 +68,20 @@ export default function TrayPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Until the sidecar is up the control API cannot answer; ask Rust why.
+  // Until the sidecar is up the control API cannot answer; ask Rust why every second. Once it
+  // is up, keep asking slowly while the panel is open, so a sidecar that stops or is taken over
+  // by another copy takes the panel out of the live view. API errors also trigger a check.
   useEffect(() => {
-    if (ready) return;
-    let live = true;
-    const poll = async () => {
-      try {
-        const s = await shell.state();
-        if (live) setShellState(s);
-      } catch {
-        // not allowed or not yet registered: keep waiting
-      }
-    };
-    void poll();
-    const h = setInterval(poll, 1000);
-    return () => {
-      live = false;
-      clearInterval(h);
-    };
-  }, [ready]);
+    if (ready && !focused) return;
+    void checkShell();
+    const h = setInterval(checkShell, ready ? SHELL_POLL_MS : 1000);
+    return () => clearInterval(h);
+  }, [ready, focused, checkShell]);
 
   return (
     <div className="tray-panel">
       {ready ? (
-        <Live />
+        <Live focused={focused} onApiError={checkShell} />
       ) : (
         <>
           <Header status={null} />
@@ -127,7 +141,7 @@ function Footer() {
   );
 }
 
-function Live() {
+function Live({ focused, onApiError }: { focused: boolean; onApiError: () => void }) {
   const { t, i18n } = useTranslation();
   const { lang } = usePrefs();
   const [status, setStatus] = useState<Status | null>(null);
@@ -136,7 +150,7 @@ function Live() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [recent, setRecent] = useState<AuditEntry[] | null>(null);
-  const [focused, setFocused] = useState(() => document.hasFocus());
+  const [confirmResume, setConfirmResume] = useState(false);
 
   const loadUsage = useCallback(async () => {
     try {
@@ -167,9 +181,11 @@ function Live() {
       setProjects(p);
       setRecent(r);
     } catch {
-      // the event stream's `open` triggers another try once the sidecar answers
+      // The sidecar may be gone: let the shell state decide. The event stream's `open`
+      // triggers another try once it answers.
+      onApiError();
     }
-  }, []);
+  }, [onApiError]);
 
   useEffect(() => {
     void loadAll();
@@ -198,18 +214,8 @@ function Live() {
 
   // The panel is only useful while open: refresh on focus, poll the send windows while focused.
   useEffect(() => {
-    const onFocus = () => {
-      setFocused(true);
-      void loadAll();
-    };
-    const onBlur = () => setFocused(false);
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, [loadAll]);
+    if (focused) void loadAll();
+  }, [focused, loadAll]);
   useEffect(() => {
     if (!focused) return;
     const h = setInterval(loadUsage, USAGE_POLL_MS);
@@ -274,13 +280,14 @@ function Live() {
             )}
 
             <div className={kill ? "tray-kill tray-kill-on" : "tray-kill"}>
-              <VStack gap={2}>
+              <VStack gap={1.5}>
+                {/* Stopping is one click; resuming asks first. */}
                 <Button
                   variant={kill ? "secondary" : "destructive"}
                   width="100%"
                   icon={<Icon icon={kill ? Play : OctagonPause} />}
                   label={kill ? t("tray.resume") : t("tray.stopSending")}
-                  clickAction={() => setKill(!kill)}
+                  clickAction={() => (kill ? setConfirmResume(true) : setKill(true))}
                 />
                 {kill ? (
                   <VStack gap={0.5}>
@@ -303,12 +310,12 @@ function Live() {
 
             <Section title={t("tray.limits")}>
               {usage ? (
-                <VStack gap={1.5}>
+                <div className="tray-quotas">
                   <Quota label={t("tray.limitAccount")} w={usage.account_day} />
                   <Quota label={t("tray.limitChat")} who={usage.chat_hour.key && names.get(usage.chat_hour.key)} w={usage.chat_hour} />
                   <Quota label={t("tray.limitAgentMinute")} who={usage.agent_minute.key && names.get(usage.agent_minute.key)} w={usage.agent_minute} />
                   <Quota label={t("tray.limitAgentHour")} who={usage.agent_hour.key && names.get(usage.agent_hour.key)} w={usage.agent_hour} />
-                </VStack>
+                </div>
               ) : (
                 <Spinner label={t("common.loading")} />
               )}
@@ -320,7 +327,7 @@ function Live() {
                   {t("tray.noActive")}
                 </Text>
               ) : (
-                <VStack gap={1.5}>
+                <VStack gap={1}>
                   {active.map((a) => (
                     <HStack key={a.agent} gap={2} vAlign="center">
                       <span className="tray-fixed">
@@ -348,7 +355,7 @@ function Live() {
                   {t("tray.noRecent")}
                 </Text>
               ) : (
-                <VStack gap={1.5}>
+                <VStack gap={1}>
                   {recent.map((e) => (
                     // Agent-provided text is rendered as plain text, never HTML.
                     <HStack key={e.id} gap={2} vAlign="center">
@@ -363,9 +370,21 @@ function Live() {
                           {e.target ? ` · ${names.get(e.target) ?? e.target}` : ""}
                         </Text>
                       </StackItem>
-                      <span className="tray-fixed">
-                        <Badge label={resultLabel(e.result)} variant={resultVariant(e.result)} />
-                      </span>
+                      {e.result === "attempt" ? (
+                        // Same meaning as on the Audit page: the send was tried, delivery is unknown.
+                        <Tooltip content={t("audit.attemptHint")}>
+                          <span className="tray-fixed tray-attempt">
+                            <Text type="supporting" color="secondary">
+                              {t("tray.attemptShort")}
+                            </Text>
+                            <Badge label={t("audit.results.attempt")} variant="info" />
+                          </span>
+                        </Tooltip>
+                      ) : (
+                        <span className="tray-fixed">
+                          <Badge label={resultLabel(e.result)} variant={resultVariant(e.result)} />
+                        </span>
+                      )}
                     </HStack>
                   ))}
                 </VStack>
@@ -375,13 +394,25 @@ function Live() {
         )}
       </div>
       <Footer />
+      <AlertDialog
+        isOpen={confirmResume}
+        onOpenChange={setConfirmResume}
+        title={t("tray.resumeTitle")}
+        description={t("tray.resumeBody")}
+        actionLabel={t("tray.resume")}
+        cancelLabel={t("common.cancel")}
+        onAction={async () => {
+          setConfirmResume(false);
+          await setKill(false);
+        }}
+      />
     </>
   );
 }
 
 function Section({ title, count, end, children }: { title: string; count?: number; end?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <VStack gap={2}>
+    <VStack gap={1.5}>
       <HStack gap={2} vAlign="center">
         <Heading level={4}>{title}</Heading>
         {count !== undefined && <Badge label={String(count)} variant={count > 0 ? "success" : "neutral"} />}
@@ -393,16 +424,37 @@ function Section({ title, count, end, children }: { title: string; count?: numbe
   );
 }
 
+/** One send window: label and used / limit on one line, a thin bar under it. The busiest chat
+ * or agent is named in a tooltip. */
 function Quota({ label, who, w }: { label: string; who?: string | false; w: LimitWindow }) {
   const { t } = useTranslation();
-  return (
-    <ProgressBar
-      label={who ? t("tray.limitWho", { label, name: who }) : label}
-      value={Math.min(w.used, w.limit)}
-      max={Math.max(w.limit, 1)}
-      hasValueLabel
-      formatValueLabel={() => t("tray.usedOf", { used: w.used, limit: w.limit })}
-      variant={quotaVariant(quotaLevel(w))}
-    />
+  const value = t("tray.usedOf", { used: w.used, limit: w.limit });
+  const cell = (
+    <div className="tray-quota">
+      <HStack gap={1} vAlign="center">
+        <StackItem size="fill">
+          <Text type="supporting" color="secondary" maxLines={1}>
+            {label}
+          </Text>
+        </StackItem>
+        <span className="tray-fixed">
+          <Text type="supporting" hasTabularNumbers>
+            {value}
+          </Text>
+        </span>
+      </HStack>
+      <div
+        className={`tray-bar tray-bar-${quotaLevel(w)}`}
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={w.limit}
+        aria-valuenow={w.used}
+        aria-valuetext={value}
+      >
+        <div style={{ width: `${quotaShare(w) * 100}%` }} />
+      </div>
+    </div>
   );
+  return who ? <Tooltip content={t("tray.limitWho", { label, name: who })}>{cell}</Tooltip> : cell;
 }

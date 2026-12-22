@@ -14,9 +14,14 @@ export function systemLanguages(): readonly string[] {
   return typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language];
 }
 
+const initialLang = resolveLang(loadCachedPrefs().locale, systemLanguages());
+// Both pages (index.html, tray.html) ship lang="en"; set the real language before the first
+// render. setLang keeps it in step when the locale changes.
+if (typeof document !== "undefined") document.documentElement.lang = initialLang;
+
 void i18n.use(initReactI18next).init({
   resources,
-  lng: resolveLang(loadCachedPrefs().locale, systemLanguages()),
+  lng: initialLang,
   fallbackLng: "en",
   interpolation: { escapeValue: false }, // React escapes
   returnNull: false,

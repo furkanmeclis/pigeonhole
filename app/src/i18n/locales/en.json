@@ -322,11 +322,11 @@
     "stoppedHint": "Agents can still read. Nothing is sent until you resume.",
     "resume": "Resume sending",
     "limits": "Send limits",
-    "limitAccount": "Whole account, 24 hours",
-    "limitChat": "Busiest chat, this hour",
-    "limitAgentMinute": "Busiest agent, this minute",
-    "limitAgentHour": "Busiest agent, this hour",
-    "limitWho": "{{label}} · {{name}}",
+    "limitAccount": "Account, 24 h",
+    "limitChat": "Chat, hour",
+    "limitAgentMinute": "Agent, minute",
+    "limitAgentHour": "Agent, hour",
+    "limitWho": "{{label}}: {{name}}",
     "usedOf": "{{used}} / {{limit}}",
     "active": "Active monitors",
     "noActive": "No agent is watching a project.",
@@ -334,6 +334,9 @@
     "noRecent": "No activity yet.",
     "allActivity": "All activity",
     "open": "Open Pigeonhole",
-    "quit": "Quit"
+    "quit": "Quit",
+    "attemptShort": "not necessarily sent",
+    "resumeTitle": "Resume sending?",
+    "resumeBody": "Agents with write access can send messages again, within the limits."
   }
 }
