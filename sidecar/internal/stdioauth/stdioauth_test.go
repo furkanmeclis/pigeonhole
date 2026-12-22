@@ -459,3 +459,30 @@ func TestLegacyDropFailureNotRetried(t *testing.T) {
 		t.Fatalf("legacy cleanup attempted %d times", n)
 	}
 }
+
+// A busy or failing server (429, 5xx) does not cost the stored connection.
+func TestTransientRefreshErrorKeepsToken(t *testing.T) {
+	e := newEnv(t)
+	approved := e.decide(true)
+	if _, err := Start(ctx, e.cfg()); err != nil {
+		t.Fatal(err)
+	}
+	<-approved
+	rt := e.storedRefresh()
+	for _, code := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"error":"temporarily_unavailable"}`))
+		}))
+		c := e.cfg()
+		c.Base = down.URL
+		_, err := Start(ctx, c)
+		down.Close()
+		if err == nil {
+			t.Fatalf("%d: start succeeded against a failing server", code)
+		}
+		if got := e.storedRefresh(); got != rt {
+			t.Fatalf("%d: stored token dropped or changed", code)
+		}
+	}
+}

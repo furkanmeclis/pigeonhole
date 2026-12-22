@@ -271,6 +271,11 @@ func (s *Source) refreshLocked(ctx context.Context) error {
 		return err
 	}
 	if code != http.StatusOK {
+		// Only a refusal of the token itself drops it; a busy or failing server (429, 5xx)
+		// is transient and the stored token is kept for the next attempt.
+		if code != http.StatusBadRequest && code != http.StatusUnauthorized {
+			return fmt.Errorf("refresh: Pigeonhole answered %d", code)
+		}
 		s.dropIfStored(rt)
 		return &tokenError{tr.Error, tr.Description}
 	}
