@@ -21,7 +21,7 @@ All builds happen on GitHub Actions. Nothing is built, signed or notarized on a 
 > Actions secrets. Values are read with hidden prompts and never printed.
 >
 > ```bash
-> scripts/release-secrets.sh store-apple      # .p12, identity, Apple ID, app-specific password, Team ID
+> scripts/release-secrets.sh store-apple      # .p12, identity, App Store Connect API key
 > scripts/release-secrets.sh gen-updater-key  # updater key pair; writes the public key into tauri.conf.json
 > scripts/release-secrets.sh push             # Keychain -> GitHub Actions secrets
 > scripts/release-secrets.sh status
@@ -46,11 +46,16 @@ You need a paid Apple Developer account and a **Developer ID Application** certi
    # 1) ABC123... "Developer ID Application: Your Name (TEAMID)"
    ```
 
-### 2. App-specific password for notarization
+### 2. App Store Connect API key for notarization
 
-1. Sign in at <https://account.apple.com> → *Sign-In and Security → App-Specific Passwords*.
-2. Create one named `pigeonhole-notarize`. Copy it now; it is shown once.
-3. Your Team ID is on <https://developer.apple.com/account> under *Membership details*.
+Notarization authenticates with an API key, not an Apple ID password, so it can be revoked on
+its own at any time.
+
+1. Open <https://appstoreconnect.apple.com/access/integrations/api> → *Team Keys*
+   (request access first if asked; only the Account Holder can).
+2. Generate a key named `pigeonhole-notarize` with role **Developer**.
+3. Note the **Issuer ID** (above the list) and the **Key ID**, and download
+   `AuthKey_<KeyID>.p8`. It can be downloaded once only.
 
 ### 3. Updater signing key
 
@@ -88,9 +93,9 @@ while the `REPLACE_WITH_…` placeholder is still there.
 | `APPLE_CERTIFICATE`                   | The exported `.p12`, base64-encoded                                |
 | `APPLE_CERTIFICATE_PASSWORD`          | Password you set when exporting the `.p12`                         |
 | `APPLE_SIGNING_IDENTITY`              | Full identity, e.g. `Developer ID Application: Your Name (TEAMID)` |
-| `APPLE_ID`                            | Apple ID e-mail of the developer account                           |
-| `APPLE_PASSWORD`                      | The app-specific password from step 2 (not your Apple ID password) |
-| `APPLE_TEAM_ID`                       | 10-character Team ID                                               |
+| `APPLE_API_ISSUER`                    | Issuer ID of the App Store Connect API key (UUID)                  |
+| `APPLE_API_KEY`                       | Key ID of the API key (10 characters)                              |
+| `APPLE_API_KEY_P8`                    | The downloaded `AuthKey_<KeyID>.p8`, base64-encoded                |
 | `TAURI_SIGNING_PRIVATE_KEY`           | Contents of `~/.tauri/pigeonhole.key`                              |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`  | Password of the updater key                                        |
 
@@ -101,14 +106,14 @@ prompts for the value, so it does not end up in your shell history:
 base64 -i pigeonhole.p12 | gh secret set APPLE_CERTIFICATE
 gh secret set APPLE_CERTIFICATE_PASSWORD
 gh secret set APPLE_SIGNING_IDENTITY
-gh secret set APPLE_ID
-gh secret set APPLE_PASSWORD
-gh secret set APPLE_TEAM_ID
+gh secret set APPLE_API_ISSUER
+gh secret set APPLE_API_KEY
+base64 -i AuthKey_XXXXXXXXXX.p8 | gh secret set APPLE_API_KEY_P8
 gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/pigeonhole.key
 gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 ```
 
-Then delete `pigeonhole.p12` from disk (keep a copy in your password manager).
+Then delete `pigeonhole.p12` and the `.p8` from disk (keep a copy in your password manager).
 
 The Tauri CLI imports `APPLE_CERTIFICATE` into a temporary keychain on the runner by itself. It
 signs the app and the bundled `pigeonholed` sidecar with hardened runtime, then notarizes and staples

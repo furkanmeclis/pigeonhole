@@ -10,7 +10,7 @@
 # `gh` via stdin only, and never printed.
 #
 # Usage:
-#   scripts/release-secrets.sh store-apple     # prompt for Apple signing/notarization values
+#   scripts/release-secrets.sh store-apple     # prompt for Developer ID + App Store Connect API key
 #   scripts/release-secrets.sh gen-updater-key # create the Tauri updater key pair
 #   scripts/release-secrets.sh push            # Keychain -> GitHub Actions secrets
 #   scripts/release-secrets.sh status          # which items exist (names only)
@@ -26,9 +26,9 @@ ITEMS=(
   "apple-certificate:APPLE_CERTIFICATE"
   "apple-certificate-password:APPLE_CERTIFICATE_PASSWORD"
   "apple-signing-identity:APPLE_SIGNING_IDENTITY"
-  "apple-id:APPLE_ID"
-  "apple-password:APPLE_PASSWORD"
-  "apple-team-id:APPLE_TEAM_ID"
+  "apple-api-issuer:APPLE_API_ISSUER"
+  "apple-api-key-id:APPLE_API_KEY"
+  "apple-api-key-p8:APPLE_API_KEY_P8"
   "tauri-signing-private-key:TAURI_SIGNING_PRIVATE_KEY"
   "tauri-signing-private-key-password:TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
 )
@@ -76,10 +76,16 @@ store_apple() {
   security find-identity -v -p codesigning | grep "Developer ID Application" || echo "  (none found; type it exactly as on the certificate)"
   ask_plain 'Signing identity, e.g. Developer ID Application: Your Name (TEAMID)' | kc_put apple-signing-identity
 
-  ask_plain "Apple ID e-mail" | kc_put apple-id
-  echo "Create an app-specific password at https://account.apple.com (Sign-In and Security)."
-  ask_secret "App-specific password" | kc_put apple-password
-  ask_plain "Team ID (10 characters)" | kc_put apple-team-id
+  echo
+  echo "App Store Connect API key (Users and Access > Integrations > Team Keys, role Developer)."
+  ask_plain "Issuer ID (UUID shown above the key list)" | kc_put apple-api-issuer
+  ask_plain "Key ID (10 characters)" | kc_put apple-api-key-id
+  local p8
+  p8="$(ask_plain "Path to the downloaded AuthKey_<KeyID>.p8")"
+  p8="${p8/#\~/$HOME}"
+  [[ -f "$p8" ]] || die "file not found: $p8"
+  grep -q 'BEGIN PRIVATE KEY' "$p8" || die "$p8 is not a .p8 private key"
+  base64 -i "$p8" | tr -d '\n' | kc_put apple-api-key-p8
 }
 
 gen_updater_key() {
