@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -178,6 +179,8 @@ type env struct {
 	hookMu    sync.Mutex
 	sleepHook func()
 	srvInt    *Server
+	// afterSends counts Deps.AfterSend calls.
+	afterSends atomic.Int32
 }
 
 func (e *env) setSleepHook(f func()) {
@@ -253,6 +256,7 @@ func newEnv(t *testing.T) *env {
 			return nil
 		},
 		RevokePoll: 20 * time.Millisecond,
+		AfterSend:  func() { e.afterSends.Add(1) },
 	})
 	e.srv = httptest.NewServer(h)
 	e.srvInt = h.(*authHandler).s
@@ -1304,5 +1308,82 @@ func TestMCP_OAuthAccessTokenExpiresMidWait(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expired token: %d", resp.StatusCode)
+	}
+}
+
+// Every send the limiter counted triggers AfterSend (the app persists the day window there);
+// refused sends do not.
+func TestMCP_AfterSendPersistsLimiter(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	if r := e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "hi"}); r.IsError {
+		t.Fatal(text(r))
+	}
+	if n := e.afterSends.Load(); n != 1 {
+		t.Fatalf("after sends %d", n)
+	}
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatB1, "text": "hi"}), "not permitted")
+	if n := e.afterSends.Load(); n != 1 {
+		t.Fatalf("refused send counted: %d", n)
+	}
+}
+
+// Kill switch with "also block reading": every tool but hello is refused and audited, and a
+// pending wait_for_messages hands out no events. Without the setting reading continues.
+func TestMCP_KillSwitchBlocksReading(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	var om struct {
+		MonitorID string `json:"monitor_id"`
+	}
+	decode(t, e.call(cs, "open_monitor", map[string]any{"project_id": e.p1.ID}), &om)
+
+	e.lim.SetKill(true) // default: reading continues
+	if r := e.call(cs, "get_history", map[string]any{"project_id": e.p1.ID, "chat": chatA1}); r.IsError {
+		t.Fatalf("reading blocked by default: %s", text(r))
+	}
+
+	e.lim.SetBlockReads(true)
+	for _, tool := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"list_projects", nil},
+		{"get_history", map[string]any{"project_id": e.p1.ID, "chat": chatA1}},
+		{"open_monitor", map[string]any{"project_id": e.p1.ID}},
+		{"wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 1}},
+		{"get_media", map[string]any{"message_id": "X"}},
+		{"send_message", map[string]any{"chat": chatA1, "text": "x"}},
+	} {
+		wantErr(t, e.call(cs, tool.name, tool.args), "Agent access is paused by the owner.")
+		if a := e.lastAudit("agent-a", tool.name); a.Result != "denied" {
+			t.Fatalf("%s audit %+v", tool.name, a)
+		}
+	}
+	if r := e.call(cs, "hello", map[string]any{"client": "t", "purpose": "p"}); r.IsError {
+		t.Fatalf("hello refused: %s", text(r))
+	}
+	e.assertNoSends(t)
+
+	// A wait already pending when reading is paused returns no events.
+	e.lim.SetKill(false)
+	done := make(chan *mcp.CallToolResult, 1)
+	go func() {
+		r, _ := e.callErr(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 10})
+		done <- r
+	}()
+	time.Sleep(100 * time.Millisecond)
+	e.lim.SetKill(true)
+	e.hub.Publish(model.Event{ID: "E1", Chat: chatA1, Sender: chatA1, Type: "text", Text: "hi", TS: time.Now()}, []string{e.p1.ID})
+	select {
+	case r := <-done:
+		wantErr(t, r, "Agent access is paused by the owner.")
+	case <-time.After(5 * time.Second):
+		t.Fatal("wait did not return")
+	}
+	// Turning the kill switch off restores reading.
+	e.lim.SetKill(false)
+	if r := e.call(cs, "list_projects", nil); r.IsError {
+		t.Fatal(text(r))
 	}
 }

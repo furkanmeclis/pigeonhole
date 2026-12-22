@@ -39,13 +39,16 @@ const (
 
 // Error messages shown to agents. They never contain message content.
 const (
-	msgNotPermitted = "not permitted"
-	msgReadOnly     = "read-only agent"
-	msgNotFound     = "message not found"
-	msgMonNotFound  = "monitor not found (closed, or expired after 10 minutes idle); call open_monitor again with since=<cursor from your last wait_for_messages> to resume without losing messages"
-	msgNotInChat    = "message_not_in_chat: message_id is not in that chat"
-	msgUnknownSince = "unknown_since: since must be a message id from this project or an RFC 3339 time"
-	msgKillSwitch   = "sending is paused (kill switch)"
+	msgNotPermitted   = "not permitted"
+	msgReadOnly       = "read-only agent"
+	msgNotFound       = "message not found"
+	msgMonNotFound    = "monitor not found (closed, or expired after 10 minutes idle); call open_monitor again with since=<cursor from your last wait_for_messages> to resume without losing messages"
+	msgNotInChat      = "message_not_in_chat: message_id is not in that chat"
+	msgReplyOtherChat = "reply_to must be in the same chat"
+	msgAmbiguousID    = "message_id_ambiguous: this message_id exists in more than one of your chats; pass chat as well"
+	msgUnknownSince   = "unknown_since: since must be a message id from this project or an RFC 3339 time"
+	msgKillSwitch     = "sending is paused (kill switch)"
+	msgAccessPaused   = "Agent access is paused by the owner."
 )
 
 // toolErr is a tool failure. denied marks policy refusals (audit result "denied").
@@ -98,7 +101,14 @@ func tool[In, Out any](s *Server, name string, fn func(c *call, in In) (*mcp.Cal
 		if req.Session != nil {
 			c.sid = req.Session.ID()
 		}
-		res, out, err := fn(c, in)
+		var res *mcp.CallToolResult
+		var out Out
+		var err error
+		if name != "hello" && s.readsBlocked() {
+			err = denied(msgAccessPaused)
+		} else {
+			res, out, err = fn(c, in)
+		}
 		e := store.Entry{Actor: ag.Name, Action: name, Target: c.target, Result: "ok"}
 		detail := c.detail
 		if err != nil {
@@ -126,6 +136,12 @@ func tool[In, Out any](s *Server, name string, fn func(c *call, in In) (*mcp.Cal
 		}
 		return res, out, nil
 	}
+}
+
+// readsBlocked reports whether the owner paused all agent access (kill switch on with
+// "also block reading"): every tool but hello is refused.
+func (s *Server) readsBlocked() bool {
+	return s.d.Limiter != nil && s.d.Limiter.ReadsBlocked()
 }
 
 // ---------------------------------------------------------------------------
@@ -212,48 +228,93 @@ func (s *Server) chatAllowed(ctx context.Context, agentProjects []string, chat t
 	return intersects(s.d.Gate.Projects(ctx, chat), agentProjects)
 }
 
-// resolveMessage loads a message the agent may see. Missing and foreign ids yield the same
-// error (no existence leak).
-func (s *Server) resolveMessage(c *call, agentProjects []string, id string) (model.Event, types.JID, error) {
+// resolveMessage loads a message the agent may see. Message ids are only unique per chat:
+// with a chat (non-zero JID, already canonical) only rows whose canonical chat is that chat
+// match, and an id that exists only in another of the agent's chats yields wrongChat.
+// Without a chat, an id held by several of the agent's chats is refused as ambiguous. Missing and foreign ids yield the
+// same error (no existence leak).
+func (s *Server) resolveMessage(c *call, agentProjects []string, id string, chat types.JID, wrongChat string) (model.Event, types.JID, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || len(id) > maxIDLen {
 		return model.Event{}, types.JID{}, denied(msgNotFound)
 	}
-	ev, err := s.d.Store.MessageByID(c.ctx, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return model.Event{}, types.JID{}, denied(msgNotFound)
+	if !chat.IsEmpty() && !s.chatAllowed(c.ctx, agentProjects, chat) {
+		return model.Event{}, types.JID{}, denied(msgNotPermitted)
 	}
+	vis, foreign, err := s.visibleMessages(c, agentProjects, id)
 	if err != nil {
 		return model.Event{}, types.JID{}, err
 	}
-	pj, err := types.ParseJID(ev.Chat)
-	if err != nil {
+	if !chat.IsEmpty() {
+		// Rows are matched by their canonical chat: a row stored under a LID chat counts.
+		for _, v := range vis {
+			if v.chat == chat {
+				return v.ev, v.chat, nil
+			}
+		}
+		if len(vis) > 0 {
+			return model.Event{}, types.JID{}, denied(wrongChat)
+		}
+		vis = nil
+	}
+	switch {
+	case len(vis) == 1:
+		return vis[0].ev, vis[0].chat, nil
+	case len(vis) > 1:
+		return model.Event{}, types.JID{}, failed(msgAmbiguousID)
+	case foreign:
 		return model.Event{}, types.JID{}, deniedAudit(msgNotFound, "message not found (chat not permitted)")
 	}
-	chat, ok := s.d.Gate.Canonical(c.ctx, pj)
-	if !ok || !s.chatAllowed(c.ctx, agentProjects, chat) {
-		return model.Event{}, types.JID{}, deniedAudit(msgNotFound, "message not found (chat not permitted)")
-	}
-	return ev, chat, nil
+	return model.Event{}, types.JID{}, denied(msgNotFound)
 }
 
-// checkMessageChat enforces an optional chat argument on tools that act on a message: the
-// chat must be one of the agent's and the message must be in it.
-func (s *Server) checkMessageChat(c *call, agentProjects []string, raw string, msgChat types.JID) error {
+type visibleMsg struct {
+	ev   model.Event
+	chat types.JID
+}
+
+// visibleMessages returns the stored messages with id in the agent's chats (one per
+// canonical chat: a LID-stored and a PN-stored row of one chat are the same chat); foreign reports
+// that the id also exists in a chat the agent may not see.
+func (s *Server) visibleMessages(c *call, agentProjects []string, id string) ([]visibleMsg, bool, error) {
+	evs, err := s.d.Store.MessagesByID(c.ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	var out []visibleMsg
+	foreign := false
+	for _, ev := range evs {
+		pj, err := types.ParseJID(ev.Chat)
+		if err != nil {
+			foreign = true
+			continue
+		}
+		chat, ok := s.d.Gate.Canonical(c.ctx, pj)
+		if !ok || !s.chatAllowed(c.ctx, agentProjects, chat) {
+			foreign = true
+			continue
+		}
+		if !slices.ContainsFunc(out, func(v visibleMsg) bool { return v.chat == chat }) {
+			out = append(out, visibleMsg{ev, chat}) // newest row per canonical chat
+		}
+	}
+	return out, foreign, nil
+}
+
+// messageChat parses the optional chat argument of tools that act on a message: empty
+// means "any of the agent's chats"; otherwise it must be one of the agent's chats.
+func (s *Server) messageChat(c *call, agentProjects []string, raw string) (types.JID, error) {
 	if strings.TrimSpace(raw) == "" {
-		return nil
+		return types.JID{}, nil
 	}
 	chat, err := s.parseChat(c.ctx, raw)
 	if err != nil {
-		return err
+		return types.JID{}, err
 	}
 	if !s.chatAllowed(c.ctx, agentProjects, chat) {
-		return denied(msgNotPermitted)
+		return types.JID{}, denied(msgNotPermitted)
 	}
-	if chat != msgChat {
-		return denied(msgNotInChat)
-	}
-	return nil
+	return chat, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -671,6 +732,9 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 		if remaining <= 0 {
 			return nil, eventsOut{Events: []model.Event{}, Cursor: s.d.Hub.Cursor(info.ID)}, nil
 		}
+		if s.readsBlocked() { // paused while this wait was pending
+			return nil, eventsOut{}, denied(msgAccessPaused)
+		}
 		b, err := s.d.Hub.Wait(c.ctx, c.agent.ID, info.ID, min(remaining, s.d.RevokePoll))
 		switch {
 		case errors.Is(err, monitor.ErrNotFound):
@@ -689,6 +753,9 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 		// Re-check grants every slice, and once more before handing out any events.
 		if err := s.monitorStillGranted(c, info); err != nil {
 			return nil, eventsOut{}, err
+		}
+		if s.readsBlocked() { // events taken meanwhile stay in the store (get_history)
+			return nil, eventsOut{}, denied(msgAccessPaused)
 		}
 		if len(b.Events) > 0 || b.Dropped > 0 {
 			out := eventsOut{Events: []model.Event{}, Dropped: b.Dropped}
@@ -786,15 +853,16 @@ func (s *Server) getMedia(c *call, in messageIn) (*mcp.CallToolResult, mediaOut,
 	if err != nil {
 		return nil, mediaOut{}, err
 	}
-	ev, chat, err := s.resolveMessage(c, ids, in.MessageID)
+	want, err := s.messageChat(c, ids, in.Chat)
+	if err != nil {
+		return nil, mediaOut{}, err
+	}
+	ev, chat, err := s.resolveMessage(c, ids, in.MessageID, want, msgNotInChat)
 	if err != nil {
 		return nil, mediaOut{}, err
 	}
 	c.target = chat.String()
 	c.note("message=%s", ev.ID)
-	if err := s.checkMessageChat(c, ids, in.Chat, chat); err != nil {
-		return nil, mediaOut{}, err
-	}
 	if ev.Media == nil || ev.Revoked || ev.Media.Kind == "" {
 		return nil, mediaOut{}, failed("message has no media")
 	}
@@ -874,12 +942,9 @@ func (s *Server) replyTarget(c *call, agentProjects []string, id string, chat ty
 	if strings.TrimSpace(id) == "" {
 		return nil, nil
 	}
-	ev, evChat, err := s.resolveMessage(c, agentProjects, id)
+	ev, _, err := s.resolveMessage(c, agentProjects, id, chat, msgReplyOtherChat)
 	if err != nil {
 		return nil, err
-	}
-	if evChat != chat {
-		return nil, denied("reply_to must be in the same chat")
 	}
 	c.note("reply_to=%s", ev.ID)
 	return &ev, nil
@@ -924,12 +989,8 @@ func (s *Server) recheckWrite(c *call, chat types.JID, target *model.Event) erro
 		return denied(msgNotPermitted)
 	}
 	if target != nil {
-		_, tchat, err := s.resolveMessage(c, ids, target.ID)
-		if err != nil {
+		if _, _, err := s.resolveMessage(c, ids, target.ID, chat, msgReplyOtherChat); err != nil {
 			return err
-		}
-		if tchat != chat {
-			return denied("reply_to must be in the same chat")
 		}
 	}
 	return nil
@@ -970,6 +1031,9 @@ func (s *Server) finalChecks(c *call, tool string, chat types.JID, target *model
 func (s *Server) paced(c *call, tool string, chat types.JID, target *model.Event, typing bool, send func() error) error {
 	if err := s.allow(c, chat); err != nil {
 		return err
+	}
+	if s.d.AfterSend != nil {
+		defer s.d.AfterSend()
 	}
 	if typing {
 		if err := s.d.Sender.Typing(c.ctx, chat, true); err != nil {
@@ -1055,15 +1119,16 @@ func (s *Server) sendReaction(c *call, in reactionIn) (*mcp.CallToolResult, actO
 	if err != nil {
 		return nil, actOut{}, err
 	}
-	ev, chat, err := s.resolveMessage(c, ids, in.MessageID)
+	want, err := s.messageChat(c, ids, in.Chat)
+	if err != nil {
+		return nil, actOut{}, err
+	}
+	ev, chat, err := s.resolveMessage(c, ids, in.MessageID, want, msgNotInChat)
 	if err != nil {
 		return nil, actOut{}, err
 	}
 	c.target = chat.String()
 	c.note("message=%s", ev.ID)
-	if err := s.checkMessageChat(c, ids, in.Chat, chat); err != nil {
-		return nil, actOut{}, err
-	}
 	if !s.d.Gate.CanSend(ids, chat) {
 		return nil, actOut{}, denied(msgNotPermitted)
 	}
@@ -1185,15 +1250,16 @@ func (s *Server) markRead(c *call, in messageIn) (*mcp.CallToolResult, actOut, e
 	if err != nil {
 		return nil, actOut{}, err
 	}
-	ev, chat, err := s.resolveMessage(c, ids, in.MessageID)
+	want, err := s.messageChat(c, ids, in.Chat)
+	if err != nil {
+		return nil, actOut{}, err
+	}
+	ev, chat, err := s.resolveMessage(c, ids, in.MessageID, want, msgNotInChat)
 	if err != nil {
 		return nil, actOut{}, err
 	}
 	c.target = chat.String()
 	c.note("message=%s", ev.ID)
-	if err := s.checkMessageChat(c, ids, in.Chat, chat); err != nil {
-		return nil, actOut{}, err
-	}
 	if !s.d.Gate.CanSend(ids, chat) {
 		return nil, actOut{}, denied(msgNotPermitted)
 	}

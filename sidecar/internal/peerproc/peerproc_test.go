@@ -44,7 +44,8 @@ func TestClassify(t *testing.T) {
 }
 
 func TestIsGenericTool(t *testing.T) {
-	for _, p := range []string{"/bin/sh", "/bin/zsh", "/usr/bin/python3", "/opt/homebrew/bin/python3.13", "/usr/bin/perl5.34", "/usr/bin/osascript", "/usr/bin/curl", "/usr/local/bin/node", "/usr/bin/ruby", "/usr/bin/tclsh8.6", "/usr/bin/nc"} {
+	for _, p := range []string{"/bin/sh", "/bin/zsh", "/usr/bin/python3", "/opt/homebrew/bin/python3.13", "/usr/bin/perl5.34", "/usr/bin/osascript", "/usr/bin/curl", "/usr/local/bin/node", "/usr/bin/ruby", "/usr/bin/tclsh8.6", "/usr/bin/nc",
+		"/opt/homebrew/bin/deno", "/Users/x/.bun/bin/bun", "/opt/homebrew/bin/lua5.4", "/usr/local/bin/luajit", "/usr/local/bin/pwsh", "/Users/x/.nvm/versions/node/v22/bin/node22", "/opt/homebrew/bin/nodejs"} {
 		if !IsGenericTool(p) {
 			t.Errorf("%s not generic", p)
 		}
@@ -52,6 +53,32 @@ func TestIsGenericTool(t *testing.T) {
 	for _, p := range []string{"/Applications/Claude.app/Contents/MacOS/Claude", "/opt/homebrew/bin/codex", "/usr/local/bin/pigeonholed", "/usr/bin/shasum"} {
 		if IsGenericTool(p) {
 			t.Errorf("%s generic", p)
+		}
+	}
+}
+
+func TestGenericFor(t *testing.T) {
+	for _, c := range []struct {
+		path  string
+		trust Trust
+		want  bool
+	}{
+		// Apple command-line tools are system tools wherever they live outside the app folders.
+		{"/usr/bin/shasum", TrustAppleSystem, true},
+		{"/bin/cat", TrustAppleSystem, true},
+		{"/usr/sbin/networksetup", TrustAppleSystem, true},
+		{"/usr/libexec/PlistBuddy", TrustAppleSystem, true},
+		{"/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder", TrustAppleSystem, true},
+		{"/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", TrustAppleSystem, false},
+		{"/Applications/Safari.app/Contents/MacOS/Safari", TrustAppleSystem, false},
+		// Non-Apple binaries: only interpreters and tools by name.
+		{"/opt/homebrew/bin/python3.13", TrustUntrusted, true},
+		{"/opt/homebrew/bin/codex", TrustDeveloperID, false},
+		{"/usr/bin/shasum", TrustUnknown, false},
+		{"/Applications/Claude.app/Contents/MacOS/Claude", TrustDeveloperID, false},
+	} {
+		if got := genericFor(c.path, c.trust); got != c.want {
+			t.Errorf("%s (%s): %v", c.path, c.trust, got)
 		}
 	}
 }
@@ -83,8 +110,9 @@ func TestFromRequest_Self(t *testing.T) {
 	if got.PID != os.Getpid() || got.Path != exe {
 		t.Fatalf("got %+v, want pid %d path %s", got, os.Getpid(), exe)
 	}
-	// go test binaries are ad-hoc signed by the linker.
-	if got.Trust != TrustUntrusted || got.Signer != "" {
+	// go test binaries are ad-hoc signed by the linker on Apple silicon; on Intel they may
+	// be unsigned.
+	if (got.Trust != TrustUntrusted && got.Trust != TrustUnsigned) || got.Signer != "" {
 		t.Fatalf("trust %+v", got)
 	}
 }

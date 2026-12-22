@@ -61,14 +61,16 @@ func (e *ErrRateLimited) Error() string {
 
 // Limiter is safe for concurrent use.
 type Limiter struct {
-	mu     sync.Mutex
-	cfg    Config
-	clock  func() time.Time
-	kill   bool
-	agents map[string][]time.Time // sends within last hour, ascending
-	chats  map[string][]time.Time // sends within last hour, ascending
-	day    []time.Time            // account sends within last 24h, ascending
-	rnd    func(n int64) int64    // uniform in [0,n); injectable for tests
+	mu    sync.Mutex
+	cfg   Config
+	clock func() time.Time
+	kill  bool
+	// blockReads: while the kill switch is on, agents may not read either.
+	blockReads bool
+	agents     map[string][]time.Time // sends within last hour, ascending
+	chats      map[string][]time.Time // sends within last hour, ascending
+	day        []time.Time            // account sends within last 24h, ascending
+	rnd        func(n int64) int64    // uniform in [0,n); injectable for tests
 }
 
 // New builds a Limiter. nil clock means time.Now.
@@ -102,6 +104,22 @@ func (l *Limiter) Killed() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.kill
+}
+
+// SetBlockReads sets the owner's "kill switch also blocks reading" preference. It has no
+// effect while the kill switch is off.
+func (l *Limiter) SetBlockReads(on bool) {
+	l.mu.Lock()
+	l.blockReads = on
+	l.mu.Unlock()
+}
+
+// ReadsBlocked reports whether agents may not read: the kill switch is on and the owner
+// chose that it also blocks reading.
+func (l *Limiter) ReadsBlocked() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.kill && l.blockReads
 }
 
 // prune drops entries at or past the window edge. ts is ascending.

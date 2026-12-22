@@ -55,10 +55,12 @@
   },
   "kill": {
     "label": "Tüm gönderimi durdur",
-    "hint": "Agent'lar izinli sohbetleri okumaya devam eder; ancak siz kapatana kadar her mesaj, tepki ve medya gönderimi reddedilir.",
+    "hint": "Siz kapatana kadar her mesaj, tepki, medya gönderimi ve okundu bilgisi reddedilir. “Okumayı da engelle” açık değilse agent'lar izinli sohbetleri okumaya devam eder.",
     "bannerTitle": "Gönderim durduruldu",
     "bannerBody": "Acil durdurma açık: hiçbir agent bir şey gönderemez.",
-    "resume": "Gönderimi sürdür"
+    "resume": "Gönderimi sürdür",
+    "blocksReading": "Okumayı da engelle",
+    "blocksReadingHint": "Gönderim durdurulduğunda agent'lar okuyamaz da: hello dışındaki her araç reddedilir ve açık monitörlere yeni mesaj gelmez. Kapalıyken okuma sürer."
   },
   "qr": {
     "alt": "WhatsApp'ı bağlamak için QR kodu",
@@ -409,7 +411,7 @@
         "unknown": "imza denetlenemedi"
       },
       "genericTool": "kendisine verilen her betiği çalıştırır",
-      "processHint": "Bu yalnızca isteği gönderen programı gösterir, onay için bir gerekçe değildir: çalıştırdığın her program istekte bulunabilir ve güvenilir bir uygulama başka bir program tarafından yönetilebilir.",
+      "processHint": "Bu, bağlantıyı tutan programı gösterir; bağlantıyı ona başka bir program vermiş olabilir. Onay için bir gerekçe değildir: çalıştırdığın her program istekte bulunabilir ve güvenilir bir uygulama başka bir program tarafından yönetilebilir.",
       "unknownProcess": "Bilinmeyen işlem"
     }
   }

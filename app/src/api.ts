@@ -155,6 +155,8 @@ export interface Settings {
   limits_account_per_day: number;
   retention_messages_days: number;
   retention_audit_days: number;
+  /** While the kill switch is on, agents may not read either (default off). */
+  kill_blocks_reading: boolean;
   ui_locale: UiLocale;
   ui_theme: UiTheme;
 }

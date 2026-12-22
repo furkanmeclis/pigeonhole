@@ -55,6 +55,11 @@ func TestAPI_ConnectRequestsApprove(t *testing.T) {
 		{"name": "", "project_ids": []string{pr.ID}, "can_write": false},
 		{"name": "x", "project_ids": []string{}, "can_write": false},
 		{"name": "x", "project_ids": []string{arch.ID}, "can_write": false},
+		// Reserved audit actors: an agent must not pass its actions off as the owner's.
+		{"name": "kullanıcı", "project_ids": []string{pr.ID}, "can_write": false},
+		{"name": " Anonymous ", "project_ids": []string{pr.ID}, "can_write": false},
+		{"name": "SYSTEM", "project_ids": []string{pr.ID}, "can_write": false},
+		{"name": "extension:transcribe", "project_ids": []string{pr.ID}, "can_write": false},
 	} {
 		if code, b := e.req("POST", "/api/connect-requests/"+id+"/approve", bad, nil); code != 400 {
 			t.Fatalf("bad approve %v: %d %s", bad, code, b)

@@ -3,6 +3,13 @@
 // result is untrusted display information for the owner's approval dialog, never an
 // authorization decision: the kernel names the process, but it can be any program the user
 // runs, and a trusted program can be driven by an untrusted one.
+//
+// Known limitation: the result names the process that holds the connection's socket when it
+// is looked up, not the one that opened it. A program can hand a connected socket to another
+// (fork/exec with an inherited descriptor, or descriptor passing over a Unix socket) and close
+// its own copy, so a signed app can be made to hold a connection some other program set up.
+// The lookup refuses sockets held by several processes and is repeated after the signature
+// checks, which narrows but does not close this.
 package peerproc
 
 import (
@@ -45,6 +52,8 @@ type Info struct {
 	TeamID string `json:"team_id,omitempty"`
 	// GenericTool: a shell, interpreter or network tool (bash, python3, osascript, curl…)
 	// that runs whatever script it is given, so its signature says nothing about who asks.
+	// Every Apple system binary outside /Applications and /System/Applications counts (see
+	// genericFor): macOS ships many command-line tools that can be scripted.
 	GenericTool bool `json:"generic_tool"`
 }
 
@@ -79,22 +88,37 @@ func classify(c sigCheck) (Trust, string, string) {
 
 var genericTools = map[string]bool{
 	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "tcsh": true, "csh": true,
-	"fish": true, "node": true, "osascript": true, "curl": true, "wget": true, "nc": true,
-	"swift": true, "php": true, "tclsh": true, "java": true,
+	"fish": true, "osascript": true, "curl": true, "wget": true, "nc": true, "ncat": true,
+	"swift": true, "php": true, "java": true, "deno": true, "bun": true, "pwsh": true,
 }
 
-// IsGenericTool reports whether path is a shell, interpreter or network tool.
+// IsGenericTool reports whether path is a shell, interpreter or network tool by its name
+// (versioned names included, e.g. python3.13, node22, lua5.4). It covers tools installed
+// outside macOS (Homebrew, nvm, …); Apple's own command-line tools are covered by genericFor.
 func IsGenericTool(path string) bool {
 	b := strings.ToLower(filepath.Base(path))
 	if genericTools[b] {
 		return true
 	}
-	for _, p := range []string{"python", "perl", "ruby", "tclsh"} {
+	for _, p := range []string{"python", "perl", "ruby", "tclsh", "node", "lua", "php"} {
 		if strings.HasPrefix(b, p) {
 			return true
 		}
 	}
 	return false
+}
+
+// genericFor decides Info.GenericTool: a known interpreter or tool by name, or any Apple
+// system binary that is not an app in /Applications or /System/Applications (the CLI tools
+// in /usr/bin, /bin, /usr/sbin, /usr/libexec, /System/Library/…, which can be scripted).
+func genericFor(path string, trust Trust) bool {
+	if IsGenericTool(path) {
+		return true
+	}
+	if trust != TrustAppleSystem {
+		return false
+	}
+	return !strings.HasPrefix(path, "/Applications/") && !strings.HasPrefix(path, "/System/Applications/")
 }
 
 // FromRequest identifies the process that opened r's connection (loopback only).

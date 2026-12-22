@@ -94,6 +94,10 @@ go vet ./...
 go test -race -count=1 ./...
 ```
 
+On a Mac, `PIGEONHOLE_KEYCHAIN_TEST=1 go test ./internal/keychain` also runs a round trip
+through your login Keychain (a throwaway test item; macOS may ask for access). It is off by
+default and in CI.
+
 Rust (from `app/src-tauri/`, after building the sidecar and running `pnpm build` in `app/`):
 
 ```sh

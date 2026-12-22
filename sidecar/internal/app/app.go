@@ -204,6 +204,11 @@ func applyKillSwitch(ctx context.Context, db *store.DB, lim *limits.Limiter, log
 		lim.SetKill(true)
 		log.Warn().Msg("kill switch is on")
 	}
+	blockReads, err := control.ReadBool(ctx, db, control.KillBlocksReadingKey, false)
+	if err != nil {
+		log.Error().Err(err).Msg("kill switch reading setting unreadable; reading blocked while the kill switch is on (fail closed)")
+	}
+	lim.SetBlockReads(blockReads)
 }
 
 // Run serves until ctx is done, then shuts down gracefully. The data directory is
@@ -267,6 +272,8 @@ func Run(parent context.Context, cfg Config) (err error) {
 		Store: db, Gate: g, Hub: hub, Limiter: lim, Sender: client, Media: client,
 		MediaDir: filepath.Join(home, "media"), OutboxDir: filepath.Join(home, "outbox"), Log: log,
 		Limits: func() limits.Config { return control.LoadLimits(context.Background(), db) },
+		// Persist the account/day window after each counted send (also hourly and on exit).
+		AfterSend: func() { snapshotLimiter(context.Background(), db, lim, log) },
 	})
 	// Agents connect by owner approval (OAuth / device flow) on the MCP listener.
 	broker := oauth.New(oauth.Deps{Store: db, Log: log})

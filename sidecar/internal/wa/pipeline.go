@@ -2,6 +2,7 @@ package wa
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 
 	"github.com/rs/zerolog"
@@ -11,6 +12,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 )
 
 // Gate is the subset of *gate.Gate the pipeline needs.
@@ -118,6 +120,12 @@ func (p *Pipeline) ingest(ctx context.Context, ev model.Event, rawChat types.JID
 	}
 
 	if err := p.Store.SaveMessage(ctx, ev); err != nil {
+		if errors.Is(err, store.ErrIgnored) {
+			// Edit/revoke by someone other than the sender, or an id reused by another
+			// sender: not applied and not published. No ids or content in the log.
+			p.Log.Debug().Str("type", ev.Type).Msg("message mutation ignored: sender mismatch")
+			return
+		}
 		p.Log.Error().Err(err).Str("type", ev.Type).Msg("save message failed; not published")
 		return
 	}

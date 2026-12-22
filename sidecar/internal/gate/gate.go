@@ -88,13 +88,17 @@ func New(idx func(ctx context.Context) (map[string][]string, error), r LIDResolv
 	return g
 }
 
-// Reload reloads the membership index. On error the previous index is kept.
+// Reload reloads the membership index. On error the index is dropped and everything is
+// denied until a later Reload succeeds (fail closed: the stored membership may have changed
+// in a way the old index does not reflect, e.g. a removed chat).
 func (g *Gate) Reload(ctx context.Context) error {
 	if g.load == nil {
+		g.clear()
 		return errors.New("gate: no membership index source")
 	}
 	m, err := g.load(ctx)
 	if err != nil {
+		g.clear()
 		return err
 	}
 	next := make(map[string][]string, len(m))
@@ -112,6 +116,12 @@ func (g *Gate) Reload(ctx context.Context) error {
 	g.idx = next
 	g.mu.Unlock()
 	return nil
+}
+
+func (g *Gate) clear() {
+	g.mu.Lock()
+	g.idx = nil
+	g.mu.Unlock()
 }
 
 func dedupSorted(v []string) []string {

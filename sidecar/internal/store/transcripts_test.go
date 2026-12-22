@@ -121,17 +121,20 @@ func TestTranscripts_HistoryAttachesDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("MessagesAfterRow", a)
-	e, err := db.MessageByID(ctx, "v1")
+	e, err := db.MessageInChat(ctx, chat, "v1")
 	if err != nil || e.Transcript == nil || e.Transcript.Text != "one" {
 		t.Fatalf("MessageByID: %+v err=%v", e.Transcript, err)
 	}
-	e, _ = db.MessageByID(ctx, "v3")
+	if all, err := db.MessagesByID(ctx, "v1"); err != nil || len(all) != 1 || all[0].Transcript == nil {
+		t.Fatalf("MessagesByID: %+v err=%v", all, err)
+	}
+	e, _ = db.MessageInChat(ctx, chat, "v3")
 	if e.Transcript != nil {
 		t.Fatalf("MessageByID pending: %+v", e.Transcript)
 	}
 	// a message without any transcript row keeps the 0.0.1 shape
 	db.SaveMessage(ctx, text("t1", now, "hi"))
-	e, _ = db.MessageByID(ctx, "t1")
+	e, _ = db.MessageInChat(ctx, chat, "t1")
 	if e.Transcript != nil || e.Processing != nil {
 		t.Fatalf("plain message: %+v", e)
 	}

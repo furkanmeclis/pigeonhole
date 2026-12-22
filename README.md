@@ -225,7 +225,8 @@ newest 400 are replayed and `truncated` is set: fetch the rest with `get_history
 
   Each send also waits a random 1–3 s and shows a "typing…" indicator first.
 - **Kill switch.** Stops every send at once. It is persisted, and if its state cannot be read the
-  app treats it as on.
+  app treats it as on. Agents can still read unless you turn on "Also block reading" in Settings;
+  then every tool except `hello` is refused while the switch is on.
 - **Agent identity.** Agents are identified by their token, never by what they claim. Revoking a
   token closes its open monitors immediately.
 - **Audit log.** Append-only at the database level. Kept for 90 days by default.

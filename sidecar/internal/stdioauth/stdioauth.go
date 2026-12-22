@@ -6,6 +6,12 @@
 // Each client (by --client-name) has its own Keychain item, so two stdio clients never share or
 // overwrite a connection. Refreshes are single-flight: concurrent requests wait for one refresh
 // instead of racing with the same refresh token (which the server would treat as reuse).
+//
+// Two bridges started with the same client name (two windows of one app) share that item. To
+// keep them from refreshing with a token the other one has already rotated (reuse detection
+// would then revoke the whole connection), every refresh runs under a file lock (flock, in
+// PendingDir, keyed by service and account) and first re-reads the Keychain item: if it holds
+// a newer refresh token, that one (and its agent id) is used instead.
 package stdioauth
 
 import (
@@ -49,7 +55,9 @@ type Config struct {
 	// ClientName is shown to the owner in the approval dialog and keys the Keychain item.
 	ClientName string
 	// PendingDir, if set, keeps a pending device request (0600 file) so a restart while the
-	// owner has not answered yet resumes the same request instead of opening a new one.
+	// owner has not answered yet resumes the same request instead of opening a new one. It
+	// also holds the lock files that serialize refreshes across processes; without it,
+	// refreshes are only serialized within this process.
 	PendingDir string
 	// Out receives the human-readable prompt (stderr).
 	Out io.Writer
@@ -101,10 +109,7 @@ func Start(ctx context.Context, c Config) (*Source, error) {
 		c.Out = io.Discard
 	}
 	s := &Source{c: c, account: keychain.ClientAccount(c.ClientName)}
-	// Best effort: a leftover pre per-client item holds an unusable refresh token.
-	if err := keychain.DropLegacy(c.Keychain, c.Service); err != nil {
-		fmt.Fprintf(c.Out, "Pigeonhole: could not remove an old Keychain item: %v\n", err)
-	}
+	s.dropLegacyOnce()
 	raw, err := c.Keychain.Get(c.Service, s.account)
 	switch {
 	case err == nil:
@@ -120,7 +125,7 @@ func Start(ctx context.Context, c Config) (*Source, error) {
 				return nil, err // Pigeonhole unreachable: keep the stored token for next time
 			}
 			// The token is no longer valid (agent revoked, expired, reused): ask again.
-			s.dropIfStored(st.RefreshToken)
+			// (refreshLocked already removed it from the Keychain if it was still stored.)
 			s.refresh, s.agentID = "", ""
 		}
 	case !errors.Is(err, keychain.ErrNotFound):
@@ -130,6 +135,28 @@ func Start(ctx context.Context, c Config) (*Source, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// dropLegacyOnce removes Keychain items from before per-client accounts (they hold an
+// unusable refresh token). Best effort and attempted once: a marker file in PendingDir
+// records the attempt, so a delete that keeps failing (e.g. an item this executable may not
+// touch) does not cost a Keychain round trip, or a message, on every launch. Without
+// PendingDir it is attempted on every start. It never fails Start.
+func (s *Source) dropLegacyOnce() {
+	marker := ""
+	if s.c.PendingDir != "" {
+		h := sha256.Sum256([]byte(s.c.Service))
+		marker = filepath.Join(s.c.PendingDir, "legacy-keychain-"+hex.EncodeToString(h[:8])+".done")
+		if _, err := os.Lstat(marker); err == nil {
+			return
+		}
+	}
+	if err := keychain.DropLegacy(s.c.Keychain, s.c.Service); err != nil {
+		fmt.Fprintf(s.c.Out, "Pigeonhole: could not remove an old Keychain item (not retried): %v\n", err)
+	}
+	if marker != "" {
+		_ = os.WriteFile(marker, nil, 0o600)
+	}
 }
 
 func (s *Source) valid() (string, bool) {
@@ -149,14 +176,7 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 	if tok, ok := s.valid(); ok { // another caller refreshed while we waited
 		return tok, nil
 	}
-	s.mu.Lock()
-	failed := s.refresh
-	s.mu.Unlock()
 	if err := s.refreshLocked(ctx); err != nil {
-		var te *tokenError
-		if errors.As(err, &te) {
-			s.dropIfStored(failed)
-		}
 		return "", err
 	}
 	tok, _ := s.valid()
@@ -228,7 +248,18 @@ func (s *Source) accept(tr tokenResp) error {
 }
 
 // refreshLocked rotates the refresh token. Callers hold refreshMu (or own s exclusively).
+// Across processes it holds the item's lock file while it re-reads the Keychain, refreshes
+// and writes the new token back. An invalid token is removed from the Keychain if it is
+// still the stored one.
 func (s *Source) refreshLocked(ctx context.Context) error {
+	if p := s.lockPath(); p != "" {
+		unlock, err := lockFile(ctx, p)
+		if err != nil {
+			return fmt.Errorf("refresh lock: %w", err)
+		}
+		defer unlock()
+	}
+	s.adoptStored()
 	s.mu.Lock()
 	rt := s.refresh
 	s.mu.Unlock()
@@ -240,9 +271,37 @@ func (s *Source) refreshLocked(ctx context.Context) error {
 		return err
 	}
 	if code != http.StatusOK {
+		s.dropIfStored(rt)
 		return &tokenError{tr.Error, tr.Description}
 	}
 	return s.accept(tr)
+}
+
+// adoptStored switches to the Keychain item's refresh token (and agent id) if another bridge
+// with the same client name has rotated it since this Source last read or wrote it.
+func (s *Source) adoptStored() {
+	raw, err := s.c.Keychain.Get(s.c.Service, s.account)
+	if err != nil {
+		return
+	}
+	var st stored
+	if json.Unmarshal([]byte(raw), &st) != nil || st.RefreshToken == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st.RefreshToken != s.refresh {
+		s.refresh, s.agentID = st.RefreshToken, st.AgentID
+	}
+}
+
+// lockPath is the lock file of this Source's Keychain item ("" without PendingDir).
+func (s *Source) lockPath() string {
+	if s.c.PendingDir == "" {
+		return ""
+	}
+	h := sha256.Sum256([]byte(s.c.Service + "\n" + s.account))
+	return filepath.Join(s.c.PendingDir, "refresh-"+hex.EncodeToString(h[:8])+".lock")
 }
 
 // pending is a device request waiting for the owner, kept across restarts.

@@ -40,7 +40,7 @@ func TestSaveMessage_ReplayAfterEditKeepsEditedText(t *testing.T) {
 	orig := model.Event{ID: "m1", Chat: chat, Sender: chat, TS: now, Type: "image", Text: "old",
 		Media: &model.Media{Kind: "image", Caption: "old"}}
 	db.SaveMessage(ctx, orig)
-	db.SaveMessage(ctx, model.Event{ID: "m1", Chat: chat, TS: now, Type: "edit", Text: "new", Edited: true})
+	db.SaveMessage(ctx, model.Event{ID: "m1", Chat: chat, Sender: chat, TS: now, Type: "edit", Text: "new", Edited: true})
 	db.SaveMessage(ctx, orig) // replay
 	h, _ := db.History(ctx, chat, time.Time{}, 10)
 	if len(h) != 1 || h[0].Text != "new" || h[0].Media.Caption != "new" || !h[0].Edited {

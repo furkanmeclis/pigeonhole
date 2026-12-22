@@ -294,3 +294,28 @@ func TestErgo_OldestReplayedIDSkipsFilteredOwn(t *testing.T) {
 		t.Fatalf("open out %+v", o)
 	}
 }
+
+// Message ids are only unique per chat: an id held by two of the agent's chats needs chat,
+// and with chat the message of that chat is used.
+func TestErgo_AmbiguousMessageIDNeedsChat(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("DUP", chatA1, "one", nil)
+	e.saveMsg("DUP", groupA1, "two", nil)
+	e.saveMsg("DUP", chatB1, "foreign", nil) // not the agent's: never counts
+	cs := e.session(e.tokA, true)
+	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "DUP"}), "message_id_ambiguous")
+	if n := len(e.snd.sends()); n != 0 {
+		t.Fatalf("sender called: %+v", e.snd.sends())
+	}
+	var ok struct {
+		OK   bool   `json:"ok"`
+		Chat string `json:"chat"`
+	}
+	decode(t, e.call(cs, "mark_read", map[string]any{"message_id": "DUP", "chat": groupA1}), &ok)
+	if !ok.OK || ok.Chat != groupA1 {
+		t.Fatalf("mark_read out %+v", ok)
+	}
+	// An id only in a foreign chat stays "not found".
+	e.saveMsg("ONLYB", chatB1, "x", nil)
+	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "ONLYB"}), "message not found")
+}

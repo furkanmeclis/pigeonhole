@@ -101,7 +101,7 @@ func TestReplay_UpsertKeepsRowID(t *testing.T) {
 	if err := db.SaveMessage(ctx, text("m", now, "v2")); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveMessage(ctx, model.Event{ID: "m", Chat: chat, Type: "edit", Text: "v3", TS: now}); err != nil {
+	if err := db.SaveMessage(ctx, model.Event{ID: "m", Chat: chat, Sender: chat, Type: "edit", Text: "v3", TS: now}); err != nil {
 		t.Fatal(err)
 	}
 	r2, _ := db.MessageRowID(ctx, "m", []string{chat})

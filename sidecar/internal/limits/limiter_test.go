@@ -334,3 +334,16 @@ func TestUsageDoesNotMutate(t *testing.T) {
 		t.Fatalf("Usage pruned the window: %d", n)
 	}
 }
+
+func TestReadsBlockedNeedsKillAndSetting(t *testing.T) {
+	l := New(DefaultConfig(), nil)
+	for _, c := range []struct{ kill, block, want bool }{
+		{false, false, false}, {true, false, false}, {false, true, false}, {true, true, true},
+	} {
+		l.SetKill(c.kill)
+		l.SetBlockReads(c.block)
+		if got := l.ReadsBlocked(); got != c.want {
+			t.Errorf("kill=%v block=%v: %v", c.kill, c.block, got)
+		}
+	}
+}

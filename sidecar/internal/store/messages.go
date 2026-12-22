@@ -32,15 +32,111 @@ func b2i(b bool) int {
 //   - type "revoke": ev.ID is the target message; sets revoked=1, clears text, caption and
 //     raw media keys, and deletes its media file.
 //
-// Edits and revokes never change the target row's sender (in groups an admin may revoke).
-// An edit/revoke whose target is unknown is stored as its own row.
+// Sender checks (a group member must not be able to rewrite someone else's message, which
+// agents would then read as genuine): an edit or revoke is applied only if its sender is
+// the target's stored sender (see sameSender), and a message whose (chat, id) is already
+// held by another sender's message is not stored. Both return ErrIgnored. WhatsApp also
+// lets group admins revoke other members' messages; admin status is not known here, so
+// such revokes are ignored and the message stays stored until retention removes it.
+//
+// Edits and revokes never change the target row's sender. An edit/revoke whose target is
+// unknown is stored as its own placeholder row; a later message with that id from another
+// sender replaces the placeholder instead of being merged with it.
 // Media.Raw is stored in raw_media_key; an upsert without Raw keeps the stored value.
 func (d *DB) SaveMessage(ctx context.Context, ev model.Event) error {
 	switch ev.Type {
 	case "edit", "revoke":
 		return d.saveMutation(ctx, ev)
 	}
-	return d.upsertMessage(ctx, d.W, ev)
+	tx, err := d.W.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	cur, found, err := storedSender(ctx, tx, ev.Chat, ev.ID)
+	if err != nil {
+		return err
+	}
+	if found {
+		same, err := sameSender(ctx, tx, cur, ev)
+		if err != nil {
+			return err
+		}
+		if !same {
+			if cur.Type != "edit" && cur.Type != "revoke" {
+				return ErrIgnored
+			}
+			// A placeholder left by someone else's edit/revoke must not taint the message.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE chat_jid=? AND id=?`, ev.Chat, ev.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if err := d.upsertMessage(ctx, tx, ev); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type querier interface {
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+}
+
+// senderRow is the identity of a stored message.
+type senderRow struct {
+	Sender string
+	FromMe bool
+	Type   string
+}
+
+func storedSender(ctx context.Context, q querier, chat, id string) (senderRow, bool, error) {
+	var r senderRow
+	var fm int
+	err := q.QueryRowContext(ctx, `SELECT sender_jid, from_me, type FROM messages WHERE chat_jid=? AND id=?`, chat, id).
+		Scan(&r.Sender, &fm, &r.Type)
+	if errors.Is(err, sql.ErrNoRows) {
+		return senderRow{}, false, nil
+	}
+	if err != nil {
+		return senderRow{}, false, err
+	}
+	r.FromMe = fm == 1
+	return r, true, nil
+}
+
+// sameSender reports whether ev comes from the sender of the stored row. Own messages
+// match only own events (from_me on both sides: the account's own PN and LID both count,
+// and other people can never produce from_me events). Otherwise the sender JIDs are
+// compared after mapping a LID to its phone number through lid_map (the row and the event
+// may have been stored before and after the mapping was learned). Empty senders never match.
+func sameSender(ctx context.Context, q querier, row senderRow, ev model.Event) (bool, error) {
+	if row.FromMe || ev.FromMe {
+		return row.FromMe && ev.FromMe, nil
+	}
+	a, err := canonicalSender(ctx, q, row.Sender)
+	if err != nil {
+		return false, err
+	}
+	b, err := canonicalSender(ctx, q, ev.Sender)
+	if err != nil {
+		return false, err
+	}
+	return a != "" && a == b, nil
+}
+
+func canonicalSender(ctx context.Context, q querier, s string) (string, error) {
+	if !strings.HasSuffix(s, "@lid") {
+		return s, nil
+	}
+	var pn string
+	err := q.QueryRowContext(ctx, `SELECT pn FROM lid_map WHERE lid=?`, s).Scan(&pn)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return pn, nil
 }
 
 type execer interface {
@@ -93,9 +189,11 @@ func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
 		return err
 	}
 	defer tx.Rollback()
-	var exists int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM messages WHERE chat_jid=? AND id=?`, ev.Chat, ev.ID).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
+	cur, found, err := storedSender(ctx, tx, ev.Chat, ev.ID)
+	if err != nil {
+		return err
+	}
+	if !found {
 		if ev.Type == "revoke" {
 			ev.Revoked, ev.Text = true, ""
 		} else {
@@ -106,8 +204,12 @@ func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
 		}
 		return tx.Commit()
 	}
+	same, err := sameSender(ctx, tx, cur, ev)
 	if err != nil {
 		return err
+	}
+	if !same {
+		return ErrIgnored
 	}
 	var files, dirs []string
 	if ev.Type == "edit" {
@@ -211,12 +313,10 @@ func scanEvent(s scanner) (model.Event, error) {
 	return e, nil
 }
 
-// MessageByID returns the stored message with id. Message IDs are only unique per chat; if
-// several chats hold the id, the most recent one is returned. ErrNotFound if absent.
-// SECURITY: this is not scoped to any chat. Callers MUST gate-check the returned Chat
-// (and the agent's projects) before exposing or acting on the message.
-func (d *DB) MessageByID(ctx context.Context, id string) (model.Event, error) {
-	row := d.R.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id=? ORDER BY ts DESC, rowid DESC LIMIT 1`, id)
+// MessageInChat returns the stored message (chat, id). ErrNotFound if absent.
+// SECURITY: callers MUST gate-check chat (and the agent's projects) first.
+func (d *DB) MessageInChat(ctx context.Context, chat, id string) (model.Event, error) {
+	row := d.R.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE chat_jid=? AND id=?`, chat, id)
 	e, err := scanEvent(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Event{}, ErrNotFound
@@ -229,6 +329,37 @@ func (d *DB) MessageByID(ctx context.Context, id string) (model.Event, error) {
 		return model.Event{}, err
 	}
 	return evs[0], nil
+}
+
+// maxSameID bounds MessagesByID: an id stored in more chats than this is reported as
+// ambiguous anyway.
+const maxSameID = 16
+
+// MessagesByID returns the stored messages with id in any chat, newest first (message IDs
+// are only unique per chat). An empty result is not an error.
+// SECURITY: this is not scoped to any chat. Callers MUST gate-check each returned Chat
+// (and the agent's projects) before exposing or acting on a message.
+func (d *DB) MessagesByID(ctx context.Context, id string) ([]model.Event, error) {
+	rows, err := d.R.QueryContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id=? ORDER BY ts DESC, rowid DESC LIMIT ?`, id, maxSameID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Event
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := d.attachTranscripts(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // SetMediaPath records the local path of a downloaded media file for (chat, id).

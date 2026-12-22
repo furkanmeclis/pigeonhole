@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/gate"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/limits"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/monitor"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/oauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
@@ -674,5 +676,133 @@ func TestAPI_LimitsUsage(t *testing.T) {
 	}
 	if code, _ := e.req("POST", "/api/limits/usage", nil, nil); code/100 == 2 {
 		t.Fatalf("POST accepted: %d", code)
+	}
+}
+
+// hookGate wraps the real gate and runs a hook before reloading it (a message arriving
+// while the old index still allows the chat).
+type hookGate struct {
+	*gate.Gate
+	before func()
+}
+
+func (f *hookGate) Reload(ctx context.Context) error {
+	if f.before != nil {
+		f.before()
+	}
+	return f.Gate.Reload(ctx)
+}
+
+func (e *apiEnv) withGate(g GateAPI) {
+	e.api = New(Deps{
+		Store: e.db, WA: e.wa, Gate: g, Hub: e.hub, Limiter: e.lim, Connect: e.broker,
+		Token: testToken, Version: "test", Log: zerolog.Nop(), Heartbeat: 50 * time.Millisecond, MonitorPoll: 20 * time.Millisecond,
+	})
+	e.t.Cleanup(e.api.Close)
+	e.srv = httptest.NewServer(e.api)
+	e.t.Cleanup(e.srv.Close)
+}
+
+func TestAPI_GateReloadFailureFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	idxErr := errors.New("db busy")
+	e := newAPIEnv(t)
+	broken := false
+	g := gate.New(func(ctx context.Context) (map[string][]string, error) {
+		if broken {
+			return nil, idxErr
+		}
+		return e.db.MembershipIndex(ctx)
+	}, gate.StoreResolver(e.db.PNForLID))
+	if err := g.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.withGate(g)
+	chat := types.NewJID("905321111112", types.DefaultUserServer)
+	e.wa.numbers["+905321111112"] = chat
+	var p struct{ ID string }
+	e.ok("POST", "/api/projects", map[string]any{"name": "Alpha", "color": "#f00"}, &p)
+	e.ok("POST", "/api/projects/"+p.ID+"/members", map[string]any{"kind": "contact", "phone": "+905321111112"}, nil)
+	if got := g.Projects(ctx, chat); len(got) != 1 {
+		t.Fatalf("gate after add: %v", got)
+	}
+	broken = true
+	if code, _ := e.req("POST", "/api/projects/"+p.ID+"/archive", nil, nil); code != http.StatusInternalServerError {
+		t.Fatalf("archive with failing reload: %d", code)
+	}
+	if got := g.Projects(ctx, chat); len(got) != 0 {
+		t.Fatalf("gate still allows after failed reload: %v", got)
+	}
+}
+
+func TestAPI_RemoveMemberPurgesMessagesSavedBeforeReload(t *testing.T) {
+	ctx := context.Background()
+	e := newAPIEnv(t)
+	fg := &hookGate{Gate: e.g}
+	e.withGate(fg)
+	chat := types.NewJID("905321111113", types.DefaultUserServer)
+	e.wa.numbers["+905321111113"] = chat
+	var p struct{ ID string }
+	e.ok("POST", "/api/projects", map[string]any{"name": "Alpha", "color": "#f00"}, &p)
+	e.ok("POST", "/api/projects/"+p.ID+"/members", map[string]any{"kind": "contact", "phone": "+905321111113"}, nil)
+	fg.before = func() { // arrives after RemoveMember purged, before the gate reloads
+		if err := e.db.SaveMessage(ctx, model.Event{ID: "late", Chat: chat.String(), Sender: chat.String(),
+			TS: time.Now(), Type: "text", Text: "x"}); err != nil {
+			t.Error(err)
+		}
+	}
+	e.ok("DELETE", "/api/projects/"+p.ID+"/members/"+chat.String(), nil, nil)
+	if h, _ := e.db.History(ctx, chat.String(), time.Time{}, 10); len(h) != 0 {
+		t.Fatalf("message saved in the gap kept: %+v", h)
+	}
+}
+
+func TestReservedAgentNames(t *testing.T) {
+	for _, n := range []string{"kullanıcı", "KULLANICI", "anonymous", "Pigeonhole", "system", "You", "siz",
+		"Unknown  client", "Bilinmeyen istemci", "extension:x"} {
+		if !reservedName(n) {
+			t.Errorf("%q not reserved", n)
+		}
+	}
+	for _, n := range []string{"claude", "Claude Desktop", "system tool", "you2"} {
+		if reservedName(n) {
+			t.Errorf("%q reserved", n)
+		}
+	}
+	e := newAPIEnv(t)
+	var p struct{ ID string }
+	e.ok("POST", "/api/projects", map[string]any{"name": "A"}, &p)
+	if code, _ := e.req("POST", "/api/agents", map[string]any{"name": "kullanıcı", "project_ids": []string{p.ID}}, nil); code != http.StatusBadRequest {
+		t.Fatalf("reserved name accepted: %d", code)
+	}
+}
+
+func TestAPI_KillBlocksReadingSetting(t *testing.T) {
+	e := newAPIEnv(t)
+	var s map[string]any
+	e.ok("GET", "/api/settings", nil, &s)
+	if s[KillBlocksReadingKey] != false {
+		t.Fatalf("default %v", s[KillBlocksReadingKey])
+	}
+	if code, _ := e.req("PUT", "/api/settings", map[string]any{KillBlocksReadingKey: "yes"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("non-bool accepted: %d", code)
+	}
+	e.ok("PUT", "/api/settings", map[string]any{KillBlocksReadingKey: true}, &s)
+	if s[KillBlocksReadingKey] != true {
+		t.Fatalf("after put %v", s)
+	}
+	if e.lim.ReadsBlocked() {
+		t.Fatal("reads blocked with the kill switch off")
+	}
+	e.ok("POST", "/api/kill", map[string]any{"on": true}, nil)
+	if !e.lim.ReadsBlocked() {
+		t.Fatal("reads not blocked: kill on + setting on")
+	}
+	if a := e.lastAudit("settings.update"); !strings.Contains(a.Detail, KillBlocksReadingKey+"=1") {
+		t.Fatalf("audit %+v", a)
+	}
+	e.ok("PUT", "/api/settings", map[string]any{KillBlocksReadingKey: false}, nil)
+	if e.lim.ReadsBlocked() {
+		t.Fatal("reads still blocked after turning the setting off")
 	}
 }

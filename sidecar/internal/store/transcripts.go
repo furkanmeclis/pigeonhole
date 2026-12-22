@@ -210,20 +210,3 @@ func (d *DB) removeDirs(dirs []string) error {
 	}
 	return errors.Join(errs...)
 }
-
-// MessageInChat returns the stored message (chat, id) with its transcript attached.
-// ErrNotFound if absent. The caller must have gate-checked chat.
-func (d *DB) MessageInChat(ctx context.Context, chat, id string) (model.Event, error) {
-	e, err := scanEvent(d.R.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE chat_jid=? AND id=?`, chat, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.Event{}, ErrNotFound
-	}
-	if err != nil {
-		return model.Event{}, err
-	}
-	evs := []model.Event{e}
-	if err := d.attachTranscripts(ctx, evs); err != nil {
-		return model.Event{}, err
-	}
-	return evs[0], nil
-}

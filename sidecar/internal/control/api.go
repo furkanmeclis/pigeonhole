@@ -330,12 +330,15 @@ func (a *API) internal(w http.ResponseWriter, err error, what string) {
 }
 
 // membershipChanged reloads the gate and closes the project's monitors so agents re-open
-// them against the new membership.
-func (a *API) membershipChanged(ctx context.Context, projectID string) {
-	if err := a.d.Gate.Reload(ctx); err != nil {
-		a.d.Log.Error().Err(err).Msg("control: gate reload failed")
+// them against the new membership. If the reload fails the gate denies everything (it fails
+// closed) and the error is returned: the caller answers 500.
+func (a *API) membershipChanged(ctx context.Context, projectID string) error {
+	err := a.d.Gate.Reload(ctx)
+	if err != nil {
+		a.d.Log.Error().Err(err).Msg("control: gate reload failed; all chats denied until the next reload")
 	}
 	a.d.Hub.CloseProject(projectID)
+	return err
 }
 
 func (a *API) routes(m *http.ServeMux) {
@@ -559,8 +562,12 @@ func (a *API) archive(on bool) http.HandlerFunc {
 			a.internal(w, err, action)
 			return
 		}
-		a.membershipChanged(r.Context(), id)
+		reloadErr := a.membershipChanged(r.Context(), id)
 		a.audit(r.Context(), action, id, "ok", "")
+		if reloadErr != nil {
+			a.internal(w, reloadErr, "gate reload")
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
 }
@@ -657,8 +664,12 @@ func (a *API) addMember(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, err, "add member")
 		return
 	}
-	a.membershipChanged(ctx, id)
+	reloadErr := a.membershipChanged(ctx, id)
 	a.audit(ctx, "member.add", m.JID, "ok", "project="+id+" kind="+m.Kind)
+	if reloadErr != nil {
+		a.internal(w, reloadErr, "gate reload")
+		return
+	}
 	writeJSON(w, http.StatusCreated, memberJSON{Kind: m.Kind, JID: m.JID, PN: m.PN, DisplayName: m.DisplayName, AddedAt: time.Now()})
 }
 
@@ -683,13 +694,24 @@ func (a *API) removeMember(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, err, "remove member")
 		return
 	}
-	a.membershipChanged(ctx, id)
+	reloadErr := a.membershipChanged(ctx, id)
+	if orphaned {
+		// A message may have been saved between RemoveMember and the reload, while the old
+		// index still allowed the chat: purge again now that the gate no longer does.
+		if _, perr := a.d.Store.PurgeOrphanedChat(ctx, jid); perr != nil && err == nil {
+			err = perr
+		}
+	}
 	detail := fmt.Sprintf("project=%s orphaned_deleted=%t", id, orphaned)
-	if err != nil { // rows deleted, some media files could not be removed
-		a.d.Log.Warn().Err(err).Msg("control: media cleanup incomplete")
+	if err != nil { // rows deleted, some messages or media files could not be removed
+		a.d.Log.Warn().Err(err).Msg("control: message cleanup incomplete")
 		detail += " media_cleanup=incomplete"
 	}
 	a.audit(ctx, "member.remove", jid, "ok", detail)
+	if reloadErr != nil {
+		a.internal(w, reloadErr, "gate reload")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"orphaned_deleted": orphaned})
 }
 
@@ -771,12 +793,45 @@ func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"agent": toAgentJSON(ag), "token": tok})
 }
 
-// validateGrant checks an agent name (1-64 chars) and a non-empty set of active projects,
-// writing a 400 on failure. It returns the trimmed name and the de-duplicated project ids.
+// reservedActors are audit actors (and the labels the UI shows for them, en and tr) an
+// agent must not be named: the audit log records agents by name, so an agent called e.g.
+// "kullanıcı" would pass its actions off as the owner's.
+var reservedActors = []string{UserActor, "anonymous", "pigeonhole", "system", "you", "siz",
+	"unknown client", "bilinmeyen istemci"}
+
+// reservedName reports whether name, compared case-insensitively with whitespace collapsed,
+// is a reserved audit actor or uses the "extension:" actor prefix.
+func reservedName(name string) bool {
+	n := foldName(name)
+	if strings.HasPrefix(n, "extension:") {
+		return true
+	}
+	for _, r := range reservedActors {
+		if n == foldName(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// foldName lowercases with whitespace collapsed and Turkish dotted/dotless i folded to "i",
+// so "KULLANICI" matches "kullanıcı".
+func foldName(s string) string {
+	s = strings.ToLower(strings.Join(strings.Fields(s), " "))
+	return strings.NewReplacer("ı", "i", "i̇", "i").Replace(s)
+}
+
+// validateGrant checks an agent name (1-64 chars, not a reserved audit actor) and a
+// non-empty set of active projects, writing a 400 on failure. It returns the trimmed name
+// and the de-duplicated project ids.
 func (a *API) validateGrant(w http.ResponseWriter, r *http.Request, name string, projectIDs []string) (string, []string, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 64 {
 		writeErr(w, http.StatusBadRequest, "name (1-64 chars) required")
+		return "", nil, false
+	}
+	if reservedName(name) {
+		writeErr(w, http.StatusBadRequest, "name is reserved; choose another agent name")
 		return "", nil, false
 	}
 	seen := map[string]bool{}
@@ -1066,8 +1121,44 @@ func readEnum(ctx context.Context, db *store.DB, s enumSetting) string {
 	return v
 }
 
+// boolSetting is an on/off setting stored as "1"/"0" (missing or other = def).
+type boolSetting struct {
+	key string
+	def bool
+}
+
+// KillBlocksReadingKey: while the kill switch is on, agents may not read either (every tool
+// but hello is refused, monitors get no events). Off by default: the kill switch then stops
+// only outbound actions.
+const KillBlocksReadingKey = "kill_blocks_reading"
+
+// BoolKeys are the on/off settings.
+var BoolKeys = []boolSetting{{KillBlocksReadingKey, false}}
+
+// ReadBool reads an on/off setting; an unreadable setting gives fail-closed true for
+// KillBlocksReadingKey and def otherwise, with the error.
+func ReadBool(ctx context.Context, db *store.DB, key string, def bool) (bool, error) {
+	v, ok, err := db.GetSetting(ctx, key)
+	if err != nil {
+		return key == KillBlocksReadingKey || def, err
+	}
+	if !ok {
+		return def, nil
+	}
+	switch v {
+	case "1":
+		return true, nil
+	case "0":
+		return false, nil
+	}
+	return def, nil
+}
+
 func (a *API) settingsMap(ctx context.Context) map[string]any {
 	out := map[string]any{}
+	for _, s := range BoolKeys {
+		out[s.key], _ = ReadBool(ctx, a.d.Store, s.key, s.def)
+	}
 	for _, s := range allSettings() {
 		out[s.key] = readInt(ctx, a.d.Store, s)
 	}
@@ -1099,8 +1190,24 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	for _, s := range UIKeys {
 		enums[s.key] = s
 	}
+	bools := map[string]bool{}
+	for _, s := range BoolKeys {
+		bools[s.key] = true
+	}
 	vals := map[string]string{}
 	for k, raw := range in { // validate everything before writing anything
+		if bools[k] {
+			var b bool
+			if err := json.Unmarshal(raw, &b); err != nil {
+				writeErr(w, http.StatusBadRequest, "setting "+k+" must be true or false")
+				return
+			}
+			vals[k] = "0"
+			if b {
+				vals[k] = "1"
+			}
+			continue
+		}
 		if s, ok := enums[k]; ok {
 			var v string
 			if err := json.Unmarshal(raw, &v); err != nil || !s.valid(v) {
@@ -1136,6 +1243,9 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		parts = append(parts, k+"="+vals[k])
 	}
 	a.d.Limiter.SetConfig(LoadLimits(ctx, a.d.Store))
+	if v, ok := vals[KillBlocksReadingKey]; ok {
+		a.d.Limiter.SetBlockReads(v == "1")
+	}
 	a.audit(ctx, "settings.update", "", "ok", strings.Join(parts, " "))
 	out := a.settingsMap(ctx)
 	a.bus.pub(sseMsg{"settings", out})
