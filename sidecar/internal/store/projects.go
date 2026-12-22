@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -86,7 +89,8 @@ func (d *DB) AddMember(ctx context.Context, projectID string, m Member) error {
 		pn = m.PN
 	}
 	_, err := d.W.ExecContext(ctx, `INSERT INTO members(project_id,kind,jid,pn,display_name,added_at) VALUES (?,?,?,?,?,?)
-		ON CONFLICT(project_id,jid) DO UPDATE SET kind=excluded.kind, pn=excluded.pn, display_name=excluded.display_name`,
+		ON CONFLICT(project_id,jid) DO UPDATE SET kind=excluded.kind, pn=COALESCE(excluded.pn, members.pn),
+			display_name=CASE WHEN excluded.display_name='' THEN members.display_name ELSE excluded.display_name END`,
 		projectID, m.Kind, m.JID, pn, m.DisplayName, ms(time.Now()))
 	return err
 }
@@ -114,6 +118,7 @@ func (d *DB) ListMembers(ctx context.Context, projectID string) ([]Member, error
 // RemoveMember removes jid from the project. If the chat is then in no project at all
 // (archived ones count: archiving is reversible, deletion is not), its messages and
 // media files are deleted and orphaned=true. Files are removed after the DB commit.
+// NOTE: (orphaned=true, err!=nil) means the DB rows are deleted but some file removal failed.
 func (d *DB) RemoveMember(ctx context.Context, projectID, jid string) (orphaned bool, err error) {
 	tx, err := d.W.BeginTx(ctx, nil)
 	if err != nil {
@@ -144,7 +149,7 @@ func (d *DB) RemoveMember(ctx context.Context, projectID, jid string) (orphaned 
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
-	return true, removeFiles(paths)
+	return true, d.removeFiles(paths)
 }
 
 // MembershipIndex maps jid -> sorted ids of non-archived projects containing it.
@@ -189,18 +194,21 @@ func collectPaths(ctx context.Context, q queryer, query string, args ...any) ([]
 	return out, rows.Err()
 }
 
-// removeFiles deletes absolute paths; missing files are ignored, other errors joined.
-func removeFiles(paths []string) error {
+// removeFiles deletes files, but only inside d.mediaDir (Clean + prefix check; absolute paths
+// only). Missing files are ignored; paths outside the media dir are skipped and reported.
+func (d *DB) removeFiles(paths []string) error {
+	root := filepath.Clean(d.mediaDir) + string(filepath.Separator)
 	var errs []error
 	for _, p := range paths {
 		if p == "" {
 			continue
 		}
-		if !isAbs(p) {
-			errs = append(errs, errors.New("refusing to delete non-absolute media path"))
+		c := filepath.Clean(p)
+		if !filepath.IsAbs(c) || !strings.HasPrefix(c, root) {
+			errs = append(errs, fmt.Errorf("refusing to delete media path outside media dir: %q", p))
 			continue
 		}
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(c); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}

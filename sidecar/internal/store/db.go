@@ -30,6 +30,9 @@ var migrationFS fs.FS = embeddedMigrations
 type DB struct {
 	W *sql.DB
 	R *sql.DB
+
+	// mediaDir is <dir of app.db>/media; media files outside it are never deleted.
+	mediaDir string
 }
 
 // Close closes both pools.
@@ -80,7 +83,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		r.Close()
 		return nil, err
 	}
-	d := &DB{W: w, R: r}
+	d := &DB{W: w, R: r, mediaDir: filepath.Join(filepath.Dir(path), "media")}
 	chmodDB(path)
 	return d, nil
 }

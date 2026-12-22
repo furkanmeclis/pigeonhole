@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"path/filepath"
 	"time"
 )
 
@@ -25,5 +24,3 @@ func newID() (string, error) {
 func ms(t time.Time) int64 { return t.UnixMilli() }
 
 func fromMS(v int64) time.Time { return time.UnixMilli(v) }
-
-func isAbs(p string) bool { return filepath.IsAbs(p) }

@@ -18,8 +18,14 @@ func (d *DB) GetSetting(ctx context.Context, key string) (value string, ok bool,
 	return value, true, nil
 }
 
+// reservedRetentionKey gates audit deletion (see audit_no_delete trigger); only Retain may write it.
+const reservedRetentionKey = "retention_running"
+
 // SetSetting upserts key=value.
 func (d *DB) SetSetting(ctx context.Context, key, value string) error {
+	if key == reservedRetentionKey {
+		return errors.New("store: setting " + reservedRetentionKey + " is reserved")
+	}
 	_, err := d.W.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err
 }

@@ -150,7 +150,8 @@ func TestRemoveMember_StillInOtherProjectKeepsData(t *testing.T) {
 	chat := "1@s.whatsapp.net"
 	db.AddMember(ctx, a.ID, Member{Kind: "contact", JID: chat})
 	db.AddMember(ctx, b.ID, Member{Kind: "contact", JID: chat})
-	f := filepath.Join(filepath.Dir(p), "keep.jpg")
+	f := filepath.Join(filepath.Dir(p), "media", "keep.jpg")
+	os.MkdirAll(filepath.Dir(f), 0o700)
 	os.WriteFile(f, []byte("abc"), 0o600)
 	mediaMsg(t, db, chat, "m1", f, time.Now())
 	orphaned, err := db.RemoveMember(ctx, a.ID, chat)

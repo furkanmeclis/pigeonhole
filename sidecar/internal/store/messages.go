@@ -62,12 +62,12 @@ func (d *DB) upsertMessage(ctx context.Context, x execer, ev model.Event) error 
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(chat_jid,id) DO UPDATE SET
 		  sender_jid=excluded.sender_jid, from_me=excluded.from_me, ts=excluded.ts, type=excluded.type,
-		  text=CASE WHEN messages.revoked=1 THEN '' ELSE excluded.text END,
+		  text=CASE WHEN messages.revoked=1 THEN '' WHEN messages.edited=1 AND excluded.edited=0 THEN messages.text ELSE excluded.text END,
 		  quoted_id=excluded.quoted_id, quoted_text=excluded.quoted_text, quoted_sender=excluded.quoted_sender,
 		  reaction_target=excluded.reaction_target, reaction_emoji=excluded.reaction_emoji,
 		  edited=MAX(messages.edited,excluded.edited), revoked=MAX(messages.revoked,excluded.revoked),
 		  media_kind=excluded.media_kind, media_mime=excluded.media_mime, media_size=excluded.media_size,
-		  media_caption=CASE WHEN messages.revoked=1 THEN '' ELSE excluded.media_caption END,
+		  media_caption=CASE WHEN messages.revoked=1 THEN '' WHEN messages.edited=1 AND excluded.edited=0 THEN messages.media_caption ELSE excluded.media_caption END,
 		  media_path=CASE WHEN messages.revoked=1 THEN '' WHEN excluded.media_path!='' THEN excluded.media_path ELSE messages.media_path END`,
 		ev.ID, ev.Chat, ev.Sender, b2i(ev.FromMe), ms(ev.TS), ev.Type, ev.Text, q.ID, q.Text, q.Sender,
 		r.TargetID, r.Emoji, b2i(ev.Edited), b2i(ev.Revoked), m.Kind, m.Mime, m.Size, m.Caption, m.Path)
@@ -115,7 +115,7 @@ func (d *DB) saveMutation(ctx context.Context, ev model.Event) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return removeFiles(files)
+	return d.removeFiles(files)
 }
 
 // History returns up to limit messages of chat strictly older than before (zero = no bound),
@@ -180,7 +180,7 @@ func (d *DB) daysSetting(ctx context.Context, key string, def int) int {
 		return def
 	}
 	n, err := strconv.Atoi(v)
-	if err != nil || n <= 0 {
+	if err != nil || n <= 0 || n > 36500 {
 		return def
 	}
 	return n
@@ -221,5 +221,5 @@ func (d *DB) Retain(ctx context.Context, now time.Time) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return removeFiles(files)
+	return d.removeFiles(files)
 }

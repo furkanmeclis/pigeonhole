@@ -77,7 +77,8 @@ func TestSaveMessage_EditUpdatesTarget(t *testing.T) {
 func TestSaveMessage_RevokeClearsText(t *testing.T) {
 	db, p := openTemp(t)
 	now := time.Now()
-	f := filepath.Join(filepath.Dir(p), "r.jpg")
+	f := filepath.Join(filepath.Dir(p), "media", "r.jpg")
+	os.MkdirAll(filepath.Dir(f), 0o700)
 	os.WriteFile(f, []byte("x"), 0o600)
 	db.SaveMessage(ctx, model.Event{ID: "m1", Chat: chat, Sender: chat, TS: now, Type: "image", Text: "secret",
 		Media: &model.Media{Kind: "image", Caption: "secret cap", Path: f}})
@@ -129,7 +130,8 @@ func TestHistory_BeforeAndLimit(t *testing.T) {
 func TestRetain_30d90d(t *testing.T) {
 	db, p := openTemp(t)
 	now := time.Now()
-	f := filepath.Join(filepath.Dir(p), "old.jpg")
+	f := filepath.Join(filepath.Dir(p), "media", "old.jpg")
+	os.MkdirAll(filepath.Dir(f), 0o700)
 	os.WriteFile(f, []byte("x"), 0o600)
 	db.SaveMessage(ctx, model.Event{ID: "old", Chat: chat, TS: now.Add(-31 * 24 * time.Hour), Type: "image", Media: &model.Media{Kind: "image", Path: f}})
 	db.SaveMessage(ctx, text("new", now.Add(-29*24*time.Hour), "keep"))
