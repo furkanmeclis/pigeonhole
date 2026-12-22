@@ -129,6 +129,9 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
             </Text>
             {/* Named by the OS from the connection; still only a hint, not a guarantee. */}
             <Text>{processText(request.process, t)}</Text>
+            <Text type="supporting" color="secondary">
+              {t("connect.request.processHint")}
+            </Text>
           </VStack>
           {request.kind !== "device" && (
             <VStack gap={1}>

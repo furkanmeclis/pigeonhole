@@ -399,9 +399,17 @@
         "device": "Local app via the stdio bridge. There is no code to compare: approve only if you just started it."
       },
       "requestedBy": "Requested by",
-      "process": "Process: {{path}} ({{signer}})",
-      "signedBy": "signed by {{signer}}",
-      "unsigned": "unsigned",
+      "process": "Process: {{path}} ({{trust}})",
+      "trust": {
+        "developerId": "Developer ID verified by Apple: {{signer}}, team {{team}}",
+        "appleSystem": "part of macOS",
+        "systemTool": "macOS system tool: can be driven by any script",
+        "untrusted": "signature not verified by Apple",
+        "unsigned": "unsigned",
+        "unknown": "signature could not be checked"
+      },
+      "genericTool": "runs any script it is given",
+      "processHint": "This only names the program that asked. It is not a reason to approve: any program you run can ask, and a trusted app can be driven by another one.",
       "unknownProcess": "Unknown process"
     }
   }

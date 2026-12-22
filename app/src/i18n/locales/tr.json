@@ -399,9 +399,17 @@
         "device": "stdio köprüsü üzerinden yerel uygulama. Karşılaştırılacak kod yok: yalnızca onu az önce siz başlattıysanız onaylayın."
       },
       "requestedBy": "İsteyen",
-      "process": "İşlem: {{path}} ({{signer}})",
-      "signedBy": "{{signer}} tarafından imzalı",
-      "unsigned": "imzasız",
+      "process": "İşlem: {{path}} ({{trust}})",
+      "trust": {
+        "developerId": "Apple tarafından doğrulanmış Developer ID: {{signer}}, ekip {{team}}",
+        "appleSystem": "macOS'un parçası",
+        "systemTool": "macOS sistem aracı: herhangi bir betik tarafından çalıştırılabilir",
+        "untrusted": "imza Apple tarafından doğrulanmadı",
+        "unsigned": "imzasız",
+        "unknown": "imza denetlenemedi"
+      },
+      "genericTool": "kendisine verilen her betiği çalıştırır",
+      "processHint": "Bu yalnızca isteği gönderen programı gösterir, onay için bir gerekçe değildir: çalıştırdığın her program istekte bulunabilir ve güvenilir bir uygulama başka bir program tarafından yönetilebilir.",
       "unknownProcess": "Bilinmeyen işlem"
     }
   }

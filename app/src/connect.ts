@@ -155,13 +155,36 @@ export function clientSetup(kind: ClientKind, mcpUrl: string, bridgePath: string
   }
 }
 
+const TRUST_KEYS = {
+  developer_id: "connect.request.trust.developerId",
+  apple_system: "connect.request.trust.appleSystem",
+  untrusted_signature: "connect.request.trust.untrusted",
+  unsigned: "connect.request.trust.unsigned",
+  unknown: "connect.request.trust.unknown",
+} as const;
+
 /**
- * "Process: /Applications/Claude.app (signed by Developer ID Application: …)". Untrusted
- * display text: the OS names the program, but any program the user runs can ask.
+ * How the requesting program is signed, in words. Never advice: an Apple-signed shell or
+ * interpreter (curl, osascript, python3…) says "macOS system tool: can be driven by any
+ * script", and a Developer ID is named only when the sidecar verified it against Apple.
+ */
+export function trustText(p: RequestProcess, t: TFunction): string {
+  if (p.trust === "apple_system" && p.generic_tool) return t("connect.request.trust.systemTool");
+  let base: string;
+  if (p.trust === "developer_id") {
+    base = p.signer && p.team_id ? t("connect.request.trust.developerId", { signer: p.signer, team: p.team_id }) : t("connect.request.trust.untrusted");
+  } else {
+    base = t(TRUST_KEYS[p.trust] ?? TRUST_KEYS.unknown);
+  }
+  return p.generic_tool ? `${base} · ${t("connect.request.genericTool")}` : base;
+}
+
+/**
+ * "Process: /Applications/Claude.app/Contents/MacOS/Claude (Developer ID verified by Apple: …)".
+ * Always the executable path. Untrusted display text: the OS names the program, but any
+ * program the user runs can ask.
  */
 export function processText(p: RequestProcess | null | undefined, t: TFunction): string {
-  if (!p || (!p.path && !p.app)) return t("connect.request.unknownProcess");
-  const where = p.app || p.path || "";
-  const who = p.signed && p.signer ? t("connect.request.signedBy", { signer: p.signer }) : t("connect.request.unsigned");
-  return t("connect.request.process", { path: where, signer: who });
+  if (!p || !p.path) return t("connect.request.unknownProcess");
+  return t("connect.request.process", { path: p.path, trust: trustText(p, t) });
 }

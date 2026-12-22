@@ -156,13 +156,37 @@ describe("suggestName", () => {
 
 describe("processText", () => {
   const t = ((k: string, o?: Record<string, string>) => (o ? `${k}:${JSON.stringify(o)}` : k)) as unknown as Parameters<typeof processText>[1];
-  it("names the app and signer, or says unsigned/unknown", () => {
+  const claude = "/Applications/Claude.app/Contents/MacOS/Claude";
+  it("is unknown without a path", () => {
     expect(processText(null, t)).toBe("connect.request.unknownProcess");
-    expect(processText({ signed: false }, t)).toBe("connect.request.unknownProcess");
-    expect(processText({ path: "/Applications/Claude.app/Contents/MacOS/Claude", app: "/Applications/Claude.app", signer: "Developer ID Application: X (T)", signed: true }, t)).toBe(
-      'connect.request.process:{"path":"/Applications/Claude.app","signer":"connect.request.signedBy:{\\"signer\\":\\"Developer ID Application: X (T)\\"}"}',
-    );
-    // A signer without a valid signature is not claimed.
-    expect(processText({ path: "/tmp/x", signer: "Forged", signed: false }, t)).toContain("connect.request.unsigned");
+    expect(processText({ trust: "unknown" }, t)).toBe("connect.request.unknownProcess");
+    expect(processText({ app: "/Applications/Claude.app", trust: "developer_id" }, t)).toBe("connect.request.unknownProcess");
+  });
+  it("always shows the executable path, not only the bundle", () => {
+    const s = processText({ path: claude, app: "/Applications/Claude.app", trust: "developer_id", signer: "Developer ID Application: X (T)", team_id: "T" }, t);
+    expect(s).toContain(`"path":"${claude}"`);
+    expect(s).toContain("connect.request.trust.developerId");
+    expect(s).toContain("Developer ID Application: X (T)");
+  });
+  it("names a signer only for a verified Developer ID", () => {
+    for (const trust of ["untrusted_signature", "unsigned", "unknown", "apple_system"] as const) {
+      const s = processText({ path: "/tmp/x", trust, signer: "Developer ID Application: Forged (F)", team_id: "F" }, t);
+      expect(s).not.toContain("Forged");
+      expect(s).not.toContain("developerId");
+    }
+    // developer_id without a team is not claimed either.
+    expect(processText({ path: "/tmp/x", trust: "developer_id", signer: "S" }, t)).toContain("connect.request.trust.untrusted");
+  });
+  it("labels Apple-signed shells and interpreters as system tools", () => {
+    for (const path of ["/usr/bin/curl", "/usr/bin/osascript", "/usr/bin/python3", "/bin/zsh"]) {
+      const s = processText({ path, trust: "apple_system", generic_tool: true }, t);
+      expect(s).toContain("connect.request.trust.systemTool");
+      expect(s).toContain(path);
+    }
+    expect(processText({ path: "/usr/bin/shasum", trust: "apple_system" }, t)).toContain("connect.request.trust.appleSystem");
+    // A non-Apple interpreter keeps its trust label and says it runs any script.
+    const brew = processText({ path: "/opt/homebrew/bin/python3.13", trust: "untrusted_signature", generic_tool: true }, t);
+    expect(brew).toContain("connect.request.trust.untrusted");
+    expect(brew).toContain("connect.request.genericTool");
   });
 });

@@ -97,16 +97,22 @@ export type ConnectRequest = {
   process: RequestProcess | null;
 };
 
+/** How the peer's code signature is anchored (sidecar peerproc.Trust). */
+export type ProcessTrust = "developer_id" | "apple_system" | "untrusted_signature" | "unsigned" | "unknown";
+
 export type RequestProcess = {
   pid?: number;
+  /** Executable path; always shown. */
   path?: string;
   /** Enclosing .app bundle, e.g. /Applications/Claude.app. */
   app?: string;
-  /** Signing certificate summary, e.g. "Developer ID Application: Anthropic PBC (…)". */
+  trust: ProcessTrust;
+  /** Leaf certificate summary; set only for developer_id. */
   signer?: string;
+  /** Verified team; set only for developer_id. */
   team_id?: string;
-  identifier?: string;
-  signed: boolean;
+  /** A shell, interpreter or network tool: runs whatever script it is given. */
+  generic_tool?: boolean;
 };
 
 export type AuditEntry = {
