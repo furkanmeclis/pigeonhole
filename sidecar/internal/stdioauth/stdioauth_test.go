@@ -3,6 +3,7 @@ package stdioauth
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,14 +27,15 @@ var ctx = context.Background()
 const svc = "app.pigeonhole.test.stdioauth"
 
 type env struct {
-	t       *testing.T
-	db      *store.DB
-	b       *oauth.Broker
-	srv     *httptest.Server
-	kc      *keychain.Memory
-	project string
-	mu      sync.Mutex
-	out     bytes.Buffer
+	t         *testing.T
+	db        *store.DB
+	b         *oauth.Broker
+	srv       *httptest.Server
+	kc        *keychain.Memory
+	project   string
+	mu        sync.Mutex
+	out       bytes.Buffer
+	refreshes atomic.Int32
 }
 
 func newEnv(t *testing.T) *env {
@@ -48,7 +51,16 @@ func newEnv(t *testing.T) *env {
 	b := oauth.New(oauth.Deps{Store: db, Log: zerolog.Nop()})
 	mux := http.NewServeMux()
 	b.Routes(mux)
-	e := &env{t: t, db: db, b: b, srv: httptest.NewServer(mux), kc: &keychain.Memory{}, project: pr.ID}
+	e := &env{t: t, db: db, b: b, kc: &keychain.Memory{}, project: pr.ID}
+	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == oauth.PathToken {
+			_ = r.ParseForm()
+			if r.PostForm.Get("grant_type") == "refresh_token" {
+				e.refreshes.Add(1)
+			}
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(e.srv.Close)
 	return e
 }
@@ -58,6 +70,18 @@ func (e *env) said() string                { e.mu.Lock(); defer e.mu.Unlock(); r
 
 func (e *env) cfg() Config {
 	return Config{Base: e.srv.URL, Keychain: e.kc, Service: svc, ClientName: "Claude Desktop", Out: e, Poll: 20 * time.Millisecond}
+}
+
+var acct = keychain.ClientAccount("Claude Desktop")
+
+func (e *env) storedRefresh() string {
+	raw, err := e.kc.Get(svc, acct)
+	if err != nil {
+		return ""
+	}
+	var st stored
+	_ = json.Unmarshal([]byte(raw), &st)
+	return st.RefreshToken
 }
 
 // decide answers the next pending request (approve or deny) once it appears.
@@ -105,9 +129,12 @@ func TestDeviceFlowThenKeychain(t *testing.T) {
 	if !strings.Contains(e.said(), "Pigeonhole") {
 		t.Fatalf("no approval prompt: %q", e.said())
 	}
-	acc, rt, err := e.kc.Get(svc)
-	if err != nil || acc != ag.ID || !strings.HasPrefix(rt, "phr_") {
-		t.Fatalf("keychain %q %q %v", acc, rt, err)
+	raw, err := e.kc.Get(svc, acct)
+	var st stored
+	_ = json.Unmarshal([]byte(raw), &st)
+	rt := st.RefreshToken
+	if err != nil || st.AgentID != ag.ID || !strings.HasPrefix(rt, "phr_") {
+		t.Fatalf("keychain %+v %v", st, err)
 	}
 	// A second start uses the stored refresh token: no new request, rotated token stored.
 	s2, err := Start(ctx, e.cfg())
@@ -121,7 +148,7 @@ func TestDeviceFlowThenKeychain(t *testing.T) {
 	if tok2 == "" || tok2 == tok {
 		t.Fatalf("second token %q", tok2)
 	}
-	if _, rt2, _ := e.kc.Get(svc); rt2 == rt {
+	if rt2 := e.storedRefresh(); rt2 == rt {
 		t.Fatal("refresh token not rotated in keychain")
 	}
 }
@@ -150,7 +177,7 @@ func TestDenied(t *testing.T) {
 	if _, err := Start(ctx, e.cfg()); !errors.Is(err, ErrDenied) {
 		t.Fatalf("want ErrDenied, got %v", err)
 	}
-	if _, _, err := e.kc.Get(svc); !errors.Is(err, keychain.ErrNotFound) {
+	if _, err := e.kc.Get(svc, acct); !errors.Is(err, keychain.ErrNotFound) {
 		t.Fatal("keychain written on deny")
 	}
 }
@@ -174,10 +201,144 @@ func TestRevokedRefreshFallsBackToDeviceFlow(t *testing.T) {
 	if ag2.ID == ag.ID {
 		t.Fatal("same agent")
 	}
-	if acc, _, _ := e.kc.Get(svc); acc != ag2.ID {
-		t.Fatalf("keychain account %q", acc)
+	raw, _ := e.kc.Get(svc, acct)
+	var st stored
+	_ = json.Unmarshal([]byte(raw), &st)
+	if st.AgentID != ag2.ID {
+		t.Fatalf("keychain agent %q", st.AgentID)
 	}
 	if _, err := s.Token(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Concurrent requests near expiry share one refresh, and the Keychain keeps the new token.
+func TestConcurrentRefreshIsSingleFlight(t *testing.T) {
+	e := newEnv(t)
+	e.decide(true)
+	var mu sync.Mutex
+	now := time.Now()
+	c := e.cfg()
+	c.Clock = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	s, err := Start(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	now = now.Add(oauth.AccessTTL)
+	mu.Unlock()
+	before := e.refreshes.Load()
+	var wg sync.WaitGroup
+	toks := make([]string, 16)
+	errs := make([]error, 16)
+	for i := range toks {
+		wg.Add(1)
+		go func(i int) { defer wg.Done(); toks[i], errs[i] = s.Token(ctx) }(i)
+	}
+	wg.Wait()
+	for i := range toks {
+		if errs[i] != nil || toks[i] != toks[0] {
+			t.Fatalf("caller %d: %q %v", i, toks[i], errs[i])
+		}
+	}
+	if n := e.refreshes.Load() - before; n != 1 {
+		t.Fatalf("refresh calls: %d", n)
+	}
+	s.mu.Lock()
+	cur := s.refresh
+	s.mu.Unlock()
+	if got := e.storedRefresh(); got == "" || got != cur {
+		t.Fatalf("keychain lost the new token: %q vs %q", got, cur)
+	}
+}
+
+// A failed refresh deletes the Keychain item only if it still holds the failed token.
+func TestFailedRefreshKeepsNewerStoredToken(t *testing.T) {
+	e := newEnv(t)
+	e.decide(true)
+	s, err := Start(ctx, e.cfg())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(stored{AgentID: "x", RefreshToken: "phr_newer"})
+	_ = e.kc.Set(svc, acct, string(b))
+	s.dropIfStored("phr_older")
+	if e.storedRefresh() != "phr_newer" {
+		t.Fatal("newer token deleted")
+	}
+	s.dropIfStored("phr_newer")
+	if e.storedRefresh() != "" {
+		t.Fatal("failed token kept")
+	}
+}
+
+// Two stdio clients keep separate connections.
+func TestTwoClientsSeparateTokens(t *testing.T) {
+	e := newEnv(t)
+	e.decide(true)
+	a, err := Start(ctx, e.cfg())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.decide(true)
+	c2 := e.cfg()
+	c2.ClientName = "Other App"
+	b, err := Start(ctx, c2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.agentID == b.agentID {
+		t.Fatal("clients share an agent")
+	}
+	ra, _ := e.kc.Get(svc, acct)
+	rb, _ := e.kc.Get(svc, keychain.ClientAccount("Other App"))
+	if ra == "" || rb == "" || ra == rb {
+		t.Fatalf("items %q %q", ra, rb)
+	}
+	// Restarting the first client reuses its own connection.
+	a2, err := Start(ctx, e.cfg())
+	if err != nil || a2.agentID != a.agentID {
+		t.Fatalf("restart: %v %q vs %q", err, a2.agentID, a.agentID)
+	}
+}
+
+// A restart while the owner has not answered resumes the same request.
+func TestPendingDeviceRequestResumes(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	c := e.cfg()
+	c.PendingDir = dir
+	cctx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { _, err := Start(cctx, c); done <- err }()
+	for i := 0; i < 200 && len(e.b.Pending()) == 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	first := e.b.Pending()
+	cancel() // the client gives up (e.g. initialize timeout) before approval
+	<-done
+	files, _ := filepath.Glob(filepath.Join(dir, "device-*.json"))
+	if len(files) != 1 {
+		t.Fatalf("pending files %v", files)
+	}
+	if fi, _ := os.Stat(files[0]); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode())
+	}
+	e.decide(true)
+	s, err := Start(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 1 || len(e.b.Pending()) != 0 {
+		t.Fatalf("pending before %d after %d", len(first), len(e.b.Pending()))
+	}
+	if !strings.Contains(e.said(), "Still waiting") {
+		t.Fatalf("no resume: %q", e.said())
+	}
+	if _, err := s.Token(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(dir, "device-*.json")); len(files) != 0 {
+		t.Fatalf("pending file left: %v", files)
 	}
 }

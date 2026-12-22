@@ -27,24 +27,37 @@ func TestSystem_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = kc.Delete(svc) })
-	if _, _, err := kc.Get(svc); !errors.Is(err, ErrNotFound) {
+	a1, a2 := ClientAccount("Claude Desktop"), ClientAccount("Other App")
+	t.Cleanup(func() { _ = kc.Delete(svc, a1); _ = kc.Delete(svc, a2) })
+	if _, err := kc.Get(svc, a1); !errors.Is(err, ErrNotFound) {
 		t.Skipf("keychain not usable here: %v", err)
 	}
-	if err := kc.Set(svc, "agent-1", "phr_first"); err != nil {
+	if err := kc.Set(svc, a1, "phr_first"); err != nil {
 		t.Skipf("keychain not writable here: %v", err)
 	}
-	if err := kc.Set(svc, "agent-2", "phr_second"); err != nil {
+	if err := kc.Set(svc, a2, "phr_other"); err != nil {
 		t.Fatal(err)
 	}
-	acc, sec, err := kc.Get(svc)
-	if err != nil || acc != "agent-2" || sec != "phr_second" {
-		t.Fatalf("get: %q %q %v", acc, sec, err)
-	}
-	if err := kc.Delete(svc); err != nil {
+	// Update in place.
+	if err := kc.Set(svc, a1, "phr_second"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := kc.Get(svc); !errors.Is(err, ErrNotFound) {
+	if sec, err := kc.Get(svc, a1); err != nil || sec != "phr_second" {
+		t.Fatalf("get a1: %q %v", sec, err)
+	}
+	if sec, err := kc.Get(svc, a2); err != nil || sec != "phr_other" {
+		t.Fatalf("get a2: %q %v", sec, err)
+	}
+	if err := kc.Delete(svc, a1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kc.Get(svc, a1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after delete: %v", err)
+	}
+	if _, err := kc.Get(svc, a2); err != nil {
+		t.Fatalf("delete touched the other account: %v", err)
+	}
+	if err := kc.Delete(svc, a1); err != nil {
+		t.Fatalf("delete missing: %v", err)
 	}
 }

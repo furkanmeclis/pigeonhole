@@ -4,12 +4,19 @@ package keychain
 
 import (
 	"errors"
+	"strings"
 	"sync"
 )
 
-// Service is the Keychain service of the stdio bridge's refresh token; the account is the
-// agent id.
+// Service is the Keychain service of the stdio bridge's connections. Each client has its own
+// item: the account is ClientAccount(client name).
 const Service = "app.pigeonhole.desktop.agent"
+
+// ClientAccount is the Keychain account of one stdio client: "client:" + its name, lowercased
+// with whitespace collapsed, so two clients never share (or overwrite) a connection.
+func ClientAccount(clientName string) string {
+	return "client:" + strings.ToLower(strings.Join(strings.Fields(clientName), " "))
+}
 
 // ErrNotFound means the service has no item.
 var ErrNotFound = errors.New("keychain: item not found")
@@ -17,45 +24,45 @@ var ErrNotFound = errors.New("keychain: item not found")
 // ErrUnsupported means this platform has no Keychain.
 var ErrUnsupported = errors.New("keychain: not supported on this platform")
 
-// Store holds one secret per service.
+// Store holds one secret per (service, account).
 type Store interface {
-	// Get returns the account and secret of the service's item (ErrNotFound if none).
-	Get(service string) (account, secret string, err error)
-	// Set replaces every item of the service with (account, secret).
+	// Get returns the secret of (service, account) (ErrNotFound if none).
+	Get(service, account string) (string, error)
+	// Set creates or replaces the secret of (service, account); other accounts are untouched.
 	Set(service, account, secret string) error
-	// Delete removes every item of the service (no error if there is none).
-	Delete(service string) error
+	// Delete removes (service, account) (no error if there is none).
+	Delete(service, account string) error
 }
 
 // Memory is an in-process Store (tests, and PIGEONHOLE_DEV_NO_KEYCHAIN=1).
 type Memory struct {
 	mu    sync.Mutex
-	items map[string][2]string
+	items map[[2]string]string
 }
 
-func (m *Memory) Get(service string) (string, string, error) {
+func (m *Memory) Get(service, account string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	it, ok := m.items[service]
+	v, ok := m.items[[2]string{service, account}]
 	if !ok {
-		return "", "", ErrNotFound
+		return "", ErrNotFound
 	}
-	return it[0], it[1], nil
+	return v, nil
 }
 
 func (m *Memory) Set(service, account, secret string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.items == nil {
-		m.items = map[string][2]string{}
+		m.items = map[[2]string]string{}
 	}
-	m.items[service] = [2]string{account, secret}
+	m.items[[2]string{service, account}] = secret
 	return nil
 }
 
-func (m *Memory) Delete(service string) error {
+func (m *Memory) Delete(service, account string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.items, service)
+	delete(m.items, [2]string{service, account})
 	return nil
 }

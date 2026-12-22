@@ -144,6 +144,8 @@ func mcpStdio(ctx context.Context, args []string) int {
 		src, err := stdioauth.Start(ctx, stdioauth.Config{
 			Base: fmt.Sprintf("http://127.0.0.1:%d", rt.MCPPort), Keychain: kc, Service: keychain.Service,
 			ClientName: *clientName, Out: os.Stderr,
+			// A restart before the owner answers resumes the same request (0600 file).
+			PendingDir: home,
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
