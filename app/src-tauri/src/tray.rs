@@ -4,9 +4,9 @@
 //! While an agent waits for approval the icon carries a dot, the menu and tooltip say so, and
 //! each new request posts one macOS notification (clicking it opens the panel).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -25,6 +25,9 @@ const ID_OPEN: &str = "open";
 const ID_QUIT: &str = "quit";
 const ID_RETRY: &str = "retry";
 const ID_REVIEW: &str = "review";
+/// At most one notification per client name in this window: a local process that keeps asking
+/// cannot flood Notification Center (the panel and the icon dot still show every request).
+const NOTIFY_EVERY: Duration = Duration::from_secs(30);
 /// Longest client name shown in native UI (the sidecar already clips at 64).
 const MAX_CLIENT: usize = 40;
 
@@ -235,6 +238,17 @@ fn new_requests<'a>(m: &'a TrayModel, seen: &mut HashSet<String>) -> Vec<&'a Pen
         .collect()
 }
 
+/// Whether a notification for `client` may be posted at `now`; records it if so.
+fn may_notify(last: &mut HashMap<String, Instant>, client: &str, now: Instant) -> bool {
+    last.retain(|_, t| now.duration_since(*t) < NOTIFY_EVERY);
+    let key = clean_client(client).to_lowercase();
+    if last.contains_key(&key) {
+        return false;
+    }
+    last.insert(key, now);
+    true
+}
+
 fn notify(app: &AppHandle, m: &TrayModel, r: &PendingRequest) {
     use tauri_plugin_notification::NotificationExt;
     let body = m.t().connect_body.replace("{code}", &clean_client(&r.code));
@@ -280,10 +294,11 @@ pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
     tauri::async_runtime::spawn(async move {
         let mut last = Some(state);
         let mut seen = HashSet::new();
+        let mut notified = HashMap::new();
         loop {
             shared.dirty.notified().await;
             if let Some(tray) = app.tray_by_id(TRAY_ID) {
-                match render(&app, &tray, &shared, &mut last, &mut seen) {
+                match render(&app, &tray, &shared, &mut last, &mut seen, &mut notified) {
                     Ok(()) => log::debug!("tray rendered"),
                     Err(e) => log::error!("tray render failed: {e}"),
                 }
@@ -300,6 +315,7 @@ fn render(
     shared: &Shared,
     last: &mut Option<(IconState, bool)>,
     seen: &mut HashSet<String>,
+    notified: &mut HashMap<String, Instant>,
 ) -> tauri::Result<()> {
     let snap = shared.tray_snapshot(); // lock released here, before any tauri call
     let (menu, state, status) = (
@@ -309,8 +325,11 @@ fn render(
     );
     tray.set_menu(Some(menu))?;
     tray.set_tooltip(Some(tooltip(&snap)))?;
+    let now = Instant::now();
     for r in new_requests(&snap, seen) {
-        notify(app, &snap, r);
+        if may_notify(notified, &r.client_name, now) {
+            notify(app, &snap, r);
+        }
     }
     if *last != Some(state) {
         tray.set_icon_templated(Some(icon(state.0, state.1)?))?;
@@ -450,6 +469,25 @@ mod tests {
         m.pending.push(req("r3", "x"));
         m.sidecar_ready = false;
         assert!(!m.attention());
+    }
+
+    #[test]
+    fn notifications_rate_limited_per_client() {
+        let mut last = HashMap::new();
+        let t0 = Instant::now();
+        assert!(may_notify(&mut last, "Claude Code", t0));
+        assert!(!may_notify(
+            &mut last,
+            "claude code",
+            t0 + Duration::from_secs(5)
+        ));
+        assert!(may_notify(&mut last, "Codex", t0 + Duration::from_secs(5)));
+        assert!(!may_notify(
+            &mut last,
+            "Claude Code",
+            t0 + Duration::from_secs(29)
+        ));
+        assert!(may_notify(&mut last, "Claude Code", t0 + NOTIFY_EVERY));
     }
 
     #[test]
