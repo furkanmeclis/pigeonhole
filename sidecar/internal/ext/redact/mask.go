@@ -131,12 +131,13 @@ func foldDigit(r rune) rune {
 // scanIBANs finds IBANs in folded text.
 func scanIBANs(f []rune) []span {
 	var out []span
+	pos := make([]int, 0, 34)
 	for i := 0; i+3 < len(f); i++ {
 		if !(isLetter(f[i]) && isLetter(f[i+1]) && isD(f[i+2]) && isD(f[i+3])) {
 			continue
 		}
 		// collect up to 34 alphanumerics, allowing separator runs between them
-		pos := make([]int, 0, 34)
+		pos = pos[:0]
 		j := i
 		for j < len(f) && len(pos) < 34 {
 			if isAlnum(f[j]) {
@@ -264,7 +265,8 @@ func (c Config) scanRuns(f []rune, blocked []bool) []span {
 }
 
 // bestWindow checks every group-aligned window of a run; it returns the token of the longest
-// valid one ("" if none). A run that is a single group is only checked as a whole.
+// valid one ("" if none). A run that is a single group is only checked as a whole. Windows
+// are grown leftwards from each end group so the Luhn sum is updated per digit.
 func (c Config) bestWindow(d []byte, cum []int, plus bool) string {
 	best, tok := 0, ""
 	try := func(l int, t string) {
@@ -272,24 +274,41 @@ func (c Config) bestWindow(d []byte, cum []int, plus bool) string {
 			best, tok = l, t
 		}
 	}
+	tckn, card, phone := c.has(CatTCKN), c.has(CatCard), c.has(CatPhone)
 	groups := len(cum) - 1
-	for a := 0; a < groups; a++ {
-		for b := a; b < groups; b++ {
-			w := d[cum[a]:cum[b+1]]
-			l := len(w)
-			if l > 19 {
+	for b := groups - 1; b >= 0; b-- {
+		end := cum[b+1]
+		luhn, double := 0, false
+		next := end // digits from next to end are already summed
+		for a := b; a >= 0; a-- {
+			lo := cum[a]
+			if end-lo > 19 {
 				break
 			}
+			for k := next - 1; k >= lo; k-- {
+				v := int(d[k] - '0')
+				if double {
+					v *= 2
+					if v > 9 {
+						v -= 9
+					}
+				}
+				luhn += v
+				double = !double
+			}
+			next = lo
+			w := d[lo:end]
+			l := len(w)
 			if l < 8 {
 				continue
 			}
-			if c.has(CatTCKN) && l == 11 && validTCKN(w) {
+			if tckn && l == 11 && validTCKN(w) {
 				try(l, TokTCKN)
 			}
-			if c.has(CatCard) && l >= 13 && validLuhn(w) {
+			if card && l >= 13 && w[0] != '0' && luhn%10 == 0 {
 				try(l, TokCard)
 			}
-			if c.has(CatPhone) && phoneShape(w, plus && a == 0) {
+			if phone && phoneShape(w, plus && a == 0) {
 				try(l, TokPhone)
 			}
 		}
