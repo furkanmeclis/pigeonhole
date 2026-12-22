@@ -1,0 +1,280 @@
+// Package monitor implements the monitor hub: agents open a monitor on a
+// project and long-poll for new events of that project.
+package monitor
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"sort"
+	"sync"
+	"time"
+
+	"wagate/internal/model"
+)
+
+const (
+	DefaultWait = 25 * time.Second
+	MaxWait     = 55 * time.Second
+	IdleTimeout = 10 * time.Minute
+	BufferSize  = 500
+	MaxPerAgent = 20
+)
+
+var (
+	ErrNotFound = errors.New("monitor not found")
+	ErrClosed   = errors.New("monitor closed")
+	ErrBusy     = errors.New("monitor already has a pending wait")
+)
+
+// Batch is the result of a Wait: buffered events plus how many older events
+// were dropped on buffer overflow since the previous Wait.
+type Batch struct {
+	Events  []model.Event
+	Dropped int
+}
+
+// Info describes one open monitor.
+type Info struct {
+	ID, AgentID, ProjectID string
+	OpenedAt, LastActive   time.Time
+	Buffered               int
+}
+
+type mon struct {
+	id, agent, project string
+	seq                uint64
+	opened, last       time.Time
+	buf                []model.Event
+	dropped            int
+	waiting            bool
+	closed             bool
+	notify             chan struct{} // cap 1, signalled on publish
+	done               chan struct{} // closed on Close
+}
+
+// Hub is safe for concurrent use. No goroutine is spawned per Wait.
+type Hub struct {
+	clock func() time.Time
+	mu    sync.Mutex
+	mons  map[string]*mon
+	seq   uint64
+}
+
+// New returns a Hub; a nil clock means time.Now.
+func New(clock func() time.Time) *Hub {
+	if clock == nil {
+		clock = time.Now
+	}
+	return &Hub{clock: clock, mons: map[string]*mon{}}
+}
+
+func newID() string {
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return "mon_" + hex.EncodeToString(b)
+}
+
+// Open creates a monitor. An agent may hold at most MaxPerAgent monitors; when
+// exceeded, that agent's least-recently-used monitor is closed (its waiter, if
+// any, gets ErrClosed).
+func (h *Hub) Open(agentID, projectID string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var mine []*mon
+	for _, m := range h.mons {
+		if m.agent == agentID {
+			mine = append(mine, m)
+		}
+	}
+	for len(mine) >= MaxPerAgent {
+		lru := 0
+		for i, m := range mine {
+			l := mine[lru]
+			if m.last.Before(l.last) || (m.last.Equal(l.last) && m.seq < l.seq) {
+				lru = i
+			}
+		}
+		h.closeLocked(mine[lru])
+		mine = append(mine[:lru], mine[lru+1:]...)
+	}
+	now := h.clock()
+	h.seq++
+	m := &mon{id: newID(), agent: agentID, project: projectID, seq: h.seq, opened: now, last: now,
+		notify: make(chan struct{}, 1), done: make(chan struct{})}
+	h.mons[m.id] = m
+	return m.id
+}
+
+// Publish delivers ev to every monitor whose project is in projectIDs. Never blocks.
+func (h *Hub) Publish(ev model.Event, projectIDs []string) {
+	if len(projectIDs) == 0 {
+		return
+	}
+	set := make(map[string]struct{}, len(projectIDs))
+	for _, p := range projectIDs {
+		set[p] = struct{}{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, m := range h.mons {
+		if _, ok := set[m.project]; !ok {
+			continue
+		}
+		if len(m.buf) >= BufferSize {
+			n := len(m.buf) - BufferSize + 1
+			m.buf = append(m.buf[:0], m.buf[n:]...)
+			m.dropped += n
+		}
+		m.buf = append(m.buf, ev)
+		select {
+		case m.notify <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func clampWait(d time.Duration) time.Duration {
+	if d <= 0 {
+		return DefaultWait
+	}
+	if d > MaxWait {
+		return MaxWait
+	}
+	return d
+}
+
+func (m *mon) drain() Batch {
+	b := Batch{Events: m.buf, Dropped: m.dropped}
+	m.buf, m.dropped = nil, 0
+	return b
+}
+
+// Wait returns buffered events immediately, else blocks until an event, the
+// (clamped) timeout (empty Batch, nil error), ctx done (ctx.Err()) or monitor
+// close (ErrClosed). Monitors owned by another agent look like ErrNotFound.
+// Only one Wait per monitor may be pending; another returns ErrBusy.
+func (h *Hub) Wait(ctx context.Context, agentID, monitorID string, timeout time.Duration) (Batch, error) {
+	h.mu.Lock()
+	m, ok := h.mons[monitorID]
+	if !ok || m.agent != agentID {
+		h.mu.Unlock()
+		return Batch{}, ErrNotFound
+	}
+	if m.waiting {
+		h.mu.Unlock()
+		return Batch{}, ErrBusy
+	}
+	m.last = h.clock()
+	if len(m.buf) > 0 || m.dropped > 0 {
+		b := m.drain()
+		h.mu.Unlock()
+		return b, nil
+	}
+	m.waiting = true
+	select { // clear stale signal
+	case <-m.notify:
+	default:
+	}
+	h.mu.Unlock()
+
+	timer := time.NewTimer(clampWait(timeout))
+	defer timer.Stop()
+	var werr error
+wait:
+	for {
+		select {
+		case <-m.notify:
+			h.mu.Lock()
+			has := len(m.buf) > 0 || m.dropped > 0
+			h.mu.Unlock()
+			if has {
+				break wait
+			}
+		case <-timer.C:
+			break wait
+		case <-ctx.Done():
+			werr = ctx.Err()
+			break wait
+		case <-m.done:
+			break wait
+		}
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m.waiting = false
+	if m.closed {
+		return Batch{}, ErrClosed
+	}
+	m.last = h.clock()
+	if werr != nil {
+		return Batch{}, werr
+	}
+	return m.drain(), nil
+}
+
+func (h *Hub) closeLocked(m *mon) {
+	if m.closed {
+		return
+	}
+	m.closed = true
+	close(m.done)
+	delete(h.mons, m.id)
+}
+
+func (h *Hub) closeWhere(pred func(*mon) bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, m := range h.mons {
+		if pred(m) {
+			h.closeLocked(m)
+		}
+	}
+}
+
+// Close closes one monitor, waking its waiter with ErrClosed.
+func (h *Hub) Close(monitorID string) {
+	h.closeWhere(func(m *mon) bool { return m.id == monitorID })
+}
+
+// CloseAgent closes all monitors of an agent.
+func (h *Hub) CloseAgent(agentID string) {
+	h.closeWhere(func(m *mon) bool { return m.agent == agentID })
+}
+
+// CloseProject closes all monitors on a project (e.g. membership changed).
+func (h *Hub) CloseProject(projectID string) {
+	h.closeWhere(func(m *mon) bool { return m.project == projectID })
+}
+
+// Sweep closes monitors idle for IdleTimeout or longer (per the injected clock).
+// A monitor with a Wait pending is never idle.
+func (h *Hub) Sweep() {
+	now := h.clock()
+	h.closeWhere(func(m *mon) bool { return !m.waiting && now.Sub(m.last) >= IdleTimeout })
+}
+
+// Active lists open monitors sorted by OpenedAt (then creation order).
+func (h *Hub) Active() []Info {
+	h.mu.Lock()
+	ms := make([]*mon, 0, len(h.mons))
+	for _, m := range h.mons {
+		ms = append(ms, m)
+	}
+	sort.Slice(ms, func(i, j int) bool {
+		if !ms[i].opened.Equal(ms[j].opened) {
+			return ms[i].opened.Before(ms[j].opened)
+		}
+		return ms[i].seq < ms[j].seq
+	})
+	out := make([]Info, len(ms))
+	for i, m := range ms {
+		out[i] = Info{m.id, m.agent, m.project, m.opened, m.last, len(m.buf)}
+	}
+	h.mu.Unlock()
+	return out
+}
