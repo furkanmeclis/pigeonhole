@@ -632,3 +632,19 @@ func extFor(mimeType, kind string) string {
 	}
 	return ".bin"
 }
+
+// Paired reports whether a device session is stored (a previous QR pairing that was not
+// logged out), so Start can connect without a new QR code.
+func (c *Client) Paired() bool {
+	cli := c.current()
+	return cli != nil && cli.Store != nil && cli.Store.ID != nil && !cli.Store.Deleted
+}
+
+// OwnPhone returns the user's own phone number (digits, no "+") of the paired device, or ""
+// when unpaired. For the local UI only.
+func (c *Client) OwnPhone() string {
+	if !c.Paired() {
+		return ""
+	}
+	return c.current().Store.ID.User
+}

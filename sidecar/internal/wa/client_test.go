@@ -101,3 +101,23 @@ func TestOpen_CreatesPrivateStore(t *testing.T) {
 		t.Fatalf("pn=%v err=%v", pn, err)
 	}
 }
+
+func TestOwnPhone_UnpairedEmpty(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(context.Background(), filepath.Join(dir, "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	c, err := Open(context.Background(), filepath.Join(dir, "wa.db"), db, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if p := c.OwnPhone(); p != "" {
+		t.Fatalf("unpaired OwnPhone=%q", p)
+	}
+	if c.Paired() {
+		t.Fatal("unpaired client reports Paired")
+	}
+}

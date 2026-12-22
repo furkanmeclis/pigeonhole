@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -33,6 +34,9 @@ type DB struct {
 
 	// mediaDir is <dir of app.db>/media; media files outside it are never deleted.
 	mediaDir string
+
+	hookMu     sync.Mutex
+	auditHooks []func(Entry)
 }
 
 // Close closes both pools.

@@ -1,0 +1,543 @@
+package control
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rs/zerolog"
+	"go.mau.fi/whatsmeow/types"
+
+	"wagate/internal/gate"
+	"wagate/internal/limits"
+	"wagate/internal/monitor"
+	"wagate/internal/store"
+	"wagate/internal/wa"
+)
+
+const testToken = "0123456789abcdef0123456789abcdef-control"
+
+type fakeWA struct {
+	mu      sync.Mutex
+	state   wa.State
+	qr      chan string
+	cbs     []func(wa.State)
+	groups  []wa.GroupInfo
+	numbers map[string]types.JID
+	starts  int
+	logouts int
+	phone   string
+}
+
+func newFakeWA() *fakeWA {
+	return &fakeWA{qr: make(chan string, 1), numbers: map[string]types.JID{}}
+}
+
+func (f *fakeWA) Start(context.Context) error {
+	f.mu.Lock()
+	f.starts++
+	f.mu.Unlock()
+	f.set(wa.Connecting)
+	return nil
+}
+func (f *fakeWA) State() wa.State {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.state
+}
+func (f *fakeWA) QR() <-chan string { return f.qr }
+func (f *fakeWA) Logout(context.Context) error {
+	f.mu.Lock()
+	f.logouts++
+	f.mu.Unlock()
+	f.set(wa.LoggedOut)
+	return nil
+}
+func (f *fakeWA) Groups(context.Context) ([]wa.GroupInfo, error) { return f.groups, nil }
+func (f *fakeWA) CheckNumber(_ context.Context, e164 string) (types.JID, error) {
+	j, ok := f.numbers[e164]
+	if !ok {
+		return types.JID{}, wa.ErrNotOnWhatsApp
+	}
+	return j, nil
+}
+func (f *fakeWA) OnState(fn func(wa.State)) {
+	f.mu.Lock()
+	f.cbs = append(f.cbs, fn)
+	f.mu.Unlock()
+}
+func (f *fakeWA) OwnPhone() string { return f.phone }
+func (f *fakeWA) set(s wa.State) {
+	f.mu.Lock()
+	f.state = s
+	cbs := append(([]func(wa.State))(nil), f.cbs...)
+	f.mu.Unlock()
+	for _, cb := range cbs {
+		cb(s)
+	}
+}
+
+type apiEnv struct {
+	t   *testing.T
+	db  *store.DB
+	wa  *fakeWA
+	g   *gate.Gate
+	hub *monitor.Hub
+	lim *limits.Limiter
+	api *API
+	srv *httptest.Server
+}
+
+func newAPIEnv(t *testing.T) *apiEnv {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	e := &apiEnv{t: t, db: db, wa: newFakeWA(), hub: monitor.New(nil), lim: limits.New(limits.DefaultConfig(), nil)}
+	e.g = gate.New(db.MembershipIndex, gate.StoreResolver(db.PNForLID))
+	if err := e.g.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.api = New(Deps{
+		Store: db, WA: e.wa, Gate: e.g, Hub: e.hub, Limiter: e.lim,
+		Dropped: func() uint64 { return 7 }, Token: testToken, Version: "test",
+		Log: zerolog.Nop(), Heartbeat: 50 * time.Millisecond, MonitorPoll: 20 * time.Millisecond,
+	})
+	t.Cleanup(e.api.Close)
+	e.srv = httptest.NewServer(e.api)
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+func (e *apiEnv) req(method, path string, body any, hdr map[string]string) (int, []byte) {
+	e.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	r, err := http.NewRequest(method, e.srv.URL+path, rd)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	r.Header.Set("X-Control-Token", testToken)
+	for k, v := range hdr {
+		if k == "Host" {
+			r.Host = v
+			continue
+		}
+		if v == "" {
+			r.Header.Del(k)
+			continue
+		}
+		r.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+func (e *apiEnv) ok(method, path string, body, out any) {
+	e.t.Helper()
+	code, b := e.req(method, path, body, nil)
+	if code/100 != 2 {
+		e.t.Fatalf("%s %s: %d %s", method, path, code, b)
+	}
+	if out != nil {
+		if err := json.Unmarshal(b, out); err != nil {
+			e.t.Fatalf("%s %s: decode %v: %s", method, path, err, b)
+		}
+	}
+}
+
+func (e *apiEnv) lastAudit(action string) store.Entry {
+	e.t.Helper()
+	es, err := e.db.ListAudit(context.Background(), store.AuditFilter{Action: action, Limit: 1})
+	if err != nil || len(es) == 0 {
+		e.t.Fatalf("no audit for %q (err=%v)", action, err)
+	}
+	return es[0]
+}
+
+func TestAPI_TokenRequired(t *testing.T) {
+	e := newAPIEnv(t)
+	for _, tok := range []string{"", "wrong", testToken + "x"} {
+		code, b := e.req("GET", "/api/status", nil, map[string]string{"X-Control-Token": tok})
+		if code != http.StatusUnauthorized || !strings.Contains(string(b), `"error"`) {
+			t.Fatalf("token %q: %d %s", tok, code, b)
+		}
+	}
+	var st map[string]any
+	e.ok("GET", "/api/status", nil, &st)
+	if st["state"] != "disconnected" || st["version"] != "test" || st["dropped"].(float64) != 7 || st["kill"] != false || st["risk_ack"] != false {
+		t.Fatalf("status %v", st)
+	}
+}
+
+func TestAPI_HostHeaderRebindingRejected(t *testing.T) {
+	e := newAPIEnv(t)
+	port := e.srv.Listener.Addr().(*net.TCPAddr).Port
+	for _, h := range []string{"evil.example:" + strconv.Itoa(port), "127.0.0.1:1", "localhost"} {
+		code, _ := e.req("GET", "/api/status", nil, map[string]string{"Host": h})
+		if code != http.StatusForbidden {
+			t.Fatalf("host %q: %d", h, code)
+		}
+	}
+	code, _ := e.req("GET", "/api/status", nil, map[string]string{"Host": "localhost:" + strconv.Itoa(port)})
+	if code != http.StatusOK {
+		t.Fatalf("localhost:port: %d", code)
+	}
+}
+
+func TestAPI_OriginRejected(t *testing.T) {
+	e := newAPIEnv(t)
+	code, _ := e.req("GET", "/api/status", nil, map[string]string{"Origin": "https://evil.example"})
+	if code != http.StatusForbidden {
+		t.Fatalf("evil origin: %d", code)
+	}
+	for _, o := range []string{"tauri://localhost", "http://tauri.localhost", "http://localhost:1420"} {
+		code, _ := e.req("GET", "/api/status", nil, map[string]string{"Origin": o})
+		if code != http.StatusOK {
+			t.Fatalf("origin %q: %d", o, code)
+		}
+	}
+	// CORS preflight from an allowed origin succeeds without a token.
+	code, _ = e.req("OPTIONS", "/api/status", nil, map[string]string{"Origin": "tauri://localhost", "X-Control-Token": "", "Access-Control-Request-Method": "GET"})
+	if code != http.StatusNoContent {
+		t.Fatalf("preflight: %d", code)
+	}
+}
+
+func TestAPI_RemoveMemberClosesMonitorsAndReloadsGate(t *testing.T) {
+	e := newAPIEnv(t)
+	ctx := context.Background()
+	chat := types.NewJID("905321111111", types.DefaultUserServer)
+	e.wa.numbers["+905321111111"] = chat
+	var p struct{ ID string }
+	e.ok("POST", "/api/projects", map[string]any{"name": "Alpha", "color": "#f00", "notes": "n"}, &p)
+	e.ok("POST", "/api/projects/"+p.ID+"/members", map[string]any{"kind": "contact", "phone": "+905321111111", "name": "Ali"}, nil)
+	if got := e.g.Projects(ctx, chat); len(got) != 1 || got[0] != p.ID {
+		t.Fatalf("gate after add: %v", got)
+	}
+	ms, _ := e.db.ListMembers(ctx, p.ID)
+	if len(ms) != 1 || ms[0].JID != chat.String() || ms[0].DisplayName != "Ali" || ms[0].PN != "+905321111111" {
+		t.Fatalf("members %+v", ms)
+	}
+	mid := e.hub.Open("agent1", p.ID)
+	var res struct {
+		OrphanedDeleted bool `json:"orphaned_deleted"`
+	}
+	e.ok("DELETE", "/api/projects/"+p.ID+"/members/"+chat.String(), nil, &res)
+	if !res.OrphanedDeleted {
+		t.Fatal("want orphaned_deleted")
+	}
+	if got := e.g.Projects(ctx, chat); len(got) != 0 {
+		t.Fatalf("gate not reloaded: %v", got)
+	}
+	for _, m := range e.hub.Active() {
+		if m.ID == mid {
+			t.Fatal("monitor still open")
+		}
+	}
+	if a := e.lastAudit("member.remove"); a.Actor != "kullanıcı" || a.Result != "ok" {
+		t.Fatalf("audit %+v", a)
+	}
+	// unknown number and group not joined are rejected
+	if code, _ := e.req("POST", "/api/projects/"+p.ID+"/members", map[string]any{"kind": "contact", "phone": "+900"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("unknown number: %d", code)
+	}
+	if code, _ := e.req("POST", "/api/projects/"+p.ID+"/members", map[string]any{"kind": "group", "jid": "1203@g.us"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("unjoined group: %d", code)
+	}
+	e.wa.groups = []wa.GroupInfo{{JID: "1203@g.us", Name: "Team", Participants: 3}}
+	e.ok("POST", "/api/projects/"+p.ID+"/members", map[string]any{"kind": "group", "jid": "1203@g.us"}, nil)
+	var ps []struct {
+		ID       string
+		Archived bool
+		Members  []struct {
+			JID         string `json:"jid"`
+			DisplayName string `json:"display_name"`
+		}
+	}
+	e.ok("GET", "/api/projects", nil, &ps)
+	if len(ps) != 1 || len(ps[0].Members) != 1 || ps[0].Members[0].DisplayName != "Team" {
+		t.Fatalf("projects %+v", ps)
+	}
+}
+
+func TestAPI_ArchiveClosesMonitors(t *testing.T) {
+	e := newAPIEnv(t)
+	var p struct{ ID string }
+	e.ok("POST", "/api/projects", map[string]any{"name": "A"}, &p)
+	e.hub.Open("a", p.ID)
+	e.ok("POST", "/api/projects/"+p.ID+"/archive", nil, nil)
+	if len(e.hub.Active()) != 0 {
+		t.Fatal("monitor still open after archive")
+	}
+	e.ok("POST", "/api/projects/"+p.ID+"/unarchive", nil, nil)
+	ps, _ := e.db.ListProjects(context.Background(), false)
+	if len(ps) != 1 {
+		t.Fatalf("unarchive: %+v", ps)
+	}
+	if code, _ := e.req("POST", "/api/projects/nope/archive", nil, nil); code != http.StatusNotFound {
+		t.Fatalf("missing project: %d", code)
+	}
+}
+
+func TestAPI_KillSwitchAudited(t *testing.T) {
+	e := newAPIEnv(t)
+	e.ok("POST", "/api/kill", map[string]any{"on": true}, nil)
+	if !e.lim.Killed() {
+		t.Fatal("limiter not killed")
+	}
+	if v, _, _ := e.db.GetSetting(context.Background(), "kill_switch"); v != "1" {
+		t.Fatalf("kill_switch setting %q", v)
+	}
+	a := e.lastAudit("kill_switch")
+	if a.Actor != "kullanıcı" || a.Detail != "on" {
+		t.Fatalf("audit %+v", a)
+	}
+	var st map[string]any
+	e.ok("GET", "/api/status", nil, &st)
+	if st["kill"] != true {
+		t.Fatalf("status %v", st)
+	}
+	e.ok("POST", "/api/kill", map[string]any{"on": false}, nil)
+	if e.lim.Killed() {
+		t.Fatal("still killed")
+	}
+	if code, _ := e.req("POST", "/api/kill", map[string]any{}, nil); code != http.StatusBadRequest {
+		t.Fatalf("missing on: %d", code)
+	}
+}
+
+func TestAPI_CreateAgentReturnsTokenOnce(t *testing.T) {
+	e := newAPIEnv(t)
+	var p struct{ ID string }
+	e.ok("POST", "/api/projects", map[string]any{"name": "A"}, &p)
+	var cr struct {
+		Agent struct {
+			ID         string   `json:"id"`
+			Name       string   `json:"name"`
+			ProjectIDs []string `json:"project_ids"`
+			CanWrite   bool     `json:"can_write"`
+		} `json:"agent"`
+		Token string `json:"token"`
+	}
+	e.ok("POST", "/api/agents", map[string]any{"name": "claude", "project_ids": []string{p.ID}, "can_write": true}, &cr)
+	if !strings.HasPrefix(cr.Token, "wag_") || cr.Agent.ID == "" || !cr.Agent.CanWrite || len(cr.Agent.ProjectIDs) != 1 {
+		t.Fatalf("create %+v", cr)
+	}
+	if _, err := e.db.AgentByToken(context.Background(), cr.Token); err != nil {
+		t.Fatal(err)
+	}
+	_, b := e.req("GET", "/api/agents", nil, nil)
+	if strings.Contains(string(b), cr.Token) || strings.Contains(string(b), "token") {
+		t.Fatalf("list leaks token: %s", b)
+	}
+	if !strings.Contains(string(b), cr.Agent.ID) {
+		t.Fatalf("list misses agent: %s", b)
+	}
+	if a := e.lastAudit("agent.create"); strings.Contains(a.Detail, cr.Token) || a.Actor != "kullanıcı" {
+		t.Fatalf("audit %+v", a)
+	}
+	for _, bad := range []map[string]any{{"name": "", "project_ids": []string{p.ID}}, {"name": "x", "project_ids": []string{"nope"}}} {
+		if code, _ := e.req("POST", "/api/agents", bad, nil); code != http.StatusBadRequest {
+			t.Fatalf("bad agent %v: %d", bad, code)
+		}
+	}
+}
+
+func TestAPI_RevokeClosesMonitors(t *testing.T) {
+	e := newAPIEnv(t)
+	ctx := context.Background()
+	p, _ := e.db.CreateProject(ctx, "A", "")
+	ag, tok, _ := e.db.CreateAgent(ctx, "x", false, []string{p.ID})
+	e.hub.Open(ag.ID, p.ID)
+	e.hub.Open("other", p.ID)
+	e.ok("POST", "/api/agents/"+ag.ID+"/revoke", nil, nil)
+	if _, err := e.db.AgentByToken(ctx, tok); err != store.ErrRevoked {
+		t.Fatalf("not revoked: %v", err)
+	}
+	act := e.hub.Active()
+	if len(act) != 1 || act[0].AgentID != "other" {
+		t.Fatalf("monitors %+v", act)
+	}
+	if code, _ := e.req("POST", "/api/agents/nope/revoke", nil, nil); code != http.StatusNotFound {
+		t.Fatalf("missing agent: %d", code)
+	}
+}
+
+func TestAPI_SettingsClamp(t *testing.T) {
+	e := newAPIEnv(t)
+	e.ok("PUT", "/api/settings", map[string]any{
+		"limits_agent_per_min": 0, "limits_agent_per_hour": 100000, "limits_chat_per_hour": 30,
+		"limits_account_per_day": -5, "retention_messages_days": 1000, "retention_audit_days": 1,
+	}, nil)
+	var s map[string]int
+	e.ok("GET", "/api/settings", nil, &s)
+	want := map[string]int{"limits_agent_per_min": 1, "limits_agent_per_hour": 120, "limits_chat_per_hour": 30,
+		"limits_account_per_day": 1, "retention_messages_days": 365, "retention_audit_days": 7}
+	for k, v := range want {
+		if s[k] != v {
+			t.Errorf("%s=%d want %d", k, s[k], v)
+		}
+	}
+	// applied live: chat limit 30 lets 30 sends through to one chat; account/day=1 blocks the 2nd
+	if err := e.lim.Allow("a", "c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.lim.Allow("b", "d"); err == nil {
+		t.Fatal("account_per_day=1 not applied")
+	}
+	if a := e.lastAudit("settings.update"); a.Actor != "kullanıcı" {
+		t.Fatalf("audit %+v", a)
+	}
+}
+
+func TestAPI_SettingsUnknownKey400(t *testing.T) {
+	e := newAPIEnv(t)
+	for _, body := range []map[string]any{{"mcp_port": 1}, {"kill_switch": 0}, {"limits_chat_per_hour": "x"}, {"limits_chat_per_hour": 5, "retention_running": 1}} {
+		if code, _ := e.req("PUT", "/api/settings", body, nil); code != http.StatusBadRequest {
+			t.Fatalf("%v: %d", body, code)
+		}
+	}
+	// nothing partially applied
+	if _, ok, _ := e.db.GetSetting(context.Background(), "limits_chat_per_hour"); ok {
+		t.Fatal("partial apply")
+	}
+}
+
+func TestAPI_EventsSSEReceivesAudit(t *testing.T) {
+	e := newAPIEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/events", nil)
+	r.Header.Set("X-Control-Token", testToken)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("content-type %q", ct)
+	}
+	lines := make(chan string, 100)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	// first event is the current state
+	waitFor(t, lines, "event: state")
+	e.ok("POST", "/api/kill", map[string]any{"on": true}, nil)
+	waitFor(t, lines, "event: audit")
+	if d := waitFor(t, lines, "data: "); !strings.Contains(d, "kill_switch") {
+		t.Fatalf("audit data %q", d)
+	}
+	e.wa.set(wa.WaitingQR)
+	waitFor(t, lines, "event: state")
+	if d := waitFor(t, lines, "data: "); !strings.Contains(d, "waiting_qr") {
+		t.Fatalf("state data %q", d)
+	}
+	e.hub.Open("a", "p")
+	waitFor(t, lines, "event: monitors")
+	waitFor(t, lines, ": heartbeat")
+}
+
+func TestAPI_QRStream(t *testing.T) {
+	e := newAPIEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/qr", nil)
+	r.Header.Set("X-Control-Token", testToken)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := make(chan string, 100)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	waitFor(t, lines, "event: state")
+	e.wa.qr <- "CODE1"
+	e.wa.set(wa.WaitingQR)
+	waitFor(t, lines, "event: qr")
+	if d := waitFor(t, lines, "data: "); !strings.Contains(d, "CODE1") {
+		t.Fatalf("qr data %q", d)
+	}
+	e.wa.set(wa.Connected)
+	for l := range lines { // stream must end after Connected
+		_ = l
+	}
+}
+
+func TestAPI_ConnectLogoutRiskAck(t *testing.T) {
+	e := newAPIEnv(t)
+	e.ok("POST", "/api/connect", nil, nil)
+	if e.wa.starts != 1 {
+		t.Fatalf("starts=%d", e.wa.starts)
+	}
+	e.ok("POST", "/api/connect", nil, nil) // already connecting: no second Start
+	if e.wa.starts != 1 {
+		t.Fatalf("starts=%d", e.wa.starts)
+	}
+	e.ok("POST", "/api/logout", nil, nil)
+	if e.wa.logouts != 1 {
+		t.Fatal("no logout")
+	}
+	e.ok("POST", "/api/risk-ack", nil, nil)
+	var st map[string]any
+	e.ok("GET", "/api/status", nil, &st)
+	if st["risk_ack"] != true {
+		t.Fatalf("status %v", st)
+	}
+	var au []map[string]any
+	e.ok("GET", "/api/audit?limit=2&actor=kullan%C4%B1c%C4%B1", nil, &au)
+	if len(au) != 2 || au[0]["action"] != "risk_ack" {
+		t.Fatalf("audit %v", au)
+	}
+}
+
+func waitFor(t *testing.T, lines <-chan string, prefix string) string {
+	t.Helper()
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				t.Fatalf("stream ended waiting for %q", prefix)
+			}
+			if strings.HasPrefix(l, prefix) {
+				return l
+			}
+		case <-timeout:
+			t.Fatalf("timeout waiting for %q", prefix)
+		}
+	}
+}

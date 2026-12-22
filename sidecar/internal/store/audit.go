@@ -29,9 +29,15 @@ func (d *DB) Audit(ctx context.Context, e Entry) error {
 	if e.TS.IsZero() {
 		e.TS = time.Now()
 	}
-	_, err := d.W.ExecContext(ctx, `INSERT INTO audit(ts,actor,action,target,result,detail) VALUES (?,?,?,?,?,?)`,
+	res, err := d.W.ExecContext(ctx, `INSERT INTO audit(ts,actor,action,target,result,detail) VALUES (?,?,?,?,?,?)`,
 		ms(e.TS), e.Actor, e.Action, e.Target, e.Result, e.Detail)
-	return err
+	if err != nil {
+		return err
+	}
+	e.ID, _ = res.LastInsertId()
+	e.TS = fromMS(ms(e.TS))
+	d.fireAudit(e)
+	return nil
 }
 
 // ListAudit returns entries newest first.

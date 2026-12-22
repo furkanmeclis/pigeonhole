@@ -1,0 +1,1123 @@
+// Package control is the local control surface for the WA Gate desktop UI: a JSON REST API
+// with SSE streams (api.go) and the stdio <-> HTTP bridge used by MCP clients that only speak
+// stdio (bridge.go).
+//
+// The control API is bound to 127.0.0.1 only, requires the per-launch X-Control-Token header
+// on every request, rejects foreign Host headers (DNS rebinding) and foreign Origins.
+package control
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog"
+	"go.mau.fi/whatsmeow/types"
+
+	"wagate/internal/limits"
+	"wagate/internal/monitor"
+	"wagate/internal/store"
+	"wagate/internal/wa"
+)
+
+// UserActor is the audit actor for every action taken through the control API.
+const UserActor = "kullanıcı"
+
+// WA is the subset of *wa.Client the control API uses.
+type WA interface {
+	Start(ctx context.Context) error
+	State() wa.State
+	QR() <-chan string
+	Logout(ctx context.Context) error
+	Groups(ctx context.Context) ([]wa.GroupInfo, error)
+	CheckNumber(ctx context.Context, e164 string) (types.JID, error)
+	// OnState callbacks run on whatsmeow's goroutine and must not block.
+	OnState(fn func(wa.State))
+	OwnPhone() string
+}
+
+// GateAPI is the subset of *gate.Gate the control API uses.
+type GateAPI interface {
+	Reload(ctx context.Context) error
+	HeldCount() int
+}
+
+// Deps are the API's collaborators.
+type Deps struct {
+	Store   *store.DB
+	WA      WA
+	Gate    GateAPI
+	Hub     *monitor.Hub
+	Limiter *limits.Limiter
+	// Dropped reports how many events the ingest pipeline discarded (nil = 0).
+	Dropped func() uint64
+	// Token is the control token; requests must carry it in X-Control-Token. Must be non-empty.
+	Token   string
+	Version string
+	Log     zerolog.Logger
+	// Ctx is the process lifetime context, handed to WA.Start. nil = Background.
+	Ctx context.Context
+	// Heartbeat is the SSE heartbeat interval (<= 0: 15s).
+	Heartbeat time.Duration
+	// MonitorPoll is how often /api/events checks the open monitor count (<= 0: 2s).
+	MonitorPoll time.Duration
+}
+
+// API is the control HTTP handler. Use New; call Close on shutdown.
+type API struct {
+	d   Deps
+	h   http.Handler
+	bus *bus // events for /api/events
+	qrb *bus // events for /api/qr
+
+	mu             sync.Mutex
+	connectedSince *time.Time
+	lastQR         string
+
+	stateCh chan wa.State
+	stop    chan struct{}
+	once    sync.Once
+	wg      sync.WaitGroup
+}
+
+// New builds the API and starts its fan-out goroutines (state, QR).
+func New(d Deps) *API {
+	if d.Ctx == nil {
+		d.Ctx = context.Background()
+	}
+	if d.Heartbeat <= 0 {
+		d.Heartbeat = 15 * time.Second
+	}
+	if d.MonitorPoll <= 0 {
+		d.MonitorPoll = 2 * time.Second
+	}
+	if d.Dropped == nil {
+		d.Dropped = func() uint64 { return 0 }
+	}
+	a := &API{d: d, bus: newBus(), qrb: newBus(), stateCh: make(chan wa.State, 64), stop: make(chan struct{})}
+	if d.WA.State() == wa.Connected {
+		now := time.Now()
+		a.connectedSince = &now
+	}
+	// Never block whatsmeow: hand the state to our own goroutine.
+	d.WA.OnState(func(s wa.State) {
+		select {
+		case a.stateCh <- s:
+		default:
+			a.d.Log.Warn().Msg("control: state channel full, dropping state event")
+		}
+	})
+	d.Store.OnAudit(func(e store.Entry) { a.bus.pub(sseMsg{"audit", auditJSON(e)}) })
+	a.wg.Add(2)
+	go a.stateLoop()
+	go a.qrLoop()
+
+	mux := http.NewServeMux()
+	a.routes(mux)
+	a.h = GuardHost(a.origin(a.auth(mux)))
+	return a
+}
+
+// Close stops the fan-out goroutines and ends every open SSE stream.
+func (a *API) Close() {
+	a.once.Do(func() {
+		close(a.stop)
+		a.bus.close()
+		a.qrb.close()
+	})
+	a.wg.Wait()
+}
+
+func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.h.ServeHTTP(w, r) }
+
+func (a *API) stateLoop() {
+	defer a.wg.Done()
+	for {
+		select {
+		case <-a.stop:
+			return
+		case s := <-a.stateCh:
+			a.mu.Lock()
+			switch s {
+			case wa.Connected:
+				if a.connectedSince == nil {
+					now := time.Now()
+					a.connectedSince = &now
+				}
+				a.lastQR = ""
+			case wa.WaitingQR:
+				a.connectedSince = nil
+			default:
+				a.connectedSince = nil
+				if s == wa.LoggedOut {
+					a.lastQR = ""
+				}
+			}
+			a.mu.Unlock()
+			m := sseMsg{"state", map[string]string{"state": s.String()}}
+			a.bus.pub(m)
+			a.qrb.pub(m)
+		}
+	}
+}
+
+func (a *API) qrLoop() {
+	defer a.wg.Done()
+	ch := a.d.WA.QR()
+	for {
+		select {
+		case <-a.stop:
+			return
+		case code, ok := <-ch:
+			if !ok {
+				return
+			}
+			a.mu.Lock()
+			a.lastQR = code
+			a.mu.Unlock()
+			a.qrb.pub(sseMsg{"qr", map[string]string{"code": code}})
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// middleware
+
+// GuardHost rejects requests whose Host header is not 127.0.0.1:<port> or localhost:<port>,
+// where <port> is the port the request actually arrived on (DNS-rebinding guard).
+func GuardHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		port := ""
+		if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+			if _, p, err := net.SplitHostPort(la.String()); err == nil {
+				port = p
+			}
+		}
+		h := strings.ToLower(r.Host)
+		if port == "" || (h != "127.0.0.1:"+port && h != "localhost:"+port) {
+			writeErr(w, http.StatusForbidden, "forbidden host")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// AllowedOrigins are the webview origins allowed to call the control API.
+var AllowedOrigins = map[string]bool{
+	"tauri://localhost":      true,
+	"http://tauri.localhost": true,
+	"http://localhost:1420":  true, // vite dev server
+}
+
+func (a *API) origin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := r.Header.Get("Origin")
+		if o == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if !AllowedOrigins[o] {
+			writeErr(w, http.StatusForbidden, "forbidden origin")
+			return
+		}
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", o)
+		h.Add("Vary", "Origin")
+		if r.Method == http.MethodOptions {
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
+			h.Set("Access-Control-Allow-Headers", "X-Control-Token, Content-Type")
+			h.Set("Access-Control-Max-Age", "600")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *API) auth(next http.Handler) http.Handler {
+	want := []byte(a.d.Token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := []byte(r.Header.Get("X-Control-Token"))
+		if len(want) == 0 || subtle.ConstantTimeCompare(got, want) != 1 {
+			writeErr(w, http.StatusUnauthorized, "invalid control token")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ---------------------------------------------------------------------------
+// helpers
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+const maxBody = 1 << 20
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return false
+	}
+	return true
+}
+
+func (a *API) audit(ctx context.Context, action, target, result, detail string) {
+	if err := a.d.Store.Audit(ctx, store.Entry{Actor: UserActor, Action: action, Target: target, Result: result, Detail: detail}); err != nil {
+		a.d.Log.Error().Err(err).Str("action", action).Msg("control: audit failed")
+	}
+}
+
+func (a *API) internal(w http.ResponseWriter, err error, what string) {
+	a.d.Log.Error().Err(err).Msg("control: " + what)
+	writeErr(w, http.StatusInternalServerError, what+" failed")
+}
+
+// membershipChanged reloads the gate and closes the project's monitors so agents re-open
+// them against the new membership.
+func (a *API) membershipChanged(ctx context.Context, projectID string) {
+	if err := a.d.Gate.Reload(ctx); err != nil {
+		a.d.Log.Error().Err(err).Msg("control: gate reload failed")
+	}
+	a.d.Hub.CloseProject(projectID)
+}
+
+func (a *API) routes(m *http.ServeMux) {
+	m.HandleFunc("GET /api/status", a.status)
+	m.HandleFunc("GET /api/qr", a.qr)
+	m.HandleFunc("POST /api/connect", a.connect)
+	m.HandleFunc("POST /api/logout", a.logout)
+	m.HandleFunc("GET /api/projects", a.listProjects)
+	m.HandleFunc("POST /api/projects", a.createProject)
+	m.HandleFunc("POST /api/projects/{id}/archive", a.archive(true))
+	m.HandleFunc("POST /api/projects/{id}/unarchive", a.archive(false))
+	m.HandleFunc("POST /api/projects/{id}/members", a.addMember)
+	m.HandleFunc("DELETE /api/projects/{id}/members/{jid}", a.removeMember)
+	m.HandleFunc("GET /api/groups", a.groups)
+	m.HandleFunc("POST /api/check-number", a.checkNumber)
+	m.HandleFunc("GET /api/agents", a.listAgents)
+	m.HandleFunc("POST /api/agents", a.createAgent)
+	m.HandleFunc("POST /api/agents/{id}/revoke", a.revokeAgent)
+	m.HandleFunc("GET /api/audit", a.listAudit)
+	m.HandleFunc("GET /api/monitors", a.monitors)
+	m.HandleFunc("GET /api/settings", a.getSettings)
+	m.HandleFunc("PUT /api/settings", a.putSettings)
+	m.HandleFunc("POST /api/kill", a.kill)
+	m.HandleFunc("GET /api/events", a.events)
+	m.HandleFunc("POST /api/risk-ack", a.riskAck)
+	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
+}
+
+// ---------------------------------------------------------------------------
+// status / connection
+
+func (a *API) status(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	since := a.connectedSince
+	a.mu.Unlock()
+	ack, _, err := a.d.Store.GetSetting(r.Context(), "risk_ack")
+	if err != nil {
+		a.internal(w, err, "status")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"state":           a.d.WA.State().String(),
+		"phone":           a.d.WA.OwnPhone(),
+		"connected_since": since,
+		"monitors":        len(a.d.Hub.Active()),
+		"held":            a.d.Gate.HeldCount(),
+		"dropped":         a.d.Dropped(),
+		"kill":            a.d.Limiter.Killed(),
+		"version":         a.d.Version,
+		"risk_ack":        ack != "",
+	})
+}
+
+func (a *API) connect(w http.ResponseWriter, r *http.Request) {
+	switch s := a.d.WA.State(); s {
+	case wa.Connected, wa.Connecting, wa.WaitingQR:
+		writeJSON(w, http.StatusOK, map[string]string{"state": s.String()})
+		return
+	}
+	if err := a.d.WA.Start(a.d.Ctx); err != nil {
+		a.audit(r.Context(), "connect", "", "error", err.Error())
+		writeErr(w, http.StatusBadGateway, "connect failed: "+err.Error())
+		return
+	}
+	a.audit(r.Context(), "connect", "", "ok", "")
+	writeJSON(w, http.StatusOK, map[string]string{"state": a.d.WA.State().String()})
+}
+
+func (a *API) logout(w http.ResponseWriter, r *http.Request) {
+	if err := a.d.WA.Logout(r.Context()); err != nil {
+		a.audit(r.Context(), "logout", "", "error", err.Error())
+		if errors.Is(err, wa.ErrNotConnected) {
+			writeErr(w, http.StatusConflict, "not connected")
+			return
+		}
+		writeErr(w, http.StatusBadGateway, "logout failed: "+err.Error())
+		return
+	}
+	a.audit(r.Context(), "logout", "", "ok", "")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *API) riskAck(w http.ResponseWriter, r *http.Request) {
+	ts := time.Now().UTC().Format(time.RFC3339)
+	if err := a.d.Store.SetSetting(r.Context(), "risk_ack", ts); err != nil {
+		a.internal(w, err, "risk ack")
+		return
+	}
+	a.audit(r.Context(), "risk_ack", "", "ok", ts)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *API) kill(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		On *bool `json:"on"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.On == nil {
+		writeErr(w, http.StatusBadRequest, "missing field: on")
+		return
+	}
+	v, detail := "0", "off"
+	if *in.On {
+		v, detail = "1", "on"
+	}
+	a.d.Limiter.SetKill(*in.On)
+	if err := a.d.Store.SetSetting(r.Context(), "kill_switch", v); err != nil {
+		a.audit(r.Context(), "kill_switch", "", "error", detail+" (not persisted)")
+		a.internal(w, err, "kill switch persist")
+		return
+	}
+	a.audit(r.Context(), "kill_switch", "", "ok", detail)
+	writeJSON(w, http.StatusOK, map[string]bool{"on": *in.On})
+}
+
+// ---------------------------------------------------------------------------
+// projects + members
+
+type memberJSON struct {
+	Kind        string    `json:"kind"`
+	JID         string    `json:"jid"`
+	PN          string    `json:"pn"`
+	DisplayName string    `json:"display_name"`
+	AddedAt     time.Time `json:"added_at"`
+}
+
+type projectJSON struct {
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	Color     string       `json:"color"`
+	Notes     string       `json:"notes"`
+	CreatedAt time.Time    `json:"created_at"`
+	Archived  bool         `json:"archived"`
+	Members   []memberJSON `json:"members"`
+}
+
+func (a *API) findProject(ctx context.Context, id string) (store.Project, error) {
+	ps, err := a.d.Store.ListProjects(ctx, true)
+	if err != nil {
+		return store.Project{}, err
+	}
+	for _, p := range ps {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return store.Project{}, store.ErrNotFound
+}
+
+func (a *API) listProjects(w http.ResponseWriter, r *http.Request) {
+	ps, err := a.d.Store.ListProjects(r.Context(), true)
+	if err != nil {
+		a.internal(w, err, "list projects")
+		return
+	}
+	out := make([]projectJSON, 0, len(ps))
+	for _, p := range ps {
+		ms, err := a.d.Store.ListMembers(r.Context(), p.ID)
+		if err != nil {
+			a.internal(w, err, "list members")
+			return
+		}
+		pj := projectJSON{ID: p.ID, Name: p.Name, Color: p.Color, Notes: p.Notes, CreatedAt: p.CreatedAt, Archived: p.Archived, Members: []memberJSON{}}
+		for _, m := range ms {
+			pj.Members = append(pj.Members, memberJSON(m))
+		}
+		out = append(out, pj)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name  string `json:"name"`
+		Color string `json:"color"`
+		Notes string `json:"notes"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 100 || len(in.Color) > 32 || len(in.Notes) > 4000 {
+		writeErr(w, http.StatusBadRequest, "name (1-100), color (<=32) and notes (<=4000) required/limited")
+		return
+	}
+	p, err := a.d.Store.CreateProject(r.Context(), in.Name, in.Color)
+	if err != nil {
+		a.internal(w, err, "create project")
+		return
+	}
+	if in.Notes != "" {
+		if err := a.d.Store.SetProjectNotes(r.Context(), p.ID, in.Notes); err != nil {
+			a.internal(w, err, "set project notes")
+			return
+		}
+		p.Notes = in.Notes
+	}
+	a.audit(r.Context(), "project.create", p.ID, "ok", "name="+p.Name)
+	writeJSON(w, http.StatusCreated, projectJSON{ID: p.ID, Name: p.Name, Color: p.Color, Notes: p.Notes, CreatedAt: p.CreatedAt, Members: []memberJSON{}})
+}
+
+func (a *API) archive(on bool) http.HandlerFunc {
+	action, fn := "project.unarchive", a.d.Store.UnarchiveProject
+	if on {
+		action, fn = "project.archive", a.d.Store.ArchiveProject
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if err := fn(r.Context(), id); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				writeErr(w, http.StatusNotFound, "project not found")
+				return
+			}
+			a.internal(w, err, action)
+			return
+		}
+		a.membershipChanged(r.Context(), id)
+		a.audit(r.Context(), action, id, "ok", "")
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}
+}
+
+func waErrStatus(err error) int {
+	switch {
+	case errors.Is(err, wa.ErrNotOnWhatsApp), errors.Is(err, wa.ErrBadNumber):
+		return http.StatusBadRequest
+	case errors.Is(err, wa.ErrNotConnected):
+		return http.StatusConflict
+	}
+	return http.StatusBadGateway
+}
+
+func (a *API) checkNumber(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	j, err := a.d.WA.CheckNumber(r.Context(), in.Phone)
+	if err != nil {
+		writeErr(w, waErrStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"jid": j.String(), "pn": "+" + j.User})
+}
+
+func (a *API) addMember(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	var in struct {
+		Kind  string `json:"kind"`
+		Phone string `json:"phone"`
+		JID   string `json:"jid"`
+		Name  string `json:"name"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if len(in.Name) > 200 {
+		writeErr(w, http.StatusBadRequest, "name too long")
+		return
+	}
+	if _, err := a.findProject(ctx, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "project not found")
+			return
+		}
+		a.internal(w, err, "find project")
+		return
+	}
+	var m store.Member
+	switch in.Kind {
+	case "contact":
+		j, err := a.d.WA.CheckNumber(ctx, in.Phone)
+		if err != nil {
+			writeErr(w, waErrStatus(err), err.Error())
+			return
+		}
+		m = store.Member{Kind: "contact", JID: j.ToNonAD().String(), PN: "+" + j.User, DisplayName: strings.TrimSpace(in.Name)}
+	case "group":
+		gj, err := types.ParseJID(strings.TrimSpace(in.JID))
+		if err != nil || gj.Server != types.GroupServer {
+			writeErr(w, http.StatusBadRequest, "jid must be a group JID")
+			return
+		}
+		gs, err := a.d.WA.Groups(ctx)
+		if err != nil {
+			writeErr(w, waErrStatus(err), err.Error())
+			return
+		}
+		found := false
+		for _, g := range gs {
+			if g.JID == gj.ToNonAD().String() {
+				found = true
+				m = store.Member{Kind: "group", JID: g.JID, DisplayName: g.Name}
+				if n := strings.TrimSpace(in.Name); n != "" {
+					m.DisplayName = n
+				}
+				break
+			}
+		}
+		if !found {
+			writeErr(w, http.StatusBadRequest, "not a member of that group")
+			return
+		}
+	default:
+		writeErr(w, http.StatusBadRequest, `kind must be "contact" or "group"`)
+		return
+	}
+	if err := a.d.Store.AddMember(ctx, id, m); err != nil {
+		a.internal(w, err, "add member")
+		return
+	}
+	a.membershipChanged(ctx, id)
+	a.audit(ctx, "member.add", m.JID, "ok", "project="+id+" kind="+m.Kind)
+	writeJSON(w, http.StatusCreated, memberJSON{Kind: m.Kind, JID: m.JID, PN: m.PN, DisplayName: m.DisplayName, AddedAt: time.Now()})
+}
+
+func (a *API) removeMember(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, jid := r.PathValue("id"), r.PathValue("jid")
+	ms, err := a.d.Store.ListMembers(ctx, id)
+	if err != nil {
+		a.internal(w, err, "list members")
+		return
+	}
+	found := false
+	for _, m := range ms {
+		found = found || m.JID == jid
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "member not found")
+		return
+	}
+	orphaned, err := a.d.Store.RemoveMember(ctx, id, jid)
+	if err != nil && !orphaned {
+		a.internal(w, err, "remove member")
+		return
+	}
+	a.membershipChanged(ctx, id)
+	detail := fmt.Sprintf("project=%s orphaned_deleted=%t", id, orphaned)
+	if err != nil { // rows deleted, some media files could not be removed
+		a.d.Log.Warn().Err(err).Msg("control: media cleanup incomplete")
+		detail += " media_cleanup=incomplete"
+	}
+	a.audit(ctx, "member.remove", jid, "ok", detail)
+	writeJSON(w, http.StatusOK, map[string]bool{"orphaned_deleted": orphaned})
+}
+
+func (a *API) groups(w http.ResponseWriter, r *http.Request) {
+	gs, err := a.d.WA.Groups(r.Context())
+	if err != nil {
+		writeErr(w, waErrStatus(err), err.Error())
+		return
+	}
+	if gs == nil {
+		gs = []wa.GroupInfo{}
+	}
+	writeJSON(w, http.StatusOK, gs)
+}
+
+// ---------------------------------------------------------------------------
+// agents
+
+type agentJSON struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	CanWrite   bool       `json:"can_write"`
+	CreatedAt  time.Time  `json:"created_at"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+	ProjectIDs []string   `json:"project_ids"`
+}
+
+func toAgentJSON(ag store.Agent) agentJSON {
+	pids := ag.ProjectIDs
+	if pids == nil {
+		pids = []string{}
+	}
+	return agentJSON{ag.ID, ag.Name, ag.CanWrite, ag.CreatedAt, ag.RevokedAt, pids}
+}
+
+func (a *API) listAgents(w http.ResponseWriter, r *http.Request) {
+	as, err := a.d.Store.ListAgents(r.Context())
+	if err != nil {
+		a.internal(w, err, "list agents")
+		return
+	}
+	out := make([]agentJSON, 0, len(as))
+	for _, ag := range as {
+		out = append(out, toAgentJSON(ag))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var in struct {
+		Name       string   `json:"name"`
+		ProjectIDs []string `json:"project_ids"`
+		CanWrite   bool     `json:"can_write"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 64 {
+		writeErr(w, http.StatusBadRequest, "name (1-64 chars) required")
+		return
+	}
+	if len(in.ProjectIDs) == 0 {
+		writeErr(w, http.StatusBadRequest, "at least one project required")
+		return
+	}
+	active, err := a.d.Store.ListProjects(ctx, false)
+	if err != nil {
+		a.internal(w, err, "list projects")
+		return
+	}
+	ok := map[string]bool{}
+	for _, p := range active {
+		ok[p.ID] = true
+	}
+	for _, p := range in.ProjectIDs {
+		if !ok[p] {
+			writeErr(w, http.StatusBadRequest, "unknown or archived project: "+p)
+			return
+		}
+	}
+	ag, tok, err := a.d.Store.CreateAgent(ctx, in.Name, in.CanWrite, in.ProjectIDs)
+	if err != nil {
+		a.internal(w, err, "create agent")
+		return
+	}
+	a.audit(ctx, "agent.create", ag.ID, "ok", fmt.Sprintf("name=%s can_write=%t projects=%s", ag.Name, ag.CanWrite, strings.Join(ag.ProjectIDs, ",")))
+	// The plain token is returned here and only here; the DB keeps its SHA-256.
+	writeJSON(w, http.StatusCreated, map[string]any{"agent": toAgentJSON(ag), "token": tok})
+}
+
+func (a *API) revokeAgent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := a.d.Store.RevokeAgent(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "agent not found")
+			return
+		}
+		a.internal(w, err, "revoke agent")
+		return
+	}
+	a.d.Hub.CloseAgent(id)
+	a.audit(r.Context(), "agent.revoke", id, "ok", "")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ---------------------------------------------------------------------------
+// audit, monitors
+
+type auditEntryJSON struct {
+	ID     int64     `json:"id"`
+	TS     time.Time `json:"ts"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Target string    `json:"target"`
+	Result string    `json:"result"`
+	Detail string    `json:"detail"`
+}
+
+func auditJSON(e store.Entry) auditEntryJSON { return auditEntryJSON(e) }
+
+func (a *API) listAudit(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := store.AuditFilter{Actor: q.Get("actor"), Action: q.Get("action")}
+	if s := q.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 {
+			writeErr(w, http.StatusBadRequest, "limit must be a positive integer")
+			return
+		}
+		f.Limit = n
+	}
+	if s := q.Get("before"); s != "" {
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			f.Before = t
+		} else if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			f.Before = time.UnixMilli(n)
+		} else {
+			writeErr(w, http.StatusBadRequest, "before must be RFC 3339 or unix milliseconds")
+			return
+		}
+	}
+	es, err := a.d.Store.ListAudit(r.Context(), f)
+	if err != nil {
+		a.internal(w, err, "list audit")
+		return
+	}
+	out := make([]auditEntryJSON, 0, len(es))
+	for _, e := range es {
+		out = append(out, auditJSON(e))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type monitorJSON struct {
+	ID         string    `json:"id"`
+	AgentID    string    `json:"agent_id"`
+	ProjectID  string    `json:"project_id"`
+	OpenedAt   time.Time `json:"opened_at"`
+	LastActive time.Time `json:"last_active"`
+	Buffered   int       `json:"buffered"`
+}
+
+func (a *API) monitors(w http.ResponseWriter, r *http.Request) {
+	act := a.d.Hub.Active()
+	out := make([]monitorJSON, 0, len(act))
+	for _, m := range act {
+		out = append(out, monitorJSON(m))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---------------------------------------------------------------------------
+// settings
+
+type intSetting struct {
+	key      string
+	def      int
+	min, max int
+}
+
+// LimitKeys are the limiter settings; each is clamped to [1, 2×default] so limits can be
+// tuned but never effectively disabled.
+var LimitKeys = func() []intSetting {
+	d := limits.DefaultConfig()
+	mk := func(k string, def int) intSetting { return intSetting{k, def, 1, 2 * def} }
+	return []intSetting{
+		mk("limits_agent_per_min", d.AgentPerMin),
+		mk("limits_agent_per_hour", d.AgentPerHour),
+		mk("limits_chat_per_hour", d.ChatPerHour),
+		mk("limits_account_per_day", d.AccountPerDay),
+	}
+}()
+
+var retentionKeys = []intSetting{
+	{"retention_messages_days", 30, 1, 365},
+	{"retention_audit_days", 90, 7, 365},
+}
+
+func allSettings() []intSetting {
+	return append(append([]intSetting(nil), LimitKeys...), retentionKeys...)
+}
+
+func clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func readInt(ctx context.Context, db *store.DB, s intSetting) int {
+	v, ok, err := db.GetSetting(ctx, s.key)
+	if err != nil || !ok {
+		return s.def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return s.def
+	}
+	return clamp(n, s.min, s.max)
+}
+
+// LoadLimits reads the limiter caps from settings (missing/invalid = default, clamped).
+func LoadLimits(ctx context.Context, db *store.DB) limits.Config {
+	v := make([]int, len(LimitKeys))
+	for i, s := range LimitKeys {
+		v[i] = readInt(ctx, db, s)
+	}
+	return limits.Config{AgentPerMin: v[0], AgentPerHour: v[1], ChatPerHour: v[2], AccountPerDay: v[3]}
+}
+
+func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
+	out := map[string]int{}
+	for _, s := range allSettings() {
+		out[s.key] = readInt(r.Context(), a.d.Store, s)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var in map[string]json.RawMessage
+	if !decode(w, r, &in) {
+		return
+	}
+	if len(in) == 0 {
+		writeErr(w, http.StatusBadRequest, "no settings given")
+		return
+	}
+	known := map[string]intSetting{}
+	for _, s := range allSettings() {
+		known[s.key] = s
+	}
+	vals := map[string]int{}
+	for k, raw := range in { // validate everything before writing anything
+		s, ok := known[k]
+		if !ok {
+			writeErr(w, http.StatusBadRequest, "unknown or read-only setting: "+k)
+			return
+		}
+		var n int
+		if err := json.Unmarshal(raw, &n); err != nil {
+			writeErr(w, http.StatusBadRequest, "setting "+k+" must be an integer")
+			return
+		}
+		vals[k] = clamp(n, s.min, s.max)
+	}
+	keys := make([]string, 0, len(vals))
+	for k := range vals {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var parts []string
+	for _, k := range keys {
+		if err := a.d.Store.SetSetting(ctx, k, strconv.Itoa(vals[k])); err != nil {
+			a.internal(w, err, "save settings")
+			return
+		}
+		parts = append(parts, fmt.Sprintf("%s=%d", k, vals[k]))
+	}
+	a.d.Limiter.SetConfig(LoadLimits(ctx, a.d.Store))
+	a.audit(ctx, "settings.update", "", "ok", strings.Join(parts, " "))
+	a.getSettings(w, r)
+}
+
+// ---------------------------------------------------------------------------
+// SSE
+
+type sseMsg struct {
+	event string
+	data  any
+}
+
+type bus struct {
+	mu     sync.Mutex
+	subs   map[chan sseMsg]struct{}
+	closed bool
+}
+
+func newBus() *bus { return &bus{subs: map[chan sseMsg]struct{}{}} }
+
+// sub returns a subscription channel (closed when the bus closes) and an unsubscribe func.
+func (b *bus) sub() (chan sseMsg, func()) {
+	ch := make(chan sseMsg, 64)
+	b.mu.Lock()
+	if b.closed {
+		close(ch)
+	} else {
+		b.subs[ch] = struct{}{}
+	}
+	b.mu.Unlock()
+	return ch, func() {
+		b.mu.Lock()
+		if _, ok := b.subs[ch]; ok {
+			delete(b.subs, ch)
+			close(ch)
+		}
+		b.mu.Unlock()
+	}
+}
+
+// pub never blocks: a slow subscriber misses messages.
+func (b *bus) pub(m sseMsg) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for ch := range b.subs {
+		select {
+		case ch <- m:
+		default:
+		}
+	}
+}
+
+func (b *bus) close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	for ch := range b.subs {
+		close(ch)
+		delete(b.subs, ch)
+	}
+}
+
+type sseWriter struct {
+	w http.ResponseWriter
+	f http.Flusher
+}
+
+func startSSE(w http.ResponseWriter) (*sseWriter, bool) {
+	f, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+		return nil, false
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	f.Flush()
+	return &sseWriter{w, f}, true
+}
+
+func (s *sseWriter) send(m sseMsg) error {
+	b, err := json.Marshal(m.data)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", m.event, b); err != nil {
+		return err
+	}
+	s.f.Flush()
+	return nil
+}
+
+func (s *sseWriter) comment(c string) error {
+	if _, err := fmt.Fprintf(s.w, ": %s\n\n", c); err != nil {
+		return err
+	}
+	s.f.Flush()
+	return nil
+}
+
+func stateMsg(s wa.State) sseMsg { return sseMsg{"state", map[string]string{"state": s.String()}} }
+
+// qr streams pairing QR codes (`qr` {code}) and state changes (`state` {state}); it ends once
+// the connection is established.
+func (a *API) qr(w http.ResponseWriter, r *http.Request) {
+	ch, unsub := a.qrb.sub()
+	defer unsub()
+	sw, ok := startSSE(w)
+	if !ok {
+		return
+	}
+	st := a.d.WA.State()
+	if sw.send(stateMsg(st)) != nil || st == wa.Connected {
+		return
+	}
+	a.mu.Lock()
+	code := a.lastQR
+	a.mu.Unlock()
+	if code != "" && st == wa.WaitingQR {
+		if sw.send(sseMsg{"qr", map[string]string{"code": code}}) != nil {
+			return
+		}
+	}
+	hb := time.NewTicker(a.d.Heartbeat)
+	defer hb.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-hb.C:
+			if sw.comment("heartbeat") != nil {
+				return
+			}
+		case m, ok := <-ch:
+			if !ok || sw.send(m) != nil {
+				return
+			}
+			if m.event == "state" {
+				if s, _ := m.data.(map[string]string); s["state"] == wa.Connected.String() {
+					return
+				}
+			}
+		}
+	}
+}
+
+// events streams `state`, `audit` (new entries) and `monitors` {count} events plus a
+// heartbeat comment, for the tray and the UI.
+func (a *API) events(w http.ResponseWriter, r *http.Request) {
+	ch, unsub := a.bus.sub()
+	defer unsub()
+	sw, ok := startSSE(w)
+	if !ok {
+		return
+	}
+	count := len(a.d.Hub.Active())
+	if sw.send(stateMsg(a.d.WA.State())) != nil || sw.send(sseMsg{"monitors", map[string]int{"count": count}}) != nil {
+		return
+	}
+	hb := time.NewTicker(a.d.Heartbeat)
+	defer hb.Stop()
+	mp := time.NewTicker(a.d.MonitorPoll)
+	defer mp.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-hb.C:
+			if sw.comment("heartbeat") != nil {
+				return
+			}
+		case <-mp.C:
+			if n := len(a.d.Hub.Active()); n != count {
+				count = n
+				if sw.send(sseMsg{"monitors", map[string]int{"count": n}}) != nil {
+					return
+				}
+			}
+		case m, ok := <-ch:
+			if !ok || sw.send(m) != nil {
+				return
+			}
+		}
+	}
+}
