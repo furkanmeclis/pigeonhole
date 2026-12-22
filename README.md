@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="assets/brand/icon-mark.svg" alt="Pigeonhole" width="160">
+  <img src="assets/brand/poster.png" alt="Pigeonhole: many agents, one guarded door" width="100%">
 </p>
-
-<h1 align="center">Pigeonhole</h1>
 
 <p align="center">
   <strong>Many agents, one guarded door.</strong><br>
@@ -11,9 +9,14 @@
 
 <p align="center">
   <a href="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Version 0.0.1 (pre-release)" src="https://img.shields.io/badge/version-0.0.1%20pre--release-orange">
   <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-blue"></a>
   <img alt="Platform: macOS 13+" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
 </p>
+
+> [!NOTE]
+> Pigeonhole is at **0.0.1** and has not been released yet. There is no downloadable build;
+> [build from source](#build-from-source) to try it.
 
 ---
 
