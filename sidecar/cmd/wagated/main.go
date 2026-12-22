@@ -71,6 +71,10 @@ func serve(ctx context.Context, args []string) int {
 		return 2
 	}
 	if err := app.Run(ctx, app.Config{ControlToken: tok, Version: version, Log: log, Ready: os.Stdout}); err != nil {
+		if errors.Is(err, app.ErrAlreadyRunning) {
+			fmt.Fprintln(os.Stderr, "WA Gate is already running")
+			return 3
+		}
 		log.Error().Err(err).Msg("serve failed")
 		return 1
 	}
@@ -79,15 +83,18 @@ func serve(ctx context.Context, args []string) int {
 
 func mcpStdio(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("mcp-stdio", flag.ContinueOnError)
-	token := fs.String("token", "", "agent token (wag_...); default from env WAGATE_AGENT_TOKEN")
+	token := fs.String("token", "", "agent token (wag_...); env WAGATE_AGENT_TOKEN takes precedence and is preferred")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	tok := *token
-	if tok == "" {
-		tok = os.Getenv("WAGATE_AGENT_TOKEN")
-	}
+	tok := os.Getenv("WAGATE_AGENT_TOKEN")
 	_ = os.Unsetenv("WAGATE_AGENT_TOKEN")
+	if *token != "" {
+		fmt.Fprintln(os.Stderr, "warning: --token is visible in the process list; set WAGATE_AGENT_TOKEN instead")
+		if tok == "" {
+			tok = *token
+		}
+	}
 	if tok == "" {
 		fmt.Fprintln(os.Stderr, "missing agent token: pass --token or set WAGATE_AGENT_TOKEN")
 		return 2
@@ -107,7 +114,7 @@ func mcpStdio(ctx context.Context, args []string) int {
 		return 2
 	}
 	if err := control.Bridge(ctx, &mcp.StdioTransport{}, rt.MCPEndpoint(), tok); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, err) // "WA Gate connection lost: ..." when the sidecar dies
 		return 1
 	}
 	return 0

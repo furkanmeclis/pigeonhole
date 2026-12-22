@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -112,6 +113,17 @@ func (b *bridgeRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	return b.base.RoundTrip(r)
 }
 
+// fatalWriteErr reports whether a remote write error means the sidecar is gone: the HTTP
+// round trip itself failed (connection refused/reset, EOF) or the session no longer exists
+// (404, e.g. the sidecar restarted).
+func fatalWriteErr(err error) bool {
+	if errors.Is(err, mcp.ErrSessionMissing) {
+		return true
+	}
+	var ue *url.Error
+	return errors.As(err, &ue)
+}
+
 // Bridge pumps JSON-RPC messages between a local transport (stdio for `wagated mcp-stdio`)
 // and the WA Gate MCP server's streamable HTTP endpoint, authenticating with token. It
 // returns nil when the local side closes (EOF) and an error when the remote side fails.
@@ -139,7 +151,7 @@ func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) er
 	var initID jsonrpc.ID
 	initPending := false
 
-	errc := make(chan error, 2)
+	errc := make(chan error, 3)
 	var wg sync.WaitGroup
 
 	// writeRemote forwards one message; a failed call is answered locally so the client
@@ -151,6 +163,14 @@ func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) er
 		}
 		if req, ok := msg.(*jsonrpc.Request); ok && req.IsCall() {
 			_ = lc.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "wa-gate bridge: " + err.Error()}})
+		}
+		if fatalWriteErr(err) {
+			// The SDK reports a failed HTTP round trip as a transient rejection and never
+			// fails the connection; with no standalone SSE nothing else would notice.
+			select {
+			case errc <- fmt.Errorf("WA Gate connection lost: %w", err):
+			default:
+			}
 		}
 	}
 
@@ -187,7 +207,7 @@ func Bridge(ctx context.Context, local mcp.Transport, endpoint, token string) er
 				if ctx.Err() != nil {
 					err = nil
 				}
-				errc <- fmt.Errorf("wa-gate connection lost: %w", err)
+				errc <- fmt.Errorf("WA Gate connection lost: %w", err)
 				return
 			}
 			if resp, ok := msg.(*jsonrpc.Response); ok {

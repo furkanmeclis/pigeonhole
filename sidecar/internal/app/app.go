@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -168,9 +169,46 @@ func snapshotLimiter(ctx context.Context, db *store.DB, lim *limits.Limiter, log
 	}
 }
 
+// ErrAlreadyRunning means another `wagated serve` holds the data directory's lock.
+var ErrAlreadyRunning = errors.New("WA Gate is already running")
+
+// lockHome takes an exclusive, non-blocking flock on home/serve.lock. The lock is held
+// until the returned file is closed (or the process exits).
+func lockHome(home string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(home, "serve.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrAlreadyRunning
+		}
+		return nil, fmt.Errorf("serve.lock: %w", err)
+	}
+	return f, nil
+}
+
+// applyKillSwitch restores the persisted kill switch. It fails closed: if the setting
+// cannot be read, sending is switched off.
+func applyKillSwitch(ctx context.Context, db *store.DB, lim *limits.Limiter, log zerolog.Logger) {
+	v, _, err := db.GetSetting(ctx, "kill_switch")
+	if err != nil {
+		lim.SetKill(true)
+		log.Error().Err(err).Msg("kill switch setting unreadable; kill switch ON (fail closed)")
+		return
+	}
+	if v == "1" {
+		lim.SetKill(true)
+		log.Warn().Msg("kill switch is on")
+	}
+}
+
 // Run serves until ctx is done, then shuts down gracefully. The data directory is
-// paths.Home() ($WAGATE_HOME in tests).
-func Run(ctx context.Context, cfg Config) (err error) {
+// paths.Home() ($WAGATE_HOME in tests). ErrAlreadyRunning if another instance holds it.
+func Run(parent context.Context, cfg Config) (err error) {
+	ctx, cancelRun := context.WithCancel(parent)
+	defer cancelRun()
 	log := cfg.Log
 	if len(cfg.ControlToken) < minTokenLen {
 		return errors.New("control token too short")
@@ -191,6 +229,11 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	if err != nil {
 		return err
 	}
+	lock, err := lockHome(home)
+	if err != nil {
+		return err
+	}
+	defer lock.Close() // runs last: after DBs are closed
 
 	db, err := store.Open(ctx, filepath.Join(home, "app.db"))
 	if err != nil {
@@ -214,10 +257,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	hub := monitor.New(nil)
 	lim := limits.New(control.LoadLimits(ctx, db), nil)
 	restoreLimiter(ctx, db, lim, log)
-	if v, _, _ := db.GetSetting(ctx, "kill_switch"); v == "1" {
-		lim.SetKill(true)
-		log.Warn().Msg("kill switch is on")
-	}
+	applyKillSwitch(ctx, db, lim, log)
 	pipe := &wa.Pipeline{Gate: g, Store: db, Hub: hub, Log: log}
 	client.SetPipeline(pipe) // fills Namer and LIDMap
 
@@ -297,6 +337,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	case err = <-errc:
 		log.Error().Err(err).Msg("server failed; shutting down")
 	}
+	cancelRun() // stops the background loop, WA client context and in-flight requests
 
 	// Graceful shutdown: stop accepting, wake waiters/streams, snapshot, disconnect, close.
 	api.Close()

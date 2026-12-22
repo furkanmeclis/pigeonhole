@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -247,5 +248,47 @@ func TestApp_RuntimeJSON0600(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, control.RuntimeFile)); !os.IsNotExist(err) {
 		t.Fatal("runtime.json not removed on shutdown")
+	}
+}
+
+func TestApp_SingleInstance(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("WAGATE_HOME", home)
+	tok := strings.Repeat("t", 40)
+	pr, pw := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Config{ControlToken: tok, Log: zerolog.Nop(), Ready: pw, MCPPort: freePort(t), ControlPort: freePort(t)})
+		pw.Close()
+	}()
+	if _, err := bufio.NewReader(pr).ReadString('\n'); err != nil {
+		cancel()
+		t.Fatalf("first instance: %v / %v", err, <-done)
+	}
+	go io.Copy(io.Discard, pr)
+	err := Run(context.Background(), Config{ControlToken: tok, Log: zerolog.Nop(), MCPPort: freePort(t), ControlPort: freePort(t)})
+	if !errors.Is(err, ErrAlreadyRunning) {
+		t.Fatalf("second instance: %v", err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// lock released: a new instance can start
+	f, err := lockHome(home)
+	if err != nil {
+		t.Fatalf("lock not released: %v", err)
+	}
+	f.Close()
+}
+
+func TestApp_KillSwitchFailsClosed(t *testing.T) {
+	db := openDB(t)
+	lim := limits.New(limits.DefaultConfig(), nil)
+	db.Close() // GetSetting now errors
+	applyKillSwitch(context.Background(), db, lim, zerolog.Nop())
+	if !lim.Killed() {
+		t.Fatal("kill switch not on after settings read error")
 	}
 }

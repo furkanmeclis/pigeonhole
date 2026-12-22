@@ -103,19 +103,13 @@ func New(d Deps) *API {
 	if d.Dropped == nil {
 		d.Dropped = func() uint64 { return 0 }
 	}
-	a := &API{d: d, bus: newBus(), qrb: newBus(), stateCh: make(chan wa.State, 64), stop: make(chan struct{})}
+	a := &API{d: d, bus: newBus(), qrb: newBus(), stateCh: make(chan wa.State, 1), stop: make(chan struct{})}
 	if d.WA.State() == wa.Connected {
 		now := time.Now()
 		a.connectedSince = &now
 	}
 	// Never block whatsmeow: hand the state to our own goroutine.
-	d.WA.OnState(func(s wa.State) {
-		select {
-		case a.stateCh <- s:
-		default:
-			a.d.Log.Warn().Msg("control: state channel full, dropping state event")
-		}
-	})
+	d.WA.OnState(a.pushState)
 	d.Store.OnAudit(func(e store.Entry) { a.bus.pub(sseMsg{"audit", auditJSON(e)}) })
 	a.wg.Add(2)
 	go a.stateLoop()
@@ -138,6 +132,23 @@ func (a *API) Close() {
 }
 
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.h.ServeHTTP(w, r) }
+
+// pushState hands s to stateLoop without ever blocking (it runs on whatsmeow's goroutine).
+// The channel holds one value and the latest state always wins: a stale unread state is
+// replaced.
+func (a *API) pushState(s wa.State) {
+	for {
+		select {
+		case a.stateCh <- s:
+			return
+		default:
+		}
+		select {
+		case <-a.stateCh: // drop the stale state
+		default:
+		}
+	}
+}
 
 func (a *API) stateLoop() {
 	defer a.wg.Done()
@@ -712,6 +723,15 @@ func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "name (1-64 chars) required")
 		return
 	}
+	seen := map[string]bool{}
+	pids := in.ProjectIDs[:0:0]
+	for _, p := range in.ProjectIDs {
+		if !seen[p] {
+			seen[p] = true
+			pids = append(pids, p)
+		}
+	}
+	in.ProjectIDs = pids
 	if len(in.ProjectIDs) == 0 {
 		writeErr(w, http.StatusBadRequest, "at least one project required")
 		return

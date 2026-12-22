@@ -125,8 +125,12 @@ func (h *Hub) Publish(ev model.Event, projectIDs []string) {
 			continue
 		}
 		if len(m.buf) >= BufferSize {
+			// Drop the oldest by re-slicing (O(1)); the dropped slots are zeroed so their
+			// events can be collected, and append reallocates only occasionally (amortized
+			// O(1) instead of copying the whole buffer on every overflow).
 			n := len(m.buf) - BufferSize + 1
-			m.buf = append(m.buf[:0], m.buf[n:]...)
+			clear(m.buf[:n])
+			m.buf = m.buf[n:]
 			m.dropped += n
 		}
 		m.buf = append(m.buf, ev)

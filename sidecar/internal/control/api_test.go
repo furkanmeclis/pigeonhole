@@ -342,7 +342,7 @@ func TestAPI_CreateAgentReturnsTokenOnce(t *testing.T) {
 		} `json:"agent"`
 		Token string `json:"token"`
 	}
-	e.ok("POST", "/api/agents", map[string]any{"name": "claude", "project_ids": []string{p.ID}, "can_write": true}, &cr)
+	e.ok("POST", "/api/agents", map[string]any{"name": "claude", "project_ids": []string{p.ID, p.ID}, "can_write": true}, &cr)
 	if !strings.HasPrefix(cr.Token, "wag_") || cr.Agent.ID == "" || !cr.Agent.CanWrite || len(cr.Agent.ProjectIDs) != 1 {
 		t.Fatalf("create %+v", cr)
 	}
@@ -540,4 +540,25 @@ func waitFor(t *testing.T, lines <-chan string, prefix string) string {
 			t.Fatalf("timeout waiting for %q", prefix)
 		}
 	}
+}
+
+func TestAPI_StateCoalescedLatestWins(t *testing.T) {
+	e := newAPIEnv(t)
+	// Many states pushed faster than they are consumed: the last one must be reported.
+	for i := 0; i < 1000; i++ {
+		e.api.pushState(wa.Connecting)
+		e.api.pushState(wa.WaitingQR)
+	}
+	e.api.pushState(wa.Connected)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		e.api.mu.Lock()
+		since := e.api.connectedSince
+		e.api.mu.Unlock()
+		if since != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("latest state (connected) was lost")
 }
