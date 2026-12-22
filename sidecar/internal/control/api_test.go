@@ -35,13 +35,14 @@ type fakeWA struct {
 	cbs     []func(wa.State)
 	groups  []wa.GroupInfo
 	numbers map[string]types.JID
+	names   map[string]string
 	starts  int
 	logouts int
 	phone   string
 }
 
 func newFakeWA() *fakeWA {
-	return &fakeWA{qr: make(chan string, 1), numbers: map[string]types.JID{}}
+	return &fakeWA{qr: make(chan string, 1), numbers: map[string]types.JID{}, names: map[string]string{}}
 }
 
 func (f *fakeWA) Start(context.Context) error {
@@ -78,6 +79,11 @@ func (f *fakeWA) OnState(fn func(wa.State)) {
 	f.mu.Unlock()
 }
 func (f *fakeWA) OwnPhone() string { return f.phone }
+func (f *fakeWA) ContactName(_ context.Context, j types.JID) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.names[j.String()]
+}
 func (f *fakeWA) set(s wa.State) {
 	f.mu.Lock()
 	f.state = s
@@ -392,13 +398,13 @@ func TestAPI_SettingsClamp(t *testing.T) {
 		"limits_agent_per_min": 0, "limits_agent_per_hour": 100000, "limits_chat_per_hour": 30,
 		"limits_account_per_day": -5, "retention_messages_days": 1000, "retention_audit_days": 1,
 	}, nil)
-	var s map[string]int
+	var s map[string]any
 	e.ok("GET", "/api/settings", nil, &s)
-	want := map[string]int{"limits_agent_per_min": 1, "limits_agent_per_hour": 120, "limits_chat_per_hour": 30,
+	want := map[string]float64{"limits_agent_per_min": 1, "limits_agent_per_hour": 120, "limits_chat_per_hour": 30,
 		"limits_account_per_day": 1, "retention_messages_days": 365, "retention_audit_days": 7}
 	for k, v := range want {
 		if s[k] != v {
-			t.Errorf("%s=%d want %d", k, s[k], v)
+			t.Errorf("%s=%v want %v", k, s[k], v)
 		}
 	}
 	// applied live: chat limit 30 lets 30 sends through to one chat; account/day=1 blocks the 2nd
@@ -415,7 +421,8 @@ func TestAPI_SettingsClamp(t *testing.T) {
 
 func TestAPI_SettingsUnknownKey400(t *testing.T) {
 	e := newAPIEnv(t)
-	for _, body := range []map[string]any{{"mcp_port": 1}, {"kill_switch": 0}, {"limits_chat_per_hour": "x"}, {"limits_chat_per_hour": 5, "retention_running": 1}} {
+	for _, body := range []map[string]any{{"mcp_port": 1}, {"kill_switch": 0}, {"limits_chat_per_hour": "x"}, {"limits_chat_per_hour": 5, "retention_running": 1},
+		{"ui_locale": "de"}, {"ui_theme": 1}, {"ui_theme": "blue", "limits_chat_per_hour": 5}, {"limits_agent_per_min": "dark"}} {
 		if code, _ := e.req("PUT", "/api/settings", body, nil); code != http.StatusBadRequest {
 			t.Fatalf("%v: %d", body, code)
 		}
@@ -561,4 +568,81 @@ func TestAPI_StateCoalescedLatestWins(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("latest state (connected) was lost")
+}
+
+func TestAPI_UISettings(t *testing.T) {
+	e := newAPIEnv(t)
+	var s map[string]any
+	e.ok("GET", "/api/settings", nil, &s)
+	if s["ui_locale"] != "system" || s["ui_theme"] != "system" {
+		t.Fatalf("defaults %v", s)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/events", nil)
+	r.Header.Set("X-Control-Token", testToken)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := make(chan string, 100)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	waitFor(t, lines, "event: state")
+	for _, loc := range []string{"tr", "en", "system"} {
+		for _, th := range []string{"dark", "light", "system"} {
+			e.ok("PUT", "/api/settings", map[string]any{"ui_locale": loc, "ui_theme": th}, &s)
+			if s["ui_locale"] != loc || s["ui_theme"] != th {
+				t.Fatalf("put %s/%s: %v", loc, th, s)
+			}
+			waitFor(t, lines, "event: settings")
+			d := waitFor(t, lines, "data: ")
+			if !strings.Contains(d, `"ui_locale":"`+loc+`"`) || !strings.Contains(d, `"ui_theme":"`+th+`"`) {
+				t.Fatalf("settings event %q", d)
+			}
+		}
+	}
+	// a stored garbage value reads back as the default
+	if err := e.db.SetSetting(context.Background(), "ui_theme", "neon"); err != nil {
+		t.Fatal(err)
+	}
+	e.ok("GET", "/api/settings", nil, &s)
+	if s["ui_theme"] != "system" {
+		t.Fatalf("garbage not defaulted: %v", s)
+	}
+}
+
+func TestAPI_StatusMCPPort(t *testing.T) {
+	e := newAPIEnv(t)
+	var st map[string]any
+	e.ok("GET", "/api/status", nil, &st)
+	if st["mcp_port"] != float64(0) {
+		t.Fatalf("unset mcp_port %v", st["mcp_port"])
+	}
+	e.api.SetMCPPort(47821)
+	e.ok("GET", "/api/status", nil, &st)
+	if st["mcp_port"] != float64(47821) {
+		t.Fatalf("mcp_port %v", st["mcp_port"])
+	}
+}
+
+func TestAPI_CheckNumberName(t *testing.T) {
+	e := newAPIEnv(t)
+	j := types.NewJID("905550000011", types.DefaultUserServer)
+	e.wa.numbers["+905550000011"] = j
+	e.wa.names[j.String()] = "Ayşe Demo"
+	var out map[string]string
+	e.ok("POST", "/api/check-number", map[string]string{"phone": "+905550000011"}, &out)
+	if out["jid"] != j.String() || out["pn"] != "+905550000011" || out["name"] != "Ayşe Demo" {
+		t.Fatalf("check-number %v", out)
+	}
+	if code, _ := e.req("POST", "/api/check-number", map[string]string{"phone": "+905550000099"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("unknown number: %d", code)
+	}
 }

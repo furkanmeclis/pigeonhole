@@ -651,3 +651,12 @@ func (c *Client) OwnPhone() string {
 	}
 	return c.current().Store.ID.User
 }
+
+// ContactName is the locally known name of a phone-number contact (address book name, push
+// name or business name), or "" if unknown. Only for the local UI.
+func (c *Client) ContactName(ctx context.Context, jid types.JID) string {
+	if jid.Server != types.DefaultUserServer {
+		return ""
+	}
+	return c.chatName(ctx, jid.ToNonAD())
+}

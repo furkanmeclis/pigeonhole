@@ -281,6 +281,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 		mcpL.Close()
 		return err
 	}
+	api.SetMCPPort(mcpPort)
 	base := func(net.Listener) context.Context { return ctx }
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcpH)

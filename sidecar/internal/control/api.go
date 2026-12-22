@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -43,6 +44,8 @@ type WA interface {
 	// OnState callbacks run on whatsmeow's goroutine and must not block.
 	OnState(fn func(wa.State))
 	OwnPhone() string
+	// ContactName is the locally known name of a contact (address book, push name), or "".
+	ContactName(ctx context.Context, jid types.JID) string
 }
 
 // GateAPI is the subset of *gate.Gate the control API uses.
@@ -82,6 +85,8 @@ type API struct {
 	mu             sync.Mutex
 	connectedSince *time.Time
 	lastQR         string
+
+	mcpPort atomic.Int32
 
 	stateCh chan wa.State
 	stop    chan struct{}
@@ -132,6 +137,10 @@ func (a *API) Close() {
 }
 
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.h.ServeHTTP(w, r) }
+
+// SetMCPPort records the port the MCP server listens on, reported by /api/status so the UI can
+// build connection snippets.
+func (a *API) SetMCPPort(p int) { a.mcpPort.Store(int32(p)) }
 
 // pushState hands s to stateLoop without ever blocking (it runs on whatsmeow's goroutine).
 // The channel holds one value and the latest state always wins: a stale unread state is
@@ -361,6 +370,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		"kill":            a.d.Limiter.Killed(),
 		"version":         a.d.Version,
 		"risk_ack":        ack != "",
+		"mcp_port":        int(a.mcpPort.Load()),
 	})
 }
 
@@ -557,7 +567,7 @@ func (a *API) checkNumber(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, waErrStatus(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"jid": j.String(), "pn": "+" + j.User})
+	writeJSON(w, http.StatusOK, map[string]string{"jid": j.String(), "pn": "+" + j.User, "name": a.d.WA.ContactName(r.Context(), j)})
 }
 
 func (a *API) addMember(w http.ResponseWriter, r *http.Request) {
@@ -904,12 +914,48 @@ func LoadLimits(ctx context.Context, db *store.DB) limits.Config {
 	return limits.Config{AgentPerMin: v[0], AgentPerHour: v[1], ChatPerHour: v[2], AccountPerDay: v[3]}
 }
 
-func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
-	out := map[string]int{}
-	for _, s := range allSettings() {
-		out[s.key] = readInt(r.Context(), a.d.Store, s)
+// enumSetting is a string setting restricted to a fixed set of values; the first is the default.
+type enumSetting struct {
+	key    string
+	values []string
+}
+
+// UIKeys are the desktop UI preferences. The tray reads ui_locale too.
+var UIKeys = []enumSetting{
+	{"ui_locale", []string{"system", "en", "tr"}},
+	{"ui_theme", []string{"system", "light", "dark"}},
+}
+
+func (s enumSetting) valid(v string) bool {
+	for _, x := range s.values {
+		if x == v {
+			return true
+		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	return false
+}
+
+func readEnum(ctx context.Context, db *store.DB, s enumSetting) string {
+	v, ok, err := db.GetSetting(ctx, s.key)
+	if err != nil || !ok || !s.valid(v) {
+		return s.values[0]
+	}
+	return v
+}
+
+func (a *API) settingsMap(ctx context.Context) map[string]any {
+	out := map[string]any{}
+	for _, s := range allSettings() {
+		out[s.key] = readInt(ctx, a.d.Store, s)
+	}
+	for _, s := range UIKeys {
+		out[s.key] = readEnum(ctx, a.d.Store, s)
+	}
+	return out
+}
+
+func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.settingsMap(r.Context()))
 }
 
 func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -926,8 +972,21 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	for _, s := range allSettings() {
 		known[s.key] = s
 	}
-	vals := map[string]int{}
+	enums := map[string]enumSetting{}
+	for _, s := range UIKeys {
+		enums[s.key] = s
+	}
+	vals := map[string]string{}
 	for k, raw := range in { // validate everything before writing anything
+		if s, ok := enums[k]; ok {
+			var v string
+			if err := json.Unmarshal(raw, &v); err != nil || !s.valid(v) {
+				writeErr(w, http.StatusBadRequest, "setting "+k+" must be one of: "+strings.Join(s.values, ", "))
+				return
+			}
+			vals[k] = v
+			continue
+		}
 		s, ok := known[k]
 		if !ok {
 			writeErr(w, http.StatusBadRequest, "unknown or read-only setting: "+k)
@@ -938,7 +997,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "setting "+k+" must be an integer")
 			return
 		}
-		vals[k] = clamp(n, s.min, s.max)
+		vals[k] = strconv.Itoa(clamp(n, s.min, s.max))
 	}
 	keys := make([]string, 0, len(vals))
 	for k := range vals {
@@ -947,15 +1006,17 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(keys)
 	var parts []string
 	for _, k := range keys {
-		if err := a.d.Store.SetSetting(ctx, k, strconv.Itoa(vals[k])); err != nil {
+		if err := a.d.Store.SetSetting(ctx, k, vals[k]); err != nil {
 			a.internal(w, err, "save settings")
 			return
 		}
-		parts = append(parts, fmt.Sprintf("%s=%d", k, vals[k]))
+		parts = append(parts, k+"="+vals[k])
 	}
 	a.d.Limiter.SetConfig(LoadLimits(ctx, a.d.Store))
 	a.audit(ctx, "settings.update", "", "ok", strings.Join(parts, " "))
-	a.getSettings(w, r)
+	out := a.settingsMap(ctx)
+	a.bus.pub(sseMsg{"settings", out})
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ---------------------------------------------------------------------------
@@ -1102,8 +1163,8 @@ func (a *API) qr(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// events streams `state`, `audit` (new entries) and `monitors` {count} events plus a
-// heartbeat comment, for the tray and the UI.
+// events streams `state`, `audit` (new entries), `monitors` {count} and `settings` (the full
+// settings object after each change) events plus a heartbeat comment, for the tray and the UI.
 func (a *API) events(w http.ResponseWriter, r *http.Request) {
 	ch, unsub := a.bus.sub()
 	defer unsub()
