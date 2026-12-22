@@ -106,9 +106,9 @@
       "membersLater": "Kişilerini ve gruplarını Projeler sayfasından ekleyin."
     },
     "agent": {
-      "lead": "“{{project}}” üzerinde çalışacak yapay zekâ ajanını bağlayın: ajanınızın istemini kopyalayıp sohbetine yapıştırın, istek burada görünce onaylayın. Daha sonra başka ajan ve proje ekleyebilirsiniz.",
+      "lead": "“{{project}}” üzerinde çalışacak yapay zekâ agent'ını bağlayın: agent'ınızın istemini kopyalayıp sohbetine yapıştırın, istek burada görünce onaylayın. Daha sonra başka agent ve proje ekleyebilirsiniz.",
       "connected": "Bağlı: {{names}}",
-      "later": "Ajanı daha sonra bağla"
+      "later": "Agent'ı daha sonra bağla"
     },
     "tagline": "AI agent'lar yalnızca izin verdiğiniz sohbetlerde WhatsApp mesajı okusun ve göndersin; limitler ve eksiksiz etkinlik kaydıyla."
   },
@@ -390,7 +390,7 @@
     "saved": "Kaydedildi",
     "privacy": {
       "title": "Gizlilik",
-      "hint": "Ajanların okuduğu metinde hassas değerleri maskeleyin. WhatsApp ve Pigeonhole orijinali saklar; maskeli metni yalnız ajanlar görür. Sohbet, ajanın içinde bulunduğu projelerden birinde maskeleme açıksa maskelenir.",
+      "hint": "Agent'ların okuduğu metinde hassas değerleri maskeleyin. WhatsApp ve Pigeonhole orijinali saklar; maskeli metni yalnız agent'lar görür. Sohbet, agent'ın içinde bulunduğu projelerden birinde maskeleme açıksa maskelenir.",
       "masking": "Hassas verileri maskele",
       "maskingHint": "IBAN, kimlik numarası, kart numarası ve isterseniz telefon numarası ile e-posta adresi.",
       "allProjects": "Tüm projeler",
@@ -413,9 +413,9 @@
     },
     "alerts": {
       "title": "Uyarılar",
-      "hint": "Haberdar olmak istediğiniz kelime ya da ifadeler. Yalnız projelerinizdeki sohbetlerin mesajları kontrol edilir. Ajanlar mesajın hangi kelimelerle eşleştiğini görür; size sohbet adı ve kelimeyle bildirim gelir, mesajın kendisi asla.",
+      "hint": "Haberdar olmak istediğiniz kelime ya da ifadeler. Yalnız projelerinizdeki sohbetlerin mesajları kontrol edilir. Agent'lar mesajın hangi kelimelerle eşleştiğini görür; size sohbet adı ve kelimeyle bildirim gelir, mesajın kendisi asla.",
       "enabled": "Kelime uyarıları",
-      "enabledHint": "Eşleşen mesajları ajanlar için işaretler ve her eşleşmeyi etkinlik kaydına yazar.",
+      "enabledHint": "Eşleşen mesajları agent'lar için işaretler ve her eşleşmeyi etkinlik kaydına yazar.",
       "notify": "Bildirim göster",
       "notifyHint": "Sohbet başına dakikada en fazla bir. Yalnız sohbet adını ve kelimeyi gösterir.",
       "words": "Kelimeler ({{n}} / {{max}})",
@@ -536,13 +536,13 @@
     "selectAll": "Tümünü Seç"
   },
   "connect": {
-    "title": "Ajan bağla",
-    "lead": "Kullandığınız ajanı seçin ve istemi sohbetine yapıştırın. Ajan bağlandığında Pigeonhole onayınızı burada ve menü çubuğunda ister. Hiçbir token gösterilmez veya kopyalanmaz.",
-    "pickClient": "Ajan",
+    "title": "Agent bağla",
+    "lead": "Kullandığınız agent'ı seçin ve istemi sohbetine yapıştırın. Agent bağlandığında Pigeonhole onayınızı burada ve menü çubuğunda ister. Hiçbir token gösterilmez veya kopyalanmaz.",
+    "pickClient": "Agent",
     "other": "Diğer",
-    "prompt": "Ajan için istem",
+    "prompt": "Agent için istem",
     "copyPrompt": "İstemi kopyala",
-    "promptHint": "Bunu ajanın sohbetine yapıştırın. Pigeonhole açık kalsın; ajan siz onaylayana kadar bekler.",
+    "promptHint": "Bunu agent'ın sohbetine yapıştırın. Pigeonhole açık kalsın; agent siz onaylayana kadar bekler.",
     "desktopHint": "Claude Desktop yerel bir adrese ulaşamaz, bu yüzden Pigeonhole köprüsünü başlatır. Bunu claude_desktop_config.json dosyasına ekleyin (Ayarlar → Geliştirici → Yapılandırmayı düzenle) ve Claude Desktop'ı yeniden başlatın. Pigeonhole ardından onayınızı ister; köprü onayı giriş Anahtar Zinciri'nde saklar.",
     "prompts": {
       "claudeCode": "Pigeonhole WhatsApp geçidime bağlan: `{{add}}` komutunu çalıştır. Sonra benden /mcp ile kimlik doğrulamamı iste ve bağlantıyı Pigeonhole'da (menü çubuğu) onaylamamı bekle.",
@@ -561,14 +561,14 @@
       "dialogTitle": "Bu bağlantı onaylansın mı?",
       "reported": "İstemcinin bildirdiği ad",
       "matchCode": "Eşleşme kodu",
-      "matchHint": "Yalnızca ajanın tarayıcı sayfası veya terminali aynı kodu gösteriyorsa onaylayın.",
+      "matchHint": "Yalnızca agent'ın tarayıcı sayfası veya terminali aynı kodu gösteriyorsa onaylayın.",
       "approved": "{{name}} bağlandı",
       "denied": "Bağlantı reddedildi",
       "pending": "Onayınızı bekliyor",
       "summaryDevice": "stdio köprüsü üzerinden yerel uygulama · {{when}} saatinde sona erer",
       "via": "Nasıl bağlanıyor",
       "kind": {
-        "oauth": "Tarayıcı üzerinden giriş yapan bir ajan. Yalnızca tarayıcı sayfası aynı kodu gösteriyorsa onaylayın.",
+        "oauth": "Tarayıcı üzerinden giriş yapan bir agent. Yalnızca tarayıcı sayfası aynı kodu gösteriyorsa onaylayın.",
         "device": "stdio köprüsü üzerinden yerel uygulama. Karşılaştırılacak kod yok: yalnızca onu az önce siz başlattıysanız onaylayın."
       },
       "requestedBy": "İsteyen",
@@ -599,7 +599,7 @@
     },
     "transcribe": {
       "name": "Ses ve video yazıya dökme",
-      "description": "Sesli mesajları ve videoları bu Mac'te yazıya döker, ajanlar okuyabilir. Hiçbir şey bilgisayarınızdan çıkmaz.",
+      "description": "Sesli mesajları ve videoları bu Mac'te yazıya döker, agent'lar okuyabilir. Hiçbir şey bilgisayarınızdan çıkmaz.",
       "setup": "Kurulum",
       "setupHint": "Yazıya dökme, Homebrew ile kurulan whisper-cli ve ffmpeg ile bir konuşma modeli kullanır.",
       "notFound": "Bulunamadı",
@@ -659,7 +659,7 @@
       "video": "Videoları yazıya dök",
       "videoHint": "Videolar, her bölüm için dili belirtilmiş zamanlı bölümler alır.",
       "keyframes": "Anahtar kareleri kaydet",
-      "keyframesHint": "Videodan ajanların bakabileceği kareler.",
+      "keyframesHint": "Videodan agent'ların bakabileceği kareler.",
       "keyframeEvery": "Anahtar kare aralığı",
       "test": "Test",
       "testHint": "Kısa bir örnek seslendirir ve mevcut kurulumla yazıya döker.",

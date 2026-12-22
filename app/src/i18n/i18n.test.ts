@@ -44,6 +44,10 @@ describe("locales", () => {
     }
   });
 
+  it("Turkish says agent, as the navigation does, never ajan", () => {
+    for (const [k, v] of TR) expect(v, k).not.toMatch(/(^|[^\p{L}'])[Aa]jan/u);
+  });
+
   it("every static key used in the source exists", () => {
     const src = join(__dirname, "..");
     const missing: string[] = [];
