@@ -132,24 +132,57 @@ func (d *DB) RemoveMember(ctx context.Context, projectID, jid string) (orphaned 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return false, nil
 	}
-	var left int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM members WHERE jid=?`, jid).Scan(&left); err != nil {
-		return false, err
-	}
-	if left > 0 {
-		return false, tx.Commit()
-	}
-	paths, err := collectPaths(ctx, tx, `SELECT media_path FROM messages WHERE chat_jid=? AND media_path!=''`, jid)
+	orphaned, paths, err := purgeIfOrphaned(ctx, tx, jid)
 	if err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE chat_jid=?`, jid); err != nil {
+	if !orphaned {
+		return false, tx.Commit()
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, d.removeFiles(paths)
+}
+
+// PurgeOrphanedChat deletes jid's messages and media files if the chat is in no project
+// (archived ones count). The control API calls it again after reloading the gate, so a
+// message saved between RemoveMember and the reload does not stay behind.
+func (d *DB) PurgeOrphanedChat(ctx context.Context, jid string) (bool, error) {
+	tx, err := d.W.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	orphaned, paths, err := purgeIfOrphaned(ctx, tx, jid)
+	if err != nil || !orphaned {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	return true, d.removeFiles(paths)
+}
+
+// purgeIfOrphaned deletes jid's messages inside tx if no project holds jid and returns the
+// media files to remove after commit. A chat still in a project is left alone (and the
+// caller's tx is still to be committed).
+func purgeIfOrphaned(ctx context.Context, tx *sql.Tx, jid string) (bool, []string, error) {
+	var left int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM members WHERE jid=?`, jid).Scan(&left); err != nil {
+		return false, nil, err
+	}
+	if left > 0 {
+		return false, nil, nil
+	}
+	paths, err := collectPaths(ctx, tx, `SELECT media_path FROM messages WHERE chat_jid=? AND media_path!=''`, jid)
+	if err != nil {
+		return false, nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE chat_jid=?`, jid); err != nil {
+		return false, nil, err
+	}
+	return true, paths, nil
 }
 
 // MembershipIndex maps jid -> sorted ids of non-archived projects containing it.

@@ -327,7 +327,7 @@ func TestGate_DeniedBeforeReload(t *testing.T) {
 	}
 }
 
-func TestGate_ReloadErrorKeepsPrevious(t *testing.T) {
+func TestGate_ReloadErrorFailsClosed(t *testing.T) {
 	f := newFixture(t, defaultIndex())
 	ctx := context.Background()
 	boom := errors.New("db down")
@@ -335,8 +335,19 @@ func TestGate_ReloadErrorKeepsPrevious(t *testing.T) {
 	if err := f.g.Reload(ctx); !errors.Is(err, boom) {
 		t.Fatalf("Reload err = %v, want %v", err, boom)
 	}
+	if got := f.g.Projects(ctx, jid(t, pnA)); len(got) != 0 {
+		t.Fatalf("allowed after failed reload: %v", got)
+	}
+	if f.g.CanSend([]string{"p1"}, jid(t, pnA)) {
+		t.Fatal("CanSend after failed reload = true")
+	}
+	// A later successful reload restores access.
+	f.idx.set(defaultIndex(), nil)
+	if err := f.g.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if got := f.g.Projects(ctx, jid(t, pnA)); !reflect.DeepEqual(got, []string{"p1"}) {
-		t.Fatalf("previous index lost: %v", got)
+		t.Fatalf("not restored: %v", got)
 	}
 }
 

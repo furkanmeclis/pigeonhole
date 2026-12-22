@@ -330,12 +330,15 @@ func (a *API) internal(w http.ResponseWriter, err error, what string) {
 }
 
 // membershipChanged reloads the gate and closes the project's monitors so agents re-open
-// them against the new membership.
-func (a *API) membershipChanged(ctx context.Context, projectID string) {
-	if err := a.d.Gate.Reload(ctx); err != nil {
-		a.d.Log.Error().Err(err).Msg("control: gate reload failed")
+// them against the new membership. If the reload fails the gate denies everything (it fails
+// closed) and the error is returned: the caller answers 500.
+func (a *API) membershipChanged(ctx context.Context, projectID string) error {
+	err := a.d.Gate.Reload(ctx)
+	if err != nil {
+		a.d.Log.Error().Err(err).Msg("control: gate reload failed; all chats denied until the next reload")
 	}
 	a.d.Hub.CloseProject(projectID)
+	return err
 }
 
 func (a *API) routes(m *http.ServeMux) {
@@ -559,8 +562,12 @@ func (a *API) archive(on bool) http.HandlerFunc {
 			a.internal(w, err, action)
 			return
 		}
-		a.membershipChanged(r.Context(), id)
+		reloadErr := a.membershipChanged(r.Context(), id)
 		a.audit(r.Context(), action, id, "ok", "")
+		if reloadErr != nil {
+			a.internal(w, reloadErr, "gate reload")
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
 }
@@ -657,8 +664,12 @@ func (a *API) addMember(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, err, "add member")
 		return
 	}
-	a.membershipChanged(ctx, id)
+	reloadErr := a.membershipChanged(ctx, id)
 	a.audit(ctx, "member.add", m.JID, "ok", "project="+id+" kind="+m.Kind)
+	if reloadErr != nil {
+		a.internal(w, reloadErr, "gate reload")
+		return
+	}
 	writeJSON(w, http.StatusCreated, memberJSON{Kind: m.Kind, JID: m.JID, PN: m.PN, DisplayName: m.DisplayName, AddedAt: time.Now()})
 }
 
@@ -683,13 +694,24 @@ func (a *API) removeMember(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, err, "remove member")
 		return
 	}
-	a.membershipChanged(ctx, id)
+	reloadErr := a.membershipChanged(ctx, id)
+	if orphaned {
+		// A message may have been saved between RemoveMember and the reload, while the old
+		// index still allowed the chat: purge again now that the gate no longer does.
+		if _, perr := a.d.Store.PurgeOrphanedChat(ctx, jid); perr != nil && err == nil {
+			err = perr
+		}
+	}
 	detail := fmt.Sprintf("project=%s orphaned_deleted=%t", id, orphaned)
-	if err != nil { // rows deleted, some media files could not be removed
-		a.d.Log.Warn().Err(err).Msg("control: media cleanup incomplete")
+	if err != nil { // rows deleted, some messages or media files could not be removed
+		a.d.Log.Warn().Err(err).Msg("control: message cleanup incomplete")
 		detail += " media_cleanup=incomplete"
 	}
 	a.audit(ctx, "member.remove", jid, "ok", detail)
+	if reloadErr != nil {
+		a.internal(w, reloadErr, "gate reload")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"orphaned_deleted": orphaned})
 }
 
