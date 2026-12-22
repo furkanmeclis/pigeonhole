@@ -71,7 +71,9 @@ type downloadState struct {
 }
 
 func (a *API) extensionRoutes(m *http.ServeMux) {
-	m.HandleFunc("GET /api/extensions", a.tx(a.listExtensions))
+	m.HandleFunc("GET /api/extensions", a.listExtensions)
+	m.HandleFunc("GET /api/extensions/redact", a.getRedact)
+	m.HandleFunc("PUT /api/extensions/redact", a.putRedact)
 	m.HandleFunc("GET /api/extensions/transcribe", a.tx(a.getTranscribe))
 	m.HandleFunc("PUT /api/extensions/transcribe", a.tx(a.putTranscribe))
 	m.HandleFunc("POST /api/extensions/transcribe/models/{id}/download", a.tx(a.startDownload))
@@ -188,7 +190,7 @@ func (a *API) getTranscribe(w http.ResponseWriter, r *http.Request) {
 }
 
 // configChanges lists "key=value" for every key that differs between old and new.
-func configChanges(old, cur transcribe.Config) []string {
+func configChanges(old, cur any) []string {
 	var o, n map[string]any
 	ob, _ := json.Marshal(old)
 	nb, _ := json.Marshal(cur)
