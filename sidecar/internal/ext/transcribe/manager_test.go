@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -612,5 +613,79 @@ func TestEngineFactory_MissingParts(t *testing.T) {
 	eng, err := f(c)
 	if err != nil || eng.Model != mp || eng.ModelID != "custom" || eng.Whisper != c.WhisperPath {
 		t.Fatalf("%+v %v", eng, err)
+	}
+}
+
+type countMedia struct{ n atomic.Int32 }
+
+func (c *countMedia) DownloadMedia(cx context.Context, ev model.Event, dir string) (string, error) {
+	c.n.Add(1)
+	return mMedia{}.DownloadMedia(cx, ev, dir)
+}
+
+// countingEngine wraps the env's engine factory and counts how often a job reaches it.
+func (e *menv) countingEngine() *atomic.Int32 {
+	var n atomic.Int32
+	inner := e.deps.Engine
+	e.deps.Engine = func(c Config) (*Engine, error) {
+		n.Add(1)
+		return inner(c)
+	}
+	return &n
+}
+
+func TestManager_RecheckBeforeDownload(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		change       func(e *menv)
+	}{
+		{"project archived", "not_in_project", func(e *menv) { e.gate.set() }},
+		{"project deselected", "not_enabled", func(e *menv) {
+			c := onCfg()
+			c.Projects = []string{"p2"}
+			Save(ctx, e.db, *c)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newMEnv(t, onCfg())
+			media := &countMedia{}
+			e.deps.Media = media
+			engines := e.countingEngine()
+			m := NewManager(e.deps)
+			e.accept(t, m, e.voice(t, "V1", "5")) // queued; workers not started yet
+			e.next(t)
+			tc.change(e)
+			if tc.reason == "not_enabled" {
+				m.Reconfigure(Load(ctx, e.db))
+			}
+			e.start(t, m)
+			waitIdle(t, m)
+			if media.n.Load() != 0 || engines.Load() != 0 {
+				t.Fatalf("download %d engine %d", media.n.Load(), engines.Load())
+			}
+			if e.status(t, "V1") != "none" || len(e.hub.all()) != 1 {
+				t.Fatalf("status %s pubs %d", e.status(t, "V1"), len(e.hub.all()))
+			}
+			a := e.audits(t)
+			if len(a) != 1 || a[0].Result != "skipped" || !strings.Contains(a[0].Detail, "reason="+tc.reason) {
+				t.Fatalf("audit %+v", a)
+			}
+		})
+	}
+}
+
+func TestManager_RequeueRechecksMembership(t *testing.T) {
+	e := newMEnv(t, onCfg())
+	e.voice(t, "V1", "5")
+	e.db.PutTranscriptPending(ctx, mchat, "V1", "audio", time.Now())
+	e.gate.set() // the chat left every project while the sidecar was down
+	media := &countMedia{}
+	e.deps.Media = media
+	engines := e.countingEngine()
+	m := NewManager(e.deps)
+	e.start(t, m)
+	waitIdle(t, m)
+	if media.n.Load() != 0 || engines.Load() != 0 || e.status(t, "V1") != "none" || len(e.hub.all()) != 0 {
+		t.Fatalf("download %d engine %d status %s", media.n.Load(), engines.Load(), e.status(t, "V1"))
 	}
 }

@@ -406,6 +406,18 @@ func (m *Manager) run(ctx context.Context, j queuedJob, rs *runState) {
 		return
 	}
 	cfg := m.config()
+	// Re-check membership and selection before any download: the chat may have left every
+	// project, or the project may have been deselected, since the job was queued (or since
+	// the previous run, for a requeued job).
+	if projects := m.projectsOf(chat); len(projects) == 0 {
+		m.deleteTranscript(chat, id)
+		m.audit(chat, id, j.kind, cfg, model.Transcript{}, 0, "skipped", "not_in_project")
+		return
+	} else if !cfg.Applies(projects) {
+		m.deleteTranscript(chat, id)
+		m.audit(chat, id, j.kind, cfg, model.Transcript{}, 0, "skipped", "not_enabled")
+		return
+	}
 	began := m.d.Now()
 	t, kfDir := m.transcribe(ctx, ev, j.kind, cfg)
 	if m.shuttingDown() {
@@ -432,10 +444,7 @@ func (m *Manager) run(ctx context.Context, j queuedJob, rs *runState) {
 		m.audit(chat, id, j.kind, cfg, t, ms, "skipped", "revoked")
 		return
 	}
-	var projects []string
-	if c, err := types.ParseJID(chat); err == nil {
-		projects = m.d.Gate.Projects(db, c)
-	}
+	projects := m.projectsOf(chat)
 	if len(projects) == 0 {
 		m.deleteTranscript(chat, id)
 		m.audit(chat, id, j.kind, cfg, t, ms, "skipped", "not_in_project")
@@ -449,6 +458,15 @@ func (m *Manager) run(ctx context.Context, j queuedJob, rs *runState) {
 	}
 	m.d.Hub.Publish(out, projects)
 	m.audit(chat, id, j.kind, cfg, t, ms, result, reason)
+}
+
+// projectsOf returns the projects the chat belongs to now (nil if none or unparsable).
+func (m *Manager) projectsOf(chat string) []string {
+	c, err := types.ParseJID(chat)
+	if err != nil {
+		return nil
+	}
+	return m.d.Gate.Projects(context.Background(), c)
 }
 
 func (m *Manager) deleteTranscript(chat, id string) {
