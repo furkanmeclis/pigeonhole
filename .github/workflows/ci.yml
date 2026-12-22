@@ -120,6 +120,47 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test
 
+      # Launch smoke test: the debug app bundle must start and stay up, which catches panics at
+      # launch (e.g. an Objective-C class registered with the wrong instance size).
+      - name: Build debug app bundle
+        working-directory: app
+        run: pnpm tauri build --debug --bundles app --ci
+
+      - name: Launch smoke test
+        env:
+          # Debug builds only: an ephemeral control token instead of the login Keychain.
+          PIGEONHOLE_DEV_NO_KEYCHAIN: "1"
+        run: |
+          set +e
+          app="$(ls -d app/src-tauri/target/debug/bundle/macos/*.app | head -n 1)"
+          exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          # A fresh data directory: nothing from the runner's home is read or written by the sidecar.
+          PIGEONHOLE_HOME="$(mktemp -d)"
+          export PIGEONHOLE_HOME
+          log="$RUNNER_TEMP/pigeonhole-smoke.log"
+          echo "launching $app/Contents/MacOS/$exe (PIGEONHOLE_HOME=$PIGEONHOLE_HOME)"
+          "$app/Contents/MacOS/$exe" >"$log" 2>&1 &
+          pid=$!
+          sleep 10
+          if kill -0 "$pid" 2>/dev/null; then
+            status=0
+            echo "the app is still running after 10 s"
+            kill "$pid"
+            sleep 2
+            kill -9 "$pid" 2>/dev/null
+          else
+            wait "$pid"
+            echo "::error::the app exited within 10 s (exit status $?)"
+            status=1
+          fi
+          pkill -f "$app/Contents/MacOS/pigeonholed"
+          echo "--- app output ---"
+          cat "$log"
+          for f in "$HOME"/Library/Logs/app.pigeonhole.desktop/*.log; do
+            [ -f "$f" ] && { echo "--- $f ---"; cat "$f"; }
+          done
+          exit "$status"
+
   # Windows port: sidecar vet + tests and the Tauri crate on windows-latest. Not a required
   # check yet.
   windows:
