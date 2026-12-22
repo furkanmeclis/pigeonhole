@@ -66,7 +66,7 @@ type Deps struct {
 
 const (
 	serverName    = "pigeonhole"
-	serverVersion = "1.0.0"
+	serverVersion = "0.0.1"
 	// sessionIdle is how long an unused MCP session (and its hello state) is kept.
 	sessionIdle = time.Hour
 	// maxBody bounds request bodies: 16 MB media as base64 plus JSON overhead.

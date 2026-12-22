@@ -177,7 +177,7 @@ and Dependabot security updates.
    `app/src-tauri/tauri.conf.json` and `app/package.json`. From the repository root:
 
    ```sh
-   V=0.1.0
+   V=0.0.1
    git switch -c release/v$V
    for f in app/src-tauri/tauri.conf.json app/package.json; do
      jq --arg v "$V" '.version = $v' "$f" > "$f.tmp" && mv "$f.tmp" "$f"

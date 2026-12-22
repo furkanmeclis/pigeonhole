@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"mime"
 	"net/url"
 	"os"
@@ -111,7 +112,9 @@ func Open(ctx context.Context, dbPath string, db *store.DB, log zerolog.Logger) 
 		return nil, err
 	}
 	f.Close()
-	wastore.SetOSInfo("Pigeonhole", [3]uint32{1, 0, 0})
+	// Shown on the phone under Settings > Linked devices as "Pigeonhole" with a desktop icon.
+	wastore.SetOSInfo("Pigeonhole", [3]uint32{0, 0, 1})
+	wastore.DeviceProps.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum()
 
 	u := url.URL{Scheme: "file", Path: dbPath}
 	dsn := u.String() + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"

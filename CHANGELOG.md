@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-First public release, planned as v0.1.0.
+First public release, planned as v0.0.1. No version is tagged until the maintainer decides.
 
 ### Added
 
