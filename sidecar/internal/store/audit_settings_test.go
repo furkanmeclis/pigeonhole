@@ -20,7 +20,7 @@ func TestAudit_ListFilterOrderLimit(t *testing.T) {
 	base := time.Now().Add(-time.Hour)
 	for i, e := range []Entry{
 		{TS: base, Actor: "ui", Action: "project.create"},
-		{TS: base.Add(time.Minute), Actor: "agent:1", Action: "send"},
+		{TS: base.Add(time.Minute), Actor: "agent:1", Action: "send", Target: "1@s.whatsapp.net"},
 		{TS: base.Add(2 * time.Minute), Actor: "agent:1", Action: "read"},
 	} {
 		if err := db.Audit(ctx, e); err != nil {
@@ -38,6 +38,10 @@ func TestAudit_ListFilterOrderLimit(t *testing.T) {
 	a, _ = db.ListAudit(ctx, AuditFilter{Action: "send"})
 	if len(a) != 1 || a[0].Actor != "agent:1" {
 		t.Fatalf("a=%+v", a)
+	}
+	a, _ = db.ListAudit(ctx, AuditFilter{Target: "1@s.whatsapp.net"})
+	if len(a) != 1 || a[0].Action != "send" {
+		t.Fatalf("target: %+v", a)
 	}
 	a, _ = db.ListAudit(ctx, AuditFilter{Before: base.Add(time.Minute)})
 	if len(a) != 1 || a[0].Action != "project.create" {

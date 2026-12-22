@@ -375,6 +375,9 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/agents", a.createAgent)
 	m.HandleFunc("POST /api/agents/{id}/revoke", a.revokeAgent)
 	m.HandleFunc("PUT /api/agents/{id}/expiry", a.setAgentExpiry)
+	m.HandleFunc("GET /api/report", a.getReport)
+	m.HandleFunc("GET /api/report/notify", a.getReportNotify)
+	m.HandleFunc("PUT /api/report/notify", a.putReportNotify)
 	m.HandleFunc("GET /api/connect-requests", a.listConnect)
 	m.HandleFunc("POST /api/connect-requests/{id}/approve", a.approveConnect)
 	m.HandleFunc("POST /api/connect-requests/{id}/deny", a.denyConnect)
@@ -1017,7 +1020,7 @@ func auditJSON(e store.Entry) auditEntryJSON { return auditEntryJSON(e) }
 
 func (a *API) listAudit(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := store.AuditFilter{Actor: q.Get("actor"), Action: q.Get("action")}
+	f := store.AuditFilter{Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target")}
 	if s := q.Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)
 		if err != nil || n < 1 {
