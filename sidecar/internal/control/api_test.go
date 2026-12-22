@@ -807,6 +807,26 @@ func TestAPI_KillBlocksReadingSetting(t *testing.T) {
 	}
 }
 
+func TestAPI_SystemNotificationsSetting(t *testing.T) {
+	e := newAPIEnv(t)
+	var s map[string]any
+	e.ok("GET", "/api/settings", nil, &s)
+	if s[SystemNotificationsKey] != false {
+		t.Fatalf("default %v (notifications are opt-in)", s[SystemNotificationsKey])
+	}
+	if code, _ := e.req("PUT", "/api/settings", map[string]any{SystemNotificationsKey: 1}, nil); code != http.StatusBadRequest {
+		t.Fatalf("non-bool accepted: %d", code)
+	}
+	e.ok("PUT", "/api/settings", map[string]any{SystemNotificationsKey: true}, &s)
+	if s[SystemNotificationsKey] != true {
+		t.Fatalf("after put %v", s)
+	}
+	e.ok("GET", "/api/settings", nil, &s)
+	if s[SystemNotificationsKey] != true {
+		t.Fatalf("not persisted %v", s)
+	}
+}
+
 func TestShutdown(t *testing.T) {
 	e := newAPIEnv(t)
 	if code, _ := e.req("POST", "/api/shutdown", nil, nil); code != http.StatusNotFound {

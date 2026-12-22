@@ -1194,8 +1194,12 @@ type boolSetting struct {
 // only outbound actions.
 const KillBlocksReadingKey = "kill_blocks_reading"
 
+// SystemNotificationsKey: the app posts system notifications (connection requests, keyword
+// alerts, the end-of-day summary). Off by default; the owner opts in under Settings.
+const SystemNotificationsKey = "system_notifications"
+
 // BoolKeys are the on/off settings.
-var BoolKeys = []boolSetting{{KillBlocksReadingKey, false}}
+var BoolKeys = []boolSetting{{KillBlocksReadingKey, false}, {SystemNotificationsKey, false}}
 
 // ReadBool reads an on/off setting; an unreadable setting gives fail-closed true for
 // KillBlocksReadingKey and def otherwise, with the error.
