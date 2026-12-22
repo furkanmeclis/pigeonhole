@@ -275,3 +275,62 @@ func TestLimiter_ConcurrentAllowNeverExceeds(t *testing.T) {
 		t.Fatalf("allowed=%d want 6", ok)
 	}
 }
+
+func TestUsage(t *testing.T) {
+	l, c := newTest()
+	u := l.Usage()
+	if u.AccountDay != (Window{Used: 0, Limit: 200}) || u.ChatHour != (Window{Limit: 20}) ||
+		u.AgentMinute != (Window{Limit: 6}) || u.AgentHour != (Window{Limit: 60}) {
+		t.Fatalf("empty usage: %+v", u)
+	}
+	for i := 0; i < 3; i++ {
+		if err := l.Allow("a1", "chat1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := l.Allow("a2", "chat2"); err != nil {
+		t.Fatal(err)
+	}
+	u = l.Usage()
+	if u.AccountDay.Used != 4 || u.ChatHour != (Window{Used: 3, Limit: 20, Key: "chat1"}) ||
+		u.AgentMinute != (Window{Used: 3, Limit: 6, Key: "a1"}) || u.AgentHour != (Window{Used: 3, Limit: 60, Key: "a1"}) {
+		t.Fatalf("usage: %+v", u)
+	}
+
+	// The minute window empties first; the hour and day windows keep counting.
+	c.Advance(2 * time.Minute)
+	if err := l.Allow("a2", "chat2"); err != nil {
+		t.Fatal(err)
+	}
+	u = l.Usage()
+	if u.AgentMinute != (Window{Used: 1, Limit: 6, Key: "a2"}) || u.AgentHour.Used != 3 || u.AccountDay.Used != 5 {
+		t.Fatalf("after 2m: %+v", u)
+	}
+	c.Advance(time.Hour)
+	u = l.Usage()
+	if u.AgentHour.Used != 0 || u.ChatHour.Used != 0 || u.AccountDay.Used != 5 {
+		t.Fatalf("after 1h: %+v", u)
+	}
+
+	l.SetConfig(Config{AgentPerMin: 2, AgentPerHour: 10, ChatPerHour: 5, AccountPerDay: 50})
+	l.SetKill(true)
+	u = l.Usage()
+	if u.AgentMinute.Limit != 2 || u.AccountDay.Limit != 50 || !u.Kill {
+		t.Fatalf("config/kill: %+v", u)
+	}
+}
+
+func TestUsageDoesNotMutate(t *testing.T) {
+	l, c := newTest()
+	if err := l.Allow("a1", "chat1"); err != nil {
+		t.Fatal(err)
+	}
+	c.Advance(2 * time.Hour)
+	_ = l.Usage()
+	l.mu.Lock()
+	n := len(l.agents["a1"])
+	l.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("Usage pruned the window: %d", n)
+	}
+}

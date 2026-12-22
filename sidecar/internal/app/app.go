@@ -137,11 +137,12 @@ func RotateBackups(dir string, keep int) error {
 	return errors.Join(errs...)
 }
 
-const limiterKey = "limiter_day"
+// LimiterKey is the setting that persists the account/day send window (JSON timestamps).
+const LimiterKey = "limiter_day"
 
 // restoreLimiter reloads the account/day window; future timestamps are clamped to now.
 func restoreLimiter(ctx context.Context, db *store.DB, lim *limits.Limiter, log zerolog.Logger) {
-	v, ok, err := db.GetSetting(ctx, limiterKey)
+	v, ok, err := db.GetSetting(ctx, LimiterKey)
 	if err != nil || !ok || v == "" {
 		return
 	}
@@ -162,7 +163,7 @@ func restoreLimiter(ctx context.Context, db *store.DB, lim *limits.Limiter, log 
 func snapshotLimiter(ctx context.Context, db *store.DB, lim *limits.Limiter, log zerolog.Logger) {
 	b, err := json.Marshal(lim.Snapshot())
 	if err == nil {
-		err = db.SetSetting(ctx, limiterKey, string(b))
+		err = db.SetSetting(ctx, LimiterKey, string(b))
 	}
 	if err != nil {
 		log.Error().Err(err).Msg("limiter snapshot failed")

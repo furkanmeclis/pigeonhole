@@ -10,12 +10,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/app"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/model"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
@@ -200,5 +202,16 @@ func Seed(ctx context.Context, db *store.DB, now time.Time) error {
 			return err
 		}
 	}
-	return nil
+
+	// 37 sends spread over the last 20 hours fill the account/day window the menu-bar panel
+	// shows. (The per-agent and per-chat windows are in memory only and start empty.)
+	var sent []time.Time
+	for i := 37; i > 0; i-- {
+		sent = append(sent, at(i*32).UTC())
+	}
+	b, err := json.Marshal(sent)
+	if err != nil {
+		return err
+	}
+	return db.SetSetting(ctx, app.LimiterKey, string(b))
 }

@@ -646,3 +646,24 @@ func TestAPI_CheckNumberName(t *testing.T) {
 		t.Fatalf("unknown number: %d", code)
 	}
 }
+
+func TestAPI_LimitsUsage(t *testing.T) {
+	e := newAPIEnv(t)
+	if code, _ := e.req("GET", "/api/limits/usage", nil, map[string]string{"X-Control-Token": "wrong"}); code != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", code)
+	}
+	if err := e.lim.Allow("agent-1", "905550000010@s.whatsapp.net"); err != nil {
+		t.Fatal(err)
+	}
+	var u limits.Usage
+	e.ok("GET", "/api/limits/usage", nil, &u)
+	if u.AccountDay != (limits.Window{Used: 1, Limit: 200}) ||
+		u.ChatHour != (limits.Window{Used: 1, Limit: 20, Key: "905550000010@s.whatsapp.net"}) ||
+		u.AgentMinute != (limits.Window{Used: 1, Limit: 6, Key: "agent-1"}) ||
+		u.AgentHour != (limits.Window{Used: 1, Limit: 60, Key: "agent-1"}) || u.Kill {
+		t.Fatalf("usage %+v", u)
+	}
+	if code, _ := e.req("POST", "/api/limits/usage", nil, nil); code/100 == 2 {
+		t.Fatalf("POST accepted: %d", code)
+	}
+}

@@ -340,6 +340,7 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/agents/{id}/revoke", a.revokeAgent)
 	m.HandleFunc("GET /api/audit", a.listAudit)
 	m.HandleFunc("GET /api/monitors", a.monitors)
+	m.HandleFunc("GET /api/limits/usage", a.limitsUsage)
 	m.HandleFunc("GET /api/settings", a.getSettings)
 	m.HandleFunc("PUT /api/settings", a.putSettings)
 	m.HandleFunc("POST /api/kill", a.kill)
@@ -850,6 +851,11 @@ func (a *API) monitors(w http.ResponseWriter, r *http.Request) {
 		out = append(out, monitorJSON(m))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// limitsUsage reports how full each send window is (read-only; for the menu-bar panel).
+func (a *API) limitsUsage(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.d.Limiter.Usage())
 }
 
 // ---------------------------------------------------------------------------

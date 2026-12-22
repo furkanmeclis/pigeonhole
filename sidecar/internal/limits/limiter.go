@@ -218,3 +218,52 @@ func (l *Limiter) Restore(ts []time.Time) {
 func (l *Limiter) Jitter() time.Duration {
 	return time.Second + time.Duration(l.rnd(int64(2*time.Second)+1))
 }
+
+// Window is one cap's current fill. Key names the busiest agent or chat for the per-agent and
+// per-chat windows (empty when nothing was sent).
+type Window struct {
+	Used  int    `json:"used"`
+	Limit int    `json:"limit"`
+	Key   string `json:"key,omitempty"`
+}
+
+// Usage is how full each window is right now. The per-agent and per-chat windows report the
+// busiest agent or chat, since that is the one closest to its cap.
+type Usage struct {
+	AccountDay  Window `json:"account_day"`
+	ChatHour    Window `json:"chat_hour"`
+	AgentMinute Window `json:"agent_minute"`
+	AgentHour   Window `json:"agent_hour"`
+	Kill        bool   `json:"kill"`
+}
+
+// busiest returns the key with the most entries in window (ties: smallest key, for stable
+// output) and that count.
+func busiest(m map[string][]time.Time, now time.Time, window time.Duration) (string, int) {
+	key, n := "", 0
+	for k, ts := range m {
+		c := len(inWindow(ts, now, window))
+		if c > n || (c == n && c > 0 && k < key) {
+			key, n = k, c
+		}
+	}
+	return key, n
+}
+
+// Usage reports the current fill of every window. It does not modify the limiter.
+func (l *Limiter) Usage() Usage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.clock()
+	u := Usage{
+		AccountDay:  Window{Used: len(inWindow(l.day, now, dayWindow)), Limit: l.cfg.AccountPerDay},
+		ChatHour:    Window{Limit: l.cfg.ChatPerHour},
+		AgentMinute: Window{Limit: l.cfg.AgentPerMin},
+		AgentHour:   Window{Limit: l.cfg.AgentPerHour},
+		Kill:        l.kill,
+	}
+	u.ChatHour.Key, u.ChatHour.Used = busiest(l.chats, now, hourWindow)
+	u.AgentMinute.Key, u.AgentMinute.Used = busiest(l.agents, now, minuteWindow)
+	u.AgentHour.Key, u.AgentHour.Used = busiest(l.agents, now, hourWindow)
+	return u
+}
