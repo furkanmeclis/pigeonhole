@@ -22,7 +22,7 @@ use tokio::sync::{mpsc::Receiver, watch, Notify};
 
 use crate::tray::TrayModel;
 
-pub const KEYCHAIN_SERVICE: &str = "io.github.furkanmeclis.pigeonhole";
+pub const KEYCHAIN_SERVICE: &str = "app.pigeonhole.desktop";
 pub const KEYCHAIN_ACCOUNT: &str = "control-token";
 const TOKEN_ENV: &str = "PIGEONHOLE_CONTROL_TOKEN";
 /// Exact sidecar arguments. `--exit-on-stdin-eof` makes the sidecar stop when our end of
@@ -143,7 +143,7 @@ pub fn generate_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
-/// Reads the control token from the Keychain (service `io.github.furkanmeclis.pigeonhole`, account
+/// Reads the control token from the Keychain (service `app.pigeonhole.desktop`, account
 /// `control-token`), creating it if missing. If the Keychain is unavailable an ephemeral
 /// token is used for this run. The token value is never logged.
 pub fn load_or_create_token() -> String {
