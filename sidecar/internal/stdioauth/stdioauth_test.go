@@ -418,3 +418,44 @@ func TestSameClientTwoBridgesShareRotation(t *testing.T) {
 		t.Fatalf("keychain holds neither bridge's token")
 	}
 }
+
+// failingDelete is a keychain whose deletes fail; it counts Accounts calls.
+type failingDelete struct {
+	*keychain.Memory
+	lists atomic.Int32
+}
+
+func (f *failingDelete) Accounts(service string) ([]string, error) {
+	f.lists.Add(1)
+	return f.Memory.Accounts(service)
+}
+
+func (f *failingDelete) Delete(service, account string) error {
+	if account == "agt_old" {
+		return errors.New("not allowed")
+	}
+	return f.Memory.Delete(service, account)
+}
+
+// A legacy item that cannot be deleted does not fail Start, and is not retried later.
+func TestLegacyDropFailureNotRetried(t *testing.T) {
+	e := newEnv(t)
+	kc := &failingDelete{Memory: e.kc}
+	_ = kc.Set(svc, "agt_old", "phr_old")
+	c := e.cfg()
+	c.Keychain = kc
+	c.PendingDir = t.TempDir()
+	e.decide(true)
+	if _, err := Start(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.said(), "could not remove an old Keychain item") {
+		t.Fatalf("no message: %q", e.said())
+	}
+	if _, err := Start(ctx, c); err != nil { // reuses the stored connection
+		t.Fatal(err)
+	}
+	if n := kc.lists.Load(); n != 1 {
+		t.Fatalf("legacy cleanup attempted %d times", n)
+	}
+}

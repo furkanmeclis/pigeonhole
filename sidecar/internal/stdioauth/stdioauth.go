@@ -109,10 +109,7 @@ func Start(ctx context.Context, c Config) (*Source, error) {
 		c.Out = io.Discard
 	}
 	s := &Source{c: c, account: keychain.ClientAccount(c.ClientName)}
-	// Best effort: a leftover pre per-client item holds an unusable refresh token.
-	if err := keychain.DropLegacy(c.Keychain, c.Service); err != nil {
-		fmt.Fprintf(c.Out, "Pigeonhole: could not remove an old Keychain item: %v\n", err)
-	}
+	s.dropLegacyOnce()
 	raw, err := c.Keychain.Get(c.Service, s.account)
 	switch {
 	case err == nil:
@@ -138,6 +135,28 @@ func Start(ctx context.Context, c Config) (*Source, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// dropLegacyOnce removes Keychain items from before per-client accounts (they hold an
+// unusable refresh token). Best effort and attempted once: a marker file in PendingDir
+// records the attempt, so a delete that keeps failing (e.g. an item this executable may not
+// touch) does not cost a Keychain round trip, or a message, on every launch. Without
+// PendingDir it is attempted on every start. It never fails Start.
+func (s *Source) dropLegacyOnce() {
+	marker := ""
+	if s.c.PendingDir != "" {
+		h := sha256.Sum256([]byte(s.c.Service))
+		marker = filepath.Join(s.c.PendingDir, "legacy-keychain-"+hex.EncodeToString(h[:8])+".done")
+		if _, err := os.Lstat(marker); err == nil {
+			return
+		}
+	}
+	if err := keychain.DropLegacy(s.c.Keychain, s.c.Service); err != nil {
+		fmt.Fprintf(s.c.Out, "Pigeonhole: could not remove an old Keychain item (not retried): %v\n", err)
+	}
+	if marker != "" {
+		_ = os.WriteFile(marker, nil, 0o600)
+	}
 }
 
 func (s *Source) valid() (string, bool) {
