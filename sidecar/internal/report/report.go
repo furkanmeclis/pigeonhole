@@ -98,6 +98,9 @@ type Agent struct {
 	Denied    int       `json:"denied"`
 	Masked    int       `json:"masked"`
 	Last      time.Time `json:"last"`
+	// Series is the agent's tool calls per bucket, in the order of Report.Buckets (for the
+	// sparklines on the Agents and Report pages).
+	Series []int `json:"series"`
 }
 
 // Chat is one chat's activity (by its JID; the UI names it).
@@ -160,12 +163,8 @@ func Build(rows []store.ReportRow, r Range) Report {
 	for t := r.From; t.Before(r.To); t = step(t) {
 		rep.Buckets = append(rep.Buckets, Bucket{Start: t})
 	}
-	bucket := func(t time.Time) *Bucket {
-		i := sort.Search(len(rep.Buckets), func(i int) bool { return rep.Buckets[i].Start.After(t) }) - 1
-		if i < 0 {
-			return nil
-		}
-		return &rep.Buckets[i]
+	bucketIndex := func(t time.Time) int {
+		return sort.Search(len(rep.Buckets), func(i int) bool { return rep.Buckets[i].Start.After(t) }) - 1
 	}
 	agents := map[string]*Agent{}
 	active := map[string]bool{}
@@ -174,14 +173,18 @@ func Build(rows []store.ReportRow, r Range) Report {
 		if row.Slot.Before(r.From) || !row.Slot.Before(r.To) {
 			continue
 		}
-		b := bucket(row.Slot)
+		bi := bucketIndex(row.Slot)
+		var b *Bucket
+		if bi >= 0 {
+			b = &rep.Buckets[bi]
+		}
 		ok := row.Result == "ok"
 		isTool := tools[row.Action]
 		byAgent := (isTool || strings.HasPrefix(row.Action, "queue.")) && row.Actor != "anonymous" && row.Actor != ""
 		var ag *Agent
 		if byAgent {
 			if ag = agents[row.Actor]; ag == nil {
-				ag = &Agent{Name: row.Actor}
+				ag = &Agent{Name: row.Actor, Series: make([]int, len(rep.Buckets))}
 				agents[row.Actor] = ag
 			}
 			if row.Last.After(ag.Last) {
@@ -202,6 +205,9 @@ func Build(rows []store.ReportRow, r Range) Report {
 			rep.Totals.Calls += row.Count
 			if ag != nil {
 				ag.Calls += row.Count
+				if bi >= 0 {
+					ag.Series[bi] += row.Count
+				}
 			}
 			if ch != nil {
 				ch.Calls += row.Count
