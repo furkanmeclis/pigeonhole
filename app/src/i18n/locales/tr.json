@@ -13,7 +13,8 @@
     "audit": "Etkinlik",
     "monitors": "Monitörler",
     "settings": "Ayarlar",
-    "extensions": "Eklentiler"
+    "extensions": "Eklentiler",
+    "report": "Rapor"
   },
   "pageHint": {
     "connection": "Bu Mac'in bağlı olduğu WhatsApp hesabı",
@@ -22,7 +23,8 @@
     "audit": "Agent'ların ve sizin yaptığınız her şey, en yeni üstte",
     "monitors": "Şu anda yeni mesajları dinleyen agent'lar",
     "settings": "Limitler, veri saklama ve tercihler",
-    "extensions": "Bu Mac'te çalışan isteğe bağlı özellikler"
+    "extensions": "Bu Mac'te çalışan isteğe bağlı özellikler",
+    "report": "Agent'ların yaptıkları, sayılarla: mesaj içeriği asla"
   },
   "state": {
     "connected": "Bağlı",
@@ -220,6 +222,37 @@
       "manual": "Elle token",
       "oauth": "Onay",
       "device": "Masaüstü köprüsü"
+    },
+    "expiry": {
+      "label": "Erişim süresi",
+      "hint": "Süre dolunca agent'ın bağlantısı kesilir ve erişimi kaldırılır.",
+      "choice": {
+        "none": "Süre sınırı yok",
+        "1h": "1 saat",
+        "8h": "8 saat",
+        "today": "Bugün gün sonuna kadar",
+        "7d": "7 gün",
+        "custom": "Bir tarih ve saate kadar…"
+      },
+      "until": "Bitiş",
+      "problem": {
+        "missing": "Bir tarih ve saat seçin.",
+        "past": "İleri bir zaman seçin.",
+        "tooFar": "En çok bir yıl sonrası."
+      },
+      "column": "Süre",
+      "in": "Bitiş: {{when}}",
+      "expired": "Süresi doldu",
+      "none": "Sınırsız",
+      "change": "{{name}} için süre sınırını değiştir",
+      "title": "{{name}} için süre sınırı",
+      "current": "Erişim şu an {{when}} tarihinde bitiyor.",
+      "currentNone": "Erişimin şu an süre sınırı yok.",
+      "newLabel": "Yeni sınır, şu andan itibaren",
+      "plusDay": "Bir gün daha",
+      "remove": "Sınırı kaldır",
+      "saved": "Erişim artık {{when}} tarihinde bitiyor.",
+      "removed": "Süre sınırı kaldırıldı."
     }
   },
   "audit": {
@@ -297,10 +330,14 @@
       "queue.sent": "Sıradaki gönderimi gönderdi",
       "queue.cancel": "Sıradaki gönderimi iptal etti",
       "queue.expire": "Sıradaki gönderimin süresi doldu",
-      "queue.fail": "Sıradaki gönderim düşürüldü"
+      "queue.fail": "Sıradaki gönderim düşürüldü",
+      "agent.expiry": "Bir agent'ın süre sınırını değiştirdi",
+      "agent.expire": "Agent'ın erişim süresi doldu",
+      "settings.report": "Gün sonu özetini değiştirdi"
     },
     "notSent": "gönderilmemiş olabilir",
-    "transcriptBadge": "Yazıya döküm"
+    "transcriptBadge": "Yazıya döküm",
+    "targetFilter": "Sohbet: {{target}}"
   },
   "monitors": {
     "lead": "Monitör, bir projedeki yeni mesajları bekleyen bir agent'tır. 10 dakika çağrılmayan monitörler, projeyi değiştirdiğinizde veya agent'ı iptal ettiğinizde kapanır.",
@@ -399,13 +436,13 @@
     },
     "quiet": {
       "title": "Sessiz saatler",
-      "hint": "Ajanların ne zaman gönderebileceğini belirleyen haftalık plan. Okuma etkilenmez. Saatler bu bilgisayarın saat dilimindedir; başlangıcından önce biten bir aralık gece yarısını geçer.",
-      "broken": "Sessiz saatler ayarı okunamadı, bu yüzden ajanlar gönderemiyor. Düzeltmek için planı yeniden kaydedin.",
+      "hint": "Agent'ların ne zaman gönderebileceğini belirleyen haftalık plan. Okuma etkilenmez. Saatler bu bilgisayarın saat dilimindedir; başlangıcından önce biten bir aralık gece yarısını geçer.",
+      "broken": "Sessiz saatler ayarı okunamadı, bu yüzden agent'lar gönderemiyor. Düzeltmek için planı yeniden kaydedin.",
       "enabled": "Sessiz saatler",
       "enabledHint": "Gönderimi (mesaj, tepki, medya ve okundu bilgisi) bir plana bağlar.",
       "mode": "Aşağıdaki saatler",
-      "modeAllow": "Ajanlar yalnız bu saatlerde gönderebilir",
-      "modeBlock": "Ajanlar bu saatlerde gönderemez",
+      "modeAllow": "Agent'lar yalnız bu saatlerde gönderebilir",
+      "modeBlock": "Agent'lar bu saatlerde gönderemez",
       "queue": "Gönderim kapalıyken sıraya al",
       "queueHint": "Gönderimleri reddetmek yerine bekletir ve gönderim açılınca kendiliğinden gönderir. O anda yeniden denetlenir (erişim, sınırlar, acil durdurma) ve 72 saat sonra geçersiz olur.",
       "presets": "Hazır planlar",
@@ -414,11 +451,11 @@
         "everyday": "Her gün 08:00–22:00"
       },
       "everyDay": "her gün",
-      "summaryOff": "Sessiz saatler kapalı: ajanlar her zaman gönderebilir.",
-      "summaryNever": "Saat girilmedi: ajanlar hiç gönderemez.",
-      "summaryAlways": "Saat girilmedi: ajanlar her zaman gönderebilir.",
-      "summaryAllow": "Ajanlar şu saatlerde gönderebilir: {{schedule}}.",
-      "summaryBlock": "Ajanlar şu saatlerde gönderemez: {{schedule}}.",
+      "summaryOff": "Sessiz saatler kapalı: agent'lar her zaman gönderebilir.",
+      "summaryNever": "Saat girilmedi: agent'lar hiç gönderemez.",
+      "summaryAlways": "Saat girilmedi: agent'lar her zaman gönderebilir.",
+      "summaryAllow": "Agent'lar şu saatlerde gönderebilir: {{schedule}}.",
+      "summaryBlock": "Agent'lar şu saatlerde gönderemez: {{schedule}}.",
       "summaryQueue": "Diğer saatlerde gönderimleri sıraya alınır ve gönderim açılınca gider.",
       "summaryRefuse": "Diğer saatlerde gönderimleri, gönderimin ne zaman açılacağı bildirilerek reddedilir.",
       "nowOpen": "Gönderim şu an açık.",
@@ -439,11 +476,11 @@
         "empty": "Bir aralık aynı saatte başlayıp bitemez.",
         "overlap": "Aralıklar çakışıyor (gece yarısını geçenler dahil).",
         "tooMany": "Günde en çok {{max}} aralık.",
-        "noRanges": "En az bir aralık ekleyin, yoksa ajanlar hiç gönderemez."
+        "noRanges": "En az bir aralık ekleyin, yoksa agent'lar hiç gönderemez."
       },
       "queued_one": "{{count}} gönderim bekliyor",
       "queued_other": "{{count}} gönderim bekliyor",
-      "queueAgent": "Ajan",
+      "queueAgent": "Agent",
       "queueWhat": "İşlem",
       "queueChat": "Sohbet",
       "queueSince": "Sıraya alındı",
@@ -644,6 +681,84 @@
       },
       "whisperDownload": "whisper-cli winget'te yok. whisper.cpp sürümlerinden whisper-bin-x64.zip dosyasını indirin, bir klasöre açın (örneğin C:\\Program Files\\whisper.cpp), sonra yukarıdan whisper-cli.exe'yi seçin veya Yeniden kontrol et'e basın.",
       "openWhisperReleases": "whisper.cpp sürümlerini aç"
+    }
+  },
+  "report": {
+    "range": {
+      "label": "Dönem",
+      "today": "Bugün",
+      "yesterday": "Dün",
+      "7d": "Son 7 gün",
+      "custom": "Özel"
+    },
+    "copyCSV": "CSV olarak kopyala",
+    "copied": "Rapor CSV olarak kopyalandı.",
+    "showActivity": "Etkinliği göster",
+    "card": {
+      "agents": "Etkin agent",
+      "read": "Okunan mesaj",
+      "sent": "Gönderilen mesaj",
+      "reactions": "Tepki",
+      "alerts": "Anahtar kelime uyarısı",
+      "denied": "Reddedilen deneme",
+      "quiet": "Sessiz saatler",
+      "quietSplit": "{{refused}} reddedildi · {{queued}} sıraya alındı",
+      "transcriptions": "Yazıya dökme",
+      "masked": "Maskelenen değer"
+    },
+    "emptyTitle": "Bu dönemde etkinlik yok",
+    "emptyBody": "Agent'lar mesaj okuyup gönderdikçe sayılar burada görünür.",
+    "chart": {
+      "hourly": "Saate göre",
+      "daily": "Güne göre",
+      "metric": "Göster",
+      "label": "Zamana göre {{metric}}",
+      "barTitle": "{{when}}: {{count}} · {{metric}}"
+    },
+    "metric": {
+      "read": "Okunan",
+      "sent": "Gönderilen",
+      "reactions": "Tepki",
+      "alerts": "Uyarı",
+      "denied": "Reddedilen"
+    },
+    "agents": {
+      "title": "Agent'a göre",
+      "name": "Agent",
+      "empty": "Agent etkinliği yok"
+    },
+    "chats": {
+      "title": "Sohbete göre",
+      "chat": "Sohbet",
+      "empty": "Sohbet etkinliği yok"
+    },
+    "col": {
+      "calls": "Çağrı",
+      "read": "Okunan",
+      "sent": "Gönderilen",
+      "reactions": "Tepki",
+      "denied": "Reddedilen",
+      "masked": "Maskelenen",
+      "alerts": "Uyarı"
+    },
+    "last": "Son",
+    "privacy": "Bu bilgisayardaki etkinlik kaydından üretilir: yalnız sayılar, mesaj içeriği asla.",
+    "notify": {
+      "title": "Gün sonu özeti",
+      "hint": "Seçtiğiniz saatte bugünün sayılarını (agent, okunan, gönderilen, uyarı) içeren bir bildirim. Mesaj içeriği asla.",
+      "enabled": "Her gün özet gönder",
+      "time": "Saat"
+    },
+    "tray": {
+      "line": "Bugün: {{parts}}",
+      "agents_one": "{{count}} agent",
+      "agents_other": "{{count}} agent",
+      "read_one": "{{count}} okundu",
+      "read_other": "{{count}} okundu",
+      "sent_one": "{{count}} gönderildi",
+      "sent_other": "{{count}} gönderildi",
+      "alerts_one": "{{count}} uyarı",
+      "alerts_other": "{{count}} uyarı"
     }
   }
 }

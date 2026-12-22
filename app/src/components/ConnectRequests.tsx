@@ -15,6 +15,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { useToast } from "@astryxdesign/core/Toast";
 
+import { DurationPicker, durationOK, durationToISO, NO_LIMIT, type DurationValue } from "./DurationPicker";
 import { api, type ConnectRequest, type Project } from "../api";
 import { approveRequest, denyRequest, processText, suggestName } from "../connect";
 import { errorText, formatTime } from "../util";
@@ -93,6 +94,7 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
   const [name, setName] = useState("");
   const [pids, setPids] = useState<string[]>([]);
   const [canWrite, setCanWrite] = useState(false);
+  const [limit, setLimit] = useState<DurationValue>(NO_LIMIT);
 
   const id = request?.id;
   const clientName = request?.client_name ?? "";
@@ -102,6 +104,7 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
     setName(suggestName(clientName));
     setPids([]);
     setCanWrite(false);
+    setLimit(NO_LIMIT);
     void api.projects().then((ps) => setProjects(ps.filter((p) => !p.archived)), () => setProjects([]));
   }, [id, clientName]);
 
@@ -159,6 +162,7 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
             emptyText={t("agents.noProjects")}
           />
           <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />
+          <DurationPicker value={limit} onChange={setLimit} />
           <HStack gap={2} hAlign="end">
             <Button
               variant="ghost"
@@ -176,10 +180,10 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
             <Button
               variant="primary"
               label={t("connect.request.approve")}
-              isDisabled={!name.trim() || pids.length === 0}
+              isDisabled={!name.trim() || pids.length === 0 || !durationOK(limit)}
               clickAction={async () => {
                 try {
-                  await approveRequest(request.id, name.trim(), pids, canWrite);
+                  await approveRequest(request.id, name.trim(), pids, canWrite, durationToISO(limit));
                   toast({ body: t("connect.request.approved", { name: name.trim() }), type: "info" });
                   onClose();
                 } catch (e) {

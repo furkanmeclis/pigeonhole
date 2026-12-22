@@ -61,6 +61,10 @@ pub struct Strings {
     pub alert_title: &'static str,
     /// Keyword alert notification body; {chat} is the chat's name (never message text).
     pub alert_body: &'static str,
+    /// End-of-day summary notification title.
+    pub daily_title: &'static str,
+    /// End-of-day summary body; {agents}, {read}, {sent}, {alerts} are today's counts.
+    pub daily_body: &'static str,
 }
 
 pub static EN: Strings = Strings {
@@ -81,6 +85,8 @@ pub static EN: Strings = Strings {
     connect_pending: "Agents waiting for approval: {n}",
     alert_title: "Keyword: {keyword}",
     alert_body: "New message in {chat}",
+    daily_title: "Today in Pigeonhole",
+    daily_body: "Agents: {agents} · Read: {read} · Sent: {sent} · Alerts: {alerts}",
 };
 
 pub static TR: Strings = Strings {
@@ -101,6 +107,8 @@ pub static TR: Strings = Strings {
     connect_pending: "Onay bekleyen ajanlar: {n}",
     alert_title: "Anahtar kelime: {keyword}",
     alert_body: "{chat} sohbetinde yeni mesaj",
+    daily_title: "Bugün Pigeonhole'da",
+    daily_body: "Agent: {agents} · Okunan: {read} · Gönderilen: {sent} · Uyarı: {alerts}",
 };
 
 #[cfg(test)]

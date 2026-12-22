@@ -21,6 +21,7 @@ type AuditFilter struct {
 	Limit  int
 	Actor  string
 	Action string
+	Target string    // exact target, e.g. a chat JID
 	Before time.Time // only entries strictly older than this
 }
 
@@ -57,6 +58,10 @@ func (d *DB) ListAudit(ctx context.Context, f AuditFilter) ([]Entry, error) {
 	if f.Action != "" {
 		q += ` AND action=?`
 		args = append(args, f.Action)
+	}
+	if f.Target != "" {
+		q += ` AND target=?`
+		args = append(args, f.Target)
 	}
 	if !f.Before.IsZero() {
 		q += ` AND ts<?`

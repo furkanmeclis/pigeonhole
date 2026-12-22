@@ -58,6 +58,14 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   `history_fill_failed` monitor events. Max 3 per hour per agent.
 - Activity marks transcript rows with a badge; the menu-bar panel shows how many messages are
   being transcribed.
+- Activity report (Report page and a tray popover line): today, yesterday, the last 7 days or a
+  custom range, with summary counts, an hourly or daily chart, per-agent and per-chat rows that
+  open the Activity log filtered, CSV copy and an optional end-of-day summary notification. Built
+  from the activity log only (counts, never content); the log gets an index on time.
+- Time-limited agent access: when approving a connection or creating a token, choose 1 hour,
+  8 hours, until the end of today, 7 days, a date and time, or no limit. The Agents page shows
+  the time left and can extend, shorten or remove the limit. Expired agents are refused at once,
+  then revoked (tokens deleted, monitors closed, audited), also at startup.
 - Quiet hours (Settings → Quiet hours): a weekly schedule (local time, ranges may cross
   midnight) of when agents may send, or may not. Closed sends are refused with the reopening time
   or, as an option, queued and sent when sending opens (re-checked then, kept across restarts,

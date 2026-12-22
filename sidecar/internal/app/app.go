@@ -448,7 +448,8 @@ func background(ctx context.Context, db *store.DB, hub *monitor.Hub, pipe *wa.Pi
 			hub.Sweep()
 			pipe.ReleaseHeld(ctx)
 			lim.Gc()
-			api.TickQuiet(ctx) // quiet hours opened or closed: tell the UI and the tray
+			api.TickQuiet(ctx)  // quiet hours opened or closed: tell the UI and the tray
+			api.TickReport(ctx) // the owner's end-of-day summary, if on
 		case <-hour.C:
 			hourly()
 		}

@@ -88,8 +88,8 @@ export function forgetRequest(id: string): void {
 }
 
 /** Approve with the owner's choices, then drop it from the list. */
-export async function approveRequest(id: string, name: string, projectIds: string[], canWrite: boolean): Promise<void> {
-  await api.approveConnect(id, name, projectIds, canWrite);
+export async function approveRequest(id: string, name: string, projectIds: string[], canWrite: boolean, expiresAt: string | null = null): Promise<void> {
+  await api.approveConnect(id, name, projectIds, canWrite, expiresAt);
   forgetRequest(id);
 }
 

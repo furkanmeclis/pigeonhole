@@ -106,6 +106,52 @@ html.tray body {
   min-width: 96px;
 }
 
+/* Report: a plain SVG bar chart; colors come from the theme's data palette. */
+.ph-chart {
+  display: block;
+  overflow: visible;
+}
+.ph-chart-grid {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.ph-chart-axis {
+  fill: var(--color-text-secondary);
+  font-size: 11px;
+}
+.ph-chart-fill {
+  fill: var(--color-data-categorical-blue, var(--color-accent));
+}
+.ph-chart-hit {
+  fill: transparent;
+}
+.ph-chart-bar.is-clickable {
+  cursor: pointer;
+}
+.ph-chart-bar:hover .ph-chart-fill {
+  opacity: 0.8;
+}
+.ph-chart[data-metric="sent"] .ph-chart-fill {
+  fill: var(--color-data-categorical-teal, var(--color-accent));
+}
+.ph-chart[data-metric="reactions"] .ph-chart-fill {
+  fill: var(--color-data-categorical-purple, var(--color-accent));
+}
+.ph-chart[data-metric="alerts"] .ph-chart-fill {
+  fill: var(--color-data-categorical-orange, var(--color-accent));
+}
+.ph-chart[data-metric="denied"] .ph-chart-fill {
+  fill: var(--color-data-categorical-red, var(--color-accent));
+}
+
+/* Report: summary cards in a responsive grid. */
+.ph-report-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
 /* Windows 11 flyouts have smaller corners than macOS menus. */
 html.platform-windows.tray .tray-panel {
   border-radius: 8px;

@@ -18,7 +18,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
-use crate::control::{self, KeywordAlert, PendingRequest};
+use crate::control::{self, DailyReport, KeywordAlert, PendingRequest};
 use crate::i18n::{Lang, Strings};
 use crate::sidecar::Shared;
 
@@ -58,6 +58,8 @@ pub struct TrayModel {
     pub pending: Vec<PendingRequest>,
     /// Keyword alerts not yet posted (SSE `keyword_alert`); drained by the renderer.
     pub alerts: Vec<KeywordAlert>,
+    /// The end-of-day summary not yet posted (SSE `daily_report`); taken by the renderer.
+    pub daily: Option<DailyReport>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -371,6 +373,30 @@ fn notify_alert(app: &AppHandle, m: &TrayModel, a: &KeywordAlert) {
     }
 }
 
+/// The end-of-day summary's body: "Agents: 3 · Read: 41 · Sent: 6 · Alerts: 1".
+pub fn daily_body(m: &TrayModel, r: &DailyReport) -> String {
+    m.t()
+        .daily_body
+        .replace("{agents}", &r.agents.to_string())
+        .replace("{read}", &r.read.to_string())
+        .replace("{sent}", &r.sent.to_string())
+        .replace("{alerts}", &r.alerts.to_string())
+}
+
+fn notify_daily(app: &AppHandle, m: &TrayModel, r: &DailyReport) {
+    use tauri_plugin_notification::NotificationExt;
+    let body = daily_body(m, r);
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .title(m.t().daily_title)
+        .body(body)
+        .show()
+    {
+        log::warn!("daily report notification failed: {e}");
+    }
+}
+
 /// What the icon shows; it is redrawn when this changes.
 type IconKey = (IconState, bool, Look);
 
@@ -469,6 +495,9 @@ fn render(
     for a in shared.take_alerts() {
         notify_alert(app, &snap, &a);
     }
+    if let Some(r) = shared.take_daily() {
+        notify_daily(app, &snap, &r);
+    }
     if *last != Some(state) {
         set_icon(tray, icon(state.0, state.1, state.2)?, state.2)?;
         *last = Some(state);
@@ -509,6 +538,29 @@ fn on_menu_event(app: &AppHandle, ev: MenuEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_summary_body() {
+        let r = DailyReport {
+            agents: 3,
+            read: 41,
+            sent: 6,
+            alerts: 1,
+        };
+        let mut m = TrayModel {
+            lang: Lang::En,
+            ..Default::default()
+        };
+        assert_eq!(
+            daily_body(&m, &r),
+            "Agents: 3 · Read: 41 · Sent: 6 · Alerts: 1"
+        );
+        m.lang = Lang::Tr;
+        assert_eq!(
+            daily_body(&m, &r),
+            "Agent: 3 · Okunan: 41 · Gönderilen: 6 · Uyarı: 1"
+        );
+    }
 
     #[test]
     fn icon_and_status_mapping() {

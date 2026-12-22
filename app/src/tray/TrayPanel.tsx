@@ -2,7 +2,7 @@
 // usage, agents with open monitors and the latest activity. It reads the control API like the
 // main window; Rust only positions, shows and hides it.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { Heading, Text } from "@astryxdesign/core/Text";
@@ -13,12 +13,13 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Spinner } from "@astryxdesign/core/Spinner";
-import { Moon, OctagonPause, Play } from "lucide-react";
+import { ChartColumn, Moon, OctagonPause, Play } from "lucide-react";
 
-import { api, USER_ACTOR, type QuietHoursState, type Agent, type AuditEntry, type LimitWindow, type LimitsUsage, type MonitorInfo, type Project, type Status, type WaState } from "../api";
+import { api, USER_ACTOR, type QuietHoursState, type ReportTotals, type Agent, type AuditEntry, type LimitWindow, type LimitsUsage, type MonitorInfo, type Project, type Status, type WaState } from "../api";
 import { payload, subscribe } from "../events";
 import { jobsLine, type Jobs } from "./jobs";
 import { quietLine } from "./quiet";
+import { trayLine } from "../pages/report/logic";
 import { usePrefs } from "../prefs";
 import { shell, type ShellState } from "../shell";
 import { ConnectionDot } from "../components/common";
@@ -157,6 +158,8 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
   const [confirmResume, setConfirmResume] = useState(false);
   const [jobs, setJobs] = useState<Jobs>({ running: 0, queued: 0 });
   const [queued, setQueued] = useState(0);
+  const [today, setToday] = useState<ReportTotals | null>(null);
+  const todayTimer = useRef<number | undefined>(undefined);
   const requests = useConnectRequests();
 
   // Transcription jobs (extension); a sidecar without the extension just leaves the line off.
@@ -203,6 +206,30 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
     }
   }, [onApiError]);
 
+  // Today's counts for the summary line; new activity refreshes them at most every 10 s.
+  const loadToday = useCallback(async () => {
+    try {
+      setToday((await api.report("today")).totals);
+    } catch {
+      // keep the last line
+    }
+  }, []);
+  const soonToday = useCallback(() => {
+    if (todayTimer.current !== undefined) return;
+    todayTimer.current = window.setTimeout(() => {
+      todayTimer.current = undefined;
+      void loadToday();
+    }, 10_000);
+  }, [loadToday]);
+  useEffect(() => {
+    // Also when nothing happens: a new day starts from zero.
+    const id = window.setInterval(() => void loadToday(), 5 * 60_000);
+    return () => {
+      window.clearInterval(id);
+      window.clearTimeout(todayTimer.current);
+    };
+  }, [loadToday]);
+
   const loadQueued = useCallback(async () => {
     try {
       setQueued((await api.sendQueue()).length);
@@ -215,11 +242,13 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
     void loadAll();
     void loadJobs();
     void loadQueued();
+    void loadToday();
     return subscribe((ev) => {
       if (ev.event === "open") {
         void loadAll();
         void loadJobs();
         void loadQueued();
+        void loadToday();
       } else if (ev.event === "quiet") {
         const p = payload<QuietHoursState>(ev);
         if (p?.state) setStatus((s) => (s ? { ...s, quiet: p.state } : s));
@@ -244,11 +273,12 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
         if (e.action === "kill_switch" && e.result === "ok") setStatus((s) => (s ? { ...s, kill: e.detail === "on" } : s));
         if (e.action.startsWith("send_")) void loadUsage();
         if (/^(agent|project|member)\./.test(e.action)) void loadNames();
+        soonToday();
       } else if (ev.event === "settings") {
         void loadUsage(); // limits may have changed
       }
     });
-  }, [loadAll, loadUsage, loadNames, loadJobs, loadQueued]);
+  }, [loadAll, loadUsage, loadNames, loadJobs, loadQueued, loadToday, soonToday]);
 
   // The panel is only useful while open: refresh on focus, poll the send windows while focused.
   useEffect(() => {
@@ -287,6 +317,7 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
 
   const jobsText = jobsLine(jobs, t);
   const quietText = quietLine(status?.quiet, t, lang);
+  const todayText = trayLine(today, t);
   const kill = status?.kill ?? false;
   const state = status?.state;
 
@@ -357,6 +388,13 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
                   <Text weight="medium">{quietText}</Text>
                 </StackItem>
                 {queued > 0 && <Badge label={t("tray.quietQueued", { count: queued })} variant="info" />}
+              </HStack>
+            )}
+
+            {todayText && (
+              <HStack gap={1.5} vAlign="center">
+                <Icon icon={ChartColumn} size="sm" />
+                <Text type="supporting">{todayText}</Text>
               </HStack>
             )}
 

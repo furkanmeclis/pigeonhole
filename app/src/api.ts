@@ -83,6 +83,8 @@ export type Agent = {
   auth?: "manual" | "oauth" | "device";
   /** The name the client reported when it asked to connect (untrusted: render as text). */
   client?: string;
+  /** When access ends (null = no limit); once it passes the agent is revoked. */
+  expires_at?: string | null;
 };
 
 /** A pending agent connection, waiting for the owner (sidecar internal/oauth View). */
@@ -334,6 +336,36 @@ export type QueuedSend = {
   expires_at: string;
 };
 
+/** GET /api/report: counts from the audit log only (sidecar internal/report). */
+export type ReportRangeName = "today" | "yesterday" | "7d" | "custom";
+export type ReportTotals = {
+  agents: number;
+  calls: number;
+  read: number;
+  sent: number;
+  reactions: number;
+  mark_read: number;
+  alerts: number;
+  denied: number;
+  quiet_refused: number;
+  queued: number;
+  transcriptions: number;
+  masked: number;
+};
+export type ReportBucket = { start: string; read: number; sent: number; reactions: number; alerts: number; denied: number };
+export type ReportAgent = { name: string; calls: number; read: number; sent: number; reactions: number; denied: number; masked: number; last: string };
+export type ReportChat = { chat: string; read: number; sent: number; reactions: number; alerts: number; calls: number; last: string };
+export type Report = {
+  from: string;
+  to: string;
+  bucket: "hour" | "day";
+  totals: ReportTotals;
+  buckets: ReportBucket[];
+  agents: ReportAgent[];
+  chats: ReportChat[];
+};
+export type ReportNotify = { enabled: boolean; time: string };
+
 export type TranscribeTest = { ok: true; text: string; languages: string[]; ms: number } | { ok: false; error: string };
 
 /** Audit actor the sidecar records for the owner's own actions. */
@@ -471,27 +503,45 @@ export const api = {
   checkNumber: (phone: string) => request<CheckedNumber>("POST", "/api/check-number", { phone }),
 
   agents: () => request<Agent[]>("GET", "/api/agents"),
-  createAgent: (name: string, projectIds: string[], canWrite: boolean) =>
+  createAgent: (name: string, projectIds: string[], canWrite: boolean, expiresAt: string | null = null) =>
     request<{ agent: Agent; token: string }>("POST", "/api/agents", {
       name,
       project_ids: projectIds,
       can_write: canWrite,
+      expires_at: expiresAt,
     }),
+  setAgentExpiry: (id: string, expiresAt: string | null) => request<Agent>("PUT", `/api/agents/${enc(id)}/expiry`, { expires_at: expiresAt }),
   revokeAgent: (id: string) => request<{ ok: boolean }>("POST", `/api/agents/${enc(id)}/revoke`),
   connectRequests: () => request<ConnectRequest[]>("GET", "/api/connect-requests"),
-  approveConnect: (id: string, name: string, projectIds: string[], canWrite: boolean) =>
-    request<{ agent: Agent }>("POST", `/api/connect-requests/${enc(id)}/approve`, { name, project_ids: projectIds, can_write: canWrite }),
+  approveConnect: (id: string, name: string, projectIds: string[], canWrite: boolean, expiresAt: string | null = null) =>
+    request<{ agent: Agent }>("POST", `/api/connect-requests/${enc(id)}/approve`, {
+      name,
+      project_ids: projectIds,
+      can_write: canWrite,
+      expires_at: expiresAt,
+    }),
   denyConnect: (id: string) => request<{ ok: boolean }>("POST", `/api/connect-requests/${enc(id)}/deny`),
 
-  audit: (f: { actor?: string; action?: string; before?: string; limit?: number } = {}) => {
+  audit: (f: { actor?: string; action?: string; target?: string; before?: string; limit?: number } = {}) => {
     const q = new URLSearchParams();
     if (f.actor) q.set("actor", f.actor);
     if (f.action) q.set("action", f.action);
+    if (f.target) q.set("target", f.target);
     if (f.before) q.set("before", f.before);
     if (f.limit) q.set("limit", String(f.limit));
     const qs = q.toString();
     return request<AuditEntry[]>("GET", `/api/audit${qs ? `?${qs}` : ""}`);
   },
+  report: (range: ReportRangeName, from = "", to = "") => {
+    const q = new URLSearchParams({ range });
+    if (range === "custom") {
+      q.set("from", from);
+      q.set("to", to);
+    }
+    return request<Report>("GET", `/api/report?${q.toString()}`);
+  },
+  reportNotify: () => request<ReportNotify>("GET", "/api/report/notify"),
+  putReportNotify: (v: ReportNotify) => request<ReportNotify>("PUT", "/api/report/notify", v),
   monitors: () => request<MonitorInfo[]>("GET", "/api/monitors"),
   limitsUsage: () => request<LimitsUsage>("GET", "/api/limits/usage"),
   settings: () => request<Settings>("GET", "/api/settings"),
