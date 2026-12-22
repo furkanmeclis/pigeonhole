@@ -1,8 +1,13 @@
-//! Menu-bar icon. Left click toggles the popover panel (the "tray" webview window, see
-//! popover.rs); right click opens a short native menu (open window, kill switch, quit). The
-//! menu and tooltip are rebuilt from `TrayModel` whenever it changes, at most twice per second.
-//! While an agent waits for approval the icon carries a dot, the menu and tooltip say so, and
-//! each new request posts one macOS notification (clicking it opens the panel).
+//! Menu-bar (macOS) / notification-area (Windows) icon. Left click toggles the popover panel
+//! (the "tray" webview window, see popover.rs); right click opens a short native menu (open
+//! window, kill switch, quit). The menu and tooltip are rebuilt from `TrayModel` whenever it
+//! changes, at most twice per second. While an agent waits for approval the icon carries a dot,
+//! the menu and tooltip say so, and each new request posts one system notification (clicking it
+//! opens the panel).
+//!
+//! macOS draws the glyphs as template images in the menu bar's colour. Windows has no template
+//! images, so there the glyph is tinted for the taskbar (white on a dark taskbar, near-black on
+//! a light one, following the "Windows mode" colour setting) and the attention dot is amber.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -19,6 +24,10 @@ use crate::sidecar::Shared;
 
 const TRAY_ID: &str = "main";
 const RENDER_INTERVAL: Duration = Duration::from_millis(500);
+/// How often Windows' taskbar colour setting is re-read (it has no change event we receive
+/// reliably while all our windows are hidden).
+#[cfg(windows)]
+const THEME_POLL: Duration = Duration::from_secs(3);
 
 const ID_KILL: &str = "kill";
 const ID_OPEN: &str = "open";
@@ -110,21 +119,96 @@ fn icon_bytes(s: IconState) -> &'static [u8] {
     }
 }
 
-fn icon(s: IconState, attention: bool) -> tauri::Result<Image<'static>> {
-    let base = Image::from_bytes(icon_bytes(s))?;
-    if !attention {
-        return Ok(base);
+/// How the glyph is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// macOS template image: only the alpha counts; the menu bar colours it.
+    Template,
+    /// Windows, dark taskbar: white glyph.
+    OnDark,
+    /// Windows, light taskbar: near-black glyph.
+    OnLight,
+}
+
+const BLACK: [u8; 3] = [0, 0, 0];
+const ON_DARK: [u8; 3] = [255, 255, 255];
+const ON_LIGHT: [u8; 3] = [0x1c, 0x1c, 0x1c];
+/// Attention dot on Windows (amber, legible on both taskbar colours).
+const ATTENTION: [u8; 3] = [0xf5, 0x9e, 0x0b];
+
+/// The look for this platform and, on Windows, the current taskbar colour.
+pub fn current_look() -> Look {
+    if cfg!(target_os = "macos") {
+        Look::Template
+    } else if taskbar_is_light() {
+        Look::OnLight
+    } else {
+        Look::OnDark
     }
+}
+
+/// Windows "Choose your default Windows mode" = Light (HKCU\...\Themes\Personalize,
+/// SystemUsesLightTheme = 1). Dark when unset or unreadable (the Windows 10/11 default).
+#[cfg(windows)]
+fn taskbar_is_light() -> bool {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let name = wide("SystemUsesLightTheme");
+    let mut value = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: valid NUL-terminated strings and an output buffer of `size` bytes.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    rc == 0 && value == 1
+}
+
+#[cfg(not(windows))]
+fn taskbar_is_light() -> bool {
+    false
+}
+
+fn icon(s: IconState, attention: bool, look: Look) -> tauri::Result<Image<'static>> {
+    let base = Image::from_bytes(icon_bytes(s))?;
     let (w, h) = (base.width(), base.height());
     let mut rgba = base.rgba().to_vec();
-    badge(&mut rgba, w, h);
+    let dot = match look {
+        Look::Template => BLACK,
+        Look::OnDark => {
+            tint(&mut rgba, ON_DARK);
+            ATTENTION
+        }
+        Look::OnLight => {
+            tint(&mut rgba, ON_LIGHT);
+            ATTENTION
+        }
+    };
+    if attention {
+        badge(&mut rgba, w, h, dot);
+    }
     Ok(Image::new_owned(rgba, w, h))
 }
 
-/// Draws the attention dot into a template icon: a filled disc in the top-right corner with a
-/// transparent ring around it, so it stays legible over the glyph. Template images only use
-/// alpha, so the dot follows the menu bar's colour like the rest of the icon.
-fn badge(rgba: &mut [u8], w: u32, h: u32) {
+/// Paints every pixel `rgb`, keeping its alpha (turns a template glyph into a coloured one).
+fn tint(rgba: &mut [u8], rgb: [u8; 3]) {
+    for px in rgba.chunks_exact_mut(4) {
+        px[..3].copy_from_slice(&rgb);
+    }
+}
+
+/// Draws the attention dot: a filled `dot`-coloured disc in the top-right corner with a
+/// transparent ring around it, so it stays legible over the glyph. In a template image only
+/// alpha counts, so there the dot follows the menu bar's colour like the rest of the icon.
+fn badge(rgba: &mut [u8], w: u32, h: u32, dot: [u8; 3]) {
     let r = h as f64 * 0.19;
     let ring = r + h as f64 * 0.07;
     let (cx, cy) = (w as f64 - ring, ring);
@@ -133,11 +217,20 @@ fn badge(rgba: &mut [u8], w: u32, h: u32) {
             let d = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
             let i = ((y * w + x) * 4) as usize;
             if d <= r {
-                rgba[i..i + 4].copy_from_slice(&[0, 0, 0, 255]);
+                rgba[i..i + 3].copy_from_slice(&dot);
+                rgba[i + 3] = 255;
             } else if d <= ring {
                 rgba[i + 3] = 0;
             }
         }
+    }
+}
+
+fn set_icon(tray: &TrayIcon, img: Image<'_>, look: Look) -> tauri::Result<()> {
+    if look == Look::Template {
+        tray.set_icon_templated(Some(img))
+    } else {
+        tray.set_icon(Some(img))
     }
 }
 
@@ -263,15 +356,25 @@ fn notify(app: &AppHandle, m: &TrayModel, r: &PendingRequest) {
     }
 }
 
+/// What the icon shows; it is redrawn when this changes.
+type IconKey = (IconState, bool, Look);
+
 /// Creates the tray icon and starts the throttled renderer.
 pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
     let snap = shared.tray_snapshot();
+    let look = current_look();
     let (menu, state) = (
         build_menu(app, &snap)?,
-        (snap.icon_state(), snap.attention()),
+        (snap.icon_state(), snap.attention(), look),
     );
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon_templated(icon(state.0, state.1)?)
+    let img = icon(state.0, state.1, state.2)?;
+    let builder = TrayIconBuilder::with_id(TRAY_ID);
+    let builder = if look == Look::Template {
+        builder.icon_templated(img)
+    } else {
+        builder.icon(img)
+    };
+    builder
         .tooltip(tooltip(&snap))
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -289,6 +392,23 @@ pub fn init(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<()> {
         })
         .build(app)?;
     log::info!("tray built");
+
+    // Windows: follow the taskbar colour (light/dark) by redrawing when it changes.
+    #[cfg(windows)]
+    {
+        let shared = shared.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut look = look;
+            loop {
+                tokio::time::sleep(THEME_POLL).await;
+                let now = current_look();
+                if now != look {
+                    look = now;
+                    shared.dirty.notify_one();
+                }
+            }
+        });
+    }
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -313,14 +433,14 @@ fn render(
     app: &AppHandle,
     tray: &TrayIcon,
     shared: &Shared,
-    last: &mut Option<(IconState, bool)>,
+    last: &mut Option<IconKey>,
     seen: &mut HashSet<String>,
     notified: &mut HashMap<String, Instant>,
 ) -> tauri::Result<()> {
     let snap = shared.tray_snapshot(); // lock released here, before any tauri call
     let (menu, state, status) = (
         build_menu(app, &snap)?,
-        (snap.icon_state(), snap.attention()),
+        (snap.icon_state(), snap.attention(), current_look()),
         snap.status_line(),
     );
     tray.set_menu(Some(menu))?;
@@ -332,7 +452,7 @@ fn render(
         }
     }
     if *last != Some(state) {
-        tray.set_icon_templated(Some(icon(state.0, state.1)?))?;
+        set_icon(tray, icon(state.0, state.1, state.2)?, state.2)?;
         *last = Some(state);
         log::info!("tray: {status}");
     }
@@ -424,8 +544,10 @@ mod tests {
             IconState::Qr,
             IconState::Disconnected,
         ] {
-            assert!(icon(s, false).is_ok());
-            assert!(icon(s, true).is_ok());
+            for look in [Look::Template, Look::OnDark, Look::OnLight] {
+                assert!(icon(s, false, look).is_ok());
+                assert!(icon(s, true, look).is_ok());
+            }
         }
     }
 
@@ -502,7 +624,7 @@ mod tests {
     fn badge_draws_dot_and_clear_ring() {
         let (w, h) = (36u32, 36u32);
         let mut px = vec![255u8; (w * h * 4) as usize];
-        badge(&mut px, w, h);
+        badge(&mut px, w, h, BLACK);
         let at = |x: u32, y: u32| px[((y * w + x) * 4 + 3) as usize];
         let ring = h as f64 * 0.26;
         let (cx, cy) = ((w as f64 - ring) as u32, ring as u32);
@@ -513,5 +635,26 @@ mod tests {
         // Somewhere on the ring the glyph was cleared.
         let ring_px = (cx as f64 - h as f64 * 0.19 - 1.0) as u32;
         assert_eq!(at(ring_px, cy), 0, "ring cleared");
+    }
+
+    #[test]
+    fn windows_looks_tint_the_glyph_and_colour_the_dot() {
+        let (w, h) = (36u32, 36u32);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        // A half-transparent black glyph pixel in the bottom-left corner.
+        px[((h - 1) * w * 4) as usize..][..4].copy_from_slice(&[0, 0, 0, 128]);
+        tint(&mut px, ON_DARK);
+        assert_eq!(
+            &px[((h - 1) * w * 4) as usize..][..4],
+            &[255, 255, 255, 128]
+        );
+        badge(&mut px, w, h, ATTENTION);
+        let ring = h as f64 * 0.26;
+        let (cx, cy) = ((w as f64 - ring) as u32, ring as u32);
+        assert_eq!(
+            &px[((cy * w + cx) * 4) as usize..][..4],
+            &[0xf5, 0x9e, 0x0b, 255]
+        );
+        assert_eq!(current_look() == Look::Template, cfg!(target_os = "macos"));
     }
 }
