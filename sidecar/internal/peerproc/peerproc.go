@@ -1,15 +1,35 @@
 // Package peerproc names the local process on the other end of a loopback TCP connection:
-// its executable, the app bundle it belongs to and who signed it. The result is untrusted
-// display information for the owner's approval dialog, never an authorization decision: a
-// process can lie about nothing here, but it can be any process the user runs.
+// its executable, the app bundle it belongs to and how its code signature is anchored. The
+// result is untrusted display information for the owner's approval dialog, never an
+// authorization decision: the kernel names the process, but it can be any program the user
+// runs, and a trusted program can be driven by an untrusted one.
 package peerproc
 
 import (
 	"errors"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
+)
+
+// Trust says how the peer's code signature is anchored.
+type Trust string
+
+const (
+	// TrustDeveloperID: valid signature chaining to Apple with a Developer ID or Mac App
+	// Store certificate; TeamID is the verified team.
+	TrustDeveloperID Trust = "developer_id"
+	// TrustAppleSystem: an Apple platform binary (part of macOS).
+	TrustAppleSystem Trust = "apple_system"
+	// TrustUntrusted: signed, but not by an Apple-anchored identity (ad-hoc, self-signed,
+	// development certificate) or the signature is broken.
+	TrustUntrusted Trust = "untrusted_signature"
+	// TrustUnsigned: no code signature.
+	TrustUnsigned Trust = "unsigned"
+	// TrustUnknown: the signature could not be checked.
+	TrustUnknown Trust = "unknown"
 )
 
 // Info describes a peer process. Zero value: unknown.
@@ -17,19 +37,65 @@ type Info struct {
 	PID  int    `json:"pid,omitempty"`
 	Path string `json:"path,omitempty"`
 	// App is the enclosing .app bundle, if any (e.g. /Applications/Claude.app).
-	App string `json:"app,omitempty"`
-	// Signer is the leaf certificate summary, e.g. "Developer ID Application: Anthropic PBC
-	// (Q6L2SF6YDW)"; empty when unsigned or ad-hoc signed.
+	App   string `json:"app,omitempty"`
+	Trust Trust  `json:"trust"`
+	// Signer is the leaf certificate summary; set only for TrustDeveloperID.
 	Signer string `json:"signer,omitempty"`
+	// TeamID is the verified team; set only for TrustDeveloperID.
 	TeamID string `json:"team_id,omitempty"`
-	// Identifier is the code-signing identifier (e.g. com.anthropic.claudefordesktop).
-	Identifier string `json:"identifier,omitempty"`
-	// Signed: the code has a valid signature with a certificate chain (not ad-hoc).
-	Signed bool `json:"signed"`
+	// GenericTool: a shell, interpreter or network tool (bash, python3, osascript, curl…)
+	// that runs whatever script it is given, so its signature says nothing about who asks.
+	GenericTool bool `json:"generic_tool"`
 }
 
 // ErrUnknown means the peer could not be identified.
 var ErrUnknown = errors.New("peer process unknown")
+
+// sigCheck is the raw result of the signature checks (see classify).
+type sigCheck struct {
+	ok          bool // the code object was found and its signature read
+	signed      bool // it has a signature (ad-hoc included)
+	appleAnchor bool // satisfies "anchor apple"
+	developerID bool // satisfies the Developer ID / Mac App Store requirement
+	signer      string
+	teamID      string
+}
+
+// classify maps the raw checks to a Trust, and keeps signer and team only for Developer ID.
+func classify(c sigCheck) (Trust, string, string) {
+	switch {
+	case !c.ok:
+		return TrustUnknown, "", ""
+	case !c.signed:
+		return TrustUnsigned, "", ""
+	case c.appleAnchor:
+		return TrustAppleSystem, "", ""
+	case c.developerID && c.teamID != "":
+		return TrustDeveloperID, c.signer, c.teamID
+	default:
+		return TrustUntrusted, "", ""
+	}
+}
+
+var genericTools = map[string]bool{
+	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "tcsh": true, "csh": true,
+	"fish": true, "node": true, "osascript": true, "curl": true, "wget": true, "nc": true,
+	"swift": true, "php": true, "tclsh": true, "java": true,
+}
+
+// IsGenericTool reports whether path is a shell, interpreter or network tool.
+func IsGenericTool(path string) bool {
+	b := strings.ToLower(filepath.Base(path))
+	if genericTools[b] {
+		return true
+	}
+	for _, p := range []string{"python", "perl", "ruby", "tclsh"} {
+		if strings.HasPrefix(b, p) {
+			return true
+		}
+	}
+	return false
+}
 
 // FromRequest identifies the process that opened r's connection (loopback only).
 func FromRequest(r *http.Request) (Info, error) {
@@ -37,12 +103,16 @@ func FromRequest(r *http.Request) (Info, error) {
 	if !ok {
 		return Info{}, ErrUnknown
 	}
-	_, lp, err := net.SplitHostPort(la.String())
+	lh, lp, err := net.SplitHostPort(la.String())
 	if err != nil {
 		return Info{}, ErrUnknown
 	}
 	rh, rp, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil || !net.ParseIP(rh).IsLoopback() {
+	if err != nil {
+		return Info{}, ErrUnknown
+	}
+	clientIP, serverIP := net.ParseIP(rh), net.ParseIP(lh)
+	if clientIP == nil || serverIP == nil || !clientIP.IsLoopback() {
 		return Info{}, ErrUnknown
 	}
 	server, err1 := strconv.Atoi(lp)
@@ -50,7 +120,7 @@ func FromRequest(r *http.Request) (Info, error) {
 	if err1 != nil || err2 != nil {
 		return Info{}, ErrUnknown
 	}
-	return identify(client, server)
+	return identify(clientIP, client, serverIP, server)
 }
 
 // appBundle returns the outermost .app bundle that contains path ("" if none).

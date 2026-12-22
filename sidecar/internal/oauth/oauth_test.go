@@ -748,7 +748,7 @@ func TestRequestProcessInfo(t *testing.T) {
 	n := 0
 	e.b.d.Identify = func(*http.Request) (peerproc.Info, error) {
 		n++
-		return peerproc.Info{PID: 100 + n, Path: "/Applications/Claude.app/Contents/MacOS/Claude", App: "/Applications/Claude.app", TeamID: "TEAM", Signed: true}, nil
+		return peerproc.Info{PID: 100 + n, Path: "/Applications/Claude.app/Contents/MacOS/Claude", App: "/Applications/Claude.app", TeamID: "TEAM", Trust: peerproc.TrustDeveloperID}, nil
 	}
 	f := e.startAuthorize("c") // register: n=1
 	v := e.b.Pending()

@@ -2,4 +2,6 @@
 
 package peerproc
 
-func identify(clientPort, serverPort int) (Info, error) { return Info{}, ErrUnknown }
+import "net"
+
+func identify(net.IP, int, net.IP, int) (Info, error) { return Info{}, ErrUnknown }

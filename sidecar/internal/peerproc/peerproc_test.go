@@ -11,12 +11,47 @@ import (
 
 func TestAppBundle(t *testing.T) {
 	for in, want := range map[string]string{
-		"/Applications/Claude.app/Contents/MacOS/Claude":                                              "/Applications/Claude.app",
+		"/Applications/Claude.app/Contents/MacOS/Claude": "/Applications/Claude.app",
 		"/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper": "/Applications/Claude.app",
 		"/opt/homebrew/bin/codex": "",
 	} {
 		if got := appBundle(in); got != want {
 			t.Errorf("%s: %q", in, got)
+		}
+	}
+}
+
+func TestClassify(t *testing.T) {
+	for _, c := range []struct {
+		in           sigCheck
+		want         Trust
+		signer, team string
+	}{
+		{sigCheck{}, TrustUnknown, "", ""},
+		{sigCheck{ok: true}, TrustUnsigned, "", ""},
+		{sigCheck{ok: true, signed: true}, TrustUntrusted, "", ""},
+		// A self-signed certificate can claim any name: never shown.
+		{sigCheck{ok: true, signed: true, signer: "Developer ID Application: Anthropic PBC (X)", teamID: "X"}, TrustUntrusted, "", ""},
+		{sigCheck{ok: true, signed: true, appleAnchor: true, signer: "Software Signing"}, TrustAppleSystem, "", ""},
+		{sigCheck{ok: true, signed: true, developerID: true, signer: "Developer ID Application: A (T)", teamID: "T"}, TrustDeveloperID, "Developer ID Application: A (T)", "T"},
+		{sigCheck{ok: true, signed: true, developerID: true}, TrustUntrusted, "", ""}, // no team id
+	} {
+		got, s, tm := classify(c.in)
+		if got != c.want || s != c.signer || tm != c.team {
+			t.Errorf("%+v: %s %q %q", c.in, got, s, tm)
+		}
+	}
+}
+
+func TestIsGenericTool(t *testing.T) {
+	for _, p := range []string{"/bin/sh", "/bin/zsh", "/usr/bin/python3", "/opt/homebrew/bin/python3.13", "/usr/bin/perl5.34", "/usr/bin/osascript", "/usr/bin/curl", "/usr/local/bin/node", "/usr/bin/ruby", "/usr/bin/tclsh8.6", "/usr/bin/nc"} {
+		if !IsGenericTool(p) {
+			t.Errorf("%s not generic", p)
+		}
+	}
+	for _, p := range []string{"/Applications/Claude.app/Contents/MacOS/Claude", "/opt/homebrew/bin/codex", "/usr/local/bin/pigeonholed", "/usr/bin/shasum"} {
+		if IsGenericTool(p) {
+			t.Errorf("%s generic", p)
 		}
 	}
 }
@@ -47,6 +82,10 @@ func TestFromRequest_Self(t *testing.T) {
 	exe, _ = filepath.EvalSymlinks(exe)
 	if got.PID != os.Getpid() || got.Path != exe {
 		t.Fatalf("got %+v, want pid %d path %s", got, os.Getpid(), exe)
+	}
+	// go test binaries are ad-hoc signed by the linker.
+	if got.Trust != TrustUntrusted || got.Signer != "" {
+		t.Fatalf("trust %+v", got)
 	}
 }
 
