@@ -81,11 +81,14 @@ func (c *call) note(format string, a ...any) { c.detail = append(c.detail, fmt.S
 func tool[In, Out any](s *Server, name string, fn func(c *call, in In) (*mcp.CallToolResult, Out, error)) mcp.ToolHandlerFor[In, Out] {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		var zero Out
-		if rec, ok := ctx.Value(auditCtxKey).(*auditRec); ok {
-			rec.done = true
+		markDone := func() {
+			if rec, ok := ctx.Value(auditCtxKey).(*auditRec); ok {
+				rec.done = true
+			}
 		}
 		ag, tok, ok := agentFrom(req.Extra)
 		if !ok {
+			markDone()
 			s.audit(ctx, store.Entry{Actor: "anonymous", Action: name, Result: "denied", Detail: "unauthenticated"})
 			return nil, zero, errors.New("unauthorized")
 		}
@@ -114,6 +117,7 @@ func tool[In, Out any](s *Server, name string, fn func(c *call, in In) (*mcp.Cal
 			err = errors.New(te.msg)
 		}
 		e.Detail = strings.Join(detail, "; ")
+		markDone()
 		s.audit(ctx, e)
 		if err != nil {
 			return nil, zero, err
@@ -433,24 +437,26 @@ func (s *Server) listProjects(c *call, _ emptyIn) (*mcp.CallToolResult, listProj
 	return nil, out, nil
 }
 
-func (s *Server) ownProject(c *call, projectID string) error {
+// ownProject checks the (trimmed) project id is one of the agent's active projects and returns it.
+func (s *Server) ownProject(c *call, projectID string) (string, error) {
 	projectID = strings.TrimSpace(projectID)
 	c.target = clip(projectID, maxIDLen)
 	ids, err := s.agentProjectIDs(c)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if projectID == "" || !slices.Contains(ids, projectID) {
-		return denied(msgNotPermitted)
+		return "", denied(msgNotPermitted)
 	}
-	return nil
+	return projectID, nil
 }
 
 func (s *Server) openMonitor(c *call, in projectIn) (*mcp.CallToolResult, monitorOut, error) {
-	if err := s.ownProject(c, in.ProjectID); err != nil {
+	pid, err := s.ownProject(c, in.ProjectID)
+	if err != nil {
 		return nil, monitorOut{}, err
 	}
-	id := s.d.Hub.Open(c.agent.ID, in.ProjectID)
+	id := s.d.Hub.Open(c.agent.ID, pid)
 	c.note("monitor=%s", id)
 	return nil, monitorOut{MonitorID: id}, nil
 }
@@ -467,18 +473,48 @@ func (s *Server) ownMonitor(c *call, id string) (monitor.Info, error) {
 	return monitor.Info{}, denied(msgMonNotFound)
 }
 
+// refreshAgent re-validates the token and replaces c.agent with the current DB state
+// (grants, write flag). A revoked or deleted agent loses its monitors and hello state.
+func (s *Server) refreshAgent(c *call) error {
+	ag, err := s.d.Store.AgentByToken(c.ctx, c.token)
+	if errors.Is(err, store.ErrRevoked) || errors.Is(err, store.ErrNotFound) {
+		s.d.Hub.CloseAgent(c.agent.ID)
+		s.forgetAgent(c.agent.ID)
+		return denied("agent revoked")
+	}
+	if err != nil {
+		return err
+	}
+	c.agent = ag
+	return nil
+}
+
+const msgAccessRevoked = "monitor closed: access revoked"
+
+// monitorStillGranted re-reads the agent and its active projects; if the monitor's project
+// is no longer granted (or no longer active) the monitor is closed.
+func (s *Server) monitorStillGranted(c *call, info monitor.Info) error {
+	if err := s.refreshAgent(c); err != nil {
+		return err
+	}
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(ids, info.ProjectID) {
+		s.d.Hub.Close(info.ID)
+		return denied(msgAccessRevoked)
+	}
+	return nil
+}
+
 func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, eventsOut, error) {
 	info, err := s.ownMonitor(c, in.MonitorID)
 	if err != nil {
 		return nil, eventsOut{}, err
 	}
-	ids, err := s.agentProjectIDs(c)
-	if err != nil {
+	if err := s.monitorStillGranted(c, info); err != nil {
 		return nil, eventsOut{}, err
-	}
-	if !slices.Contains(ids, info.ProjectID) {
-		s.d.Hub.Close(info.ID) // project archived or ungranted since open
-		return nil, eventsOut{}, denied(msgNotPermitted)
 	}
 	timeout := monitor.DefaultWait
 	if in.TimeoutS > 0 {
@@ -496,11 +532,19 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 		case errors.Is(err, monitor.ErrNotFound):
 			return nil, eventsOut{}, denied(msgMonNotFound)
 		case errors.Is(err, monitor.ErrClosed):
+			// Closed concurrently: report revocation if that is why.
+			if gerr := s.monitorStillGranted(c, info); gerr != nil {
+				return nil, eventsOut{}, gerr
+			}
 			return nil, eventsOut{}, failed("monitor closed")
 		case errors.Is(err, monitor.ErrBusy):
 			return nil, eventsOut{}, failed("monitor already has a pending wait")
 		case err != nil:
 			return nil, eventsOut{}, failed("wait cancelled")
+		}
+		// Re-check grants every slice, and once more before handing out any events.
+		if err := s.monitorStillGranted(c, info); err != nil {
+			return nil, eventsOut{}, err
 		}
 		if len(b.Events) > 0 || b.Dropped > 0 {
 			out := eventsOut{Events: []model.Event{}, Dropped: b.Dropped}
@@ -512,12 +556,6 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 			c.note("events=%d", len(out.Events))
 			c.note("dropped=%d", out.Dropped)
 			return nil, out, nil
-		}
-		// Re-validate the token between slices: revocation ends a pending wait promptly.
-		if _, err := s.d.Store.AgentByToken(c.ctx, c.token); errors.Is(err, store.ErrRevoked) || errors.Is(err, store.ErrNotFound) {
-			s.d.Hub.CloseAgent(c.agent.ID)
-			s.forgetAgent(c.agent.ID)
-			return nil, eventsOut{}, denied("agent revoked")
 		}
 	}
 }
@@ -541,7 +579,8 @@ func (s *Server) closeMonitor(c *call, in monitorIn) (*mcp.CallToolResult, okOut
 }
 
 func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, historyOut, error) {
-	if err := s.ownProject(c, in.ProjectID); err != nil {
+	pid, err := s.ownProject(c, in.ProjectID)
+	if err != nil {
 		return nil, historyOut{}, err
 	}
 	chat, err := s.parseChat(c.ctx, in.Chat)
@@ -549,7 +588,7 @@ func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, history
 		return nil, historyOut{}, err
 	}
 	c.target = chat.String()
-	if !slices.Contains(s.d.Gate.Projects(c.ctx, chat), in.ProjectID) {
+	if !slices.Contains(s.d.Gate.Projects(c.ctx, chat), pid) {
 		return nil, historyOut{}, denied(msgNotPermitted)
 	}
 	var before time.Time
@@ -571,7 +610,7 @@ func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, history
 	if evs == nil {
 		evs = []model.Event{}
 	}
-	c.note("project=%s", in.ProjectID)
+	c.note("project=%s", pid)
 	c.note("count=%d", len(evs))
 	return nil, historyOut{Events: evs}, nil
 }
@@ -714,8 +753,52 @@ func (s *Server) allow(c *call, chat types.JID) error {
 	}
 }
 
+// recheckWrite re-validates everything right before the Sender call (state may have changed
+// during the jitter): kill switch, token, write flag, current grants for chat and target.
+func (s *Server) recheckWrite(c *call, chat types.JID, target *model.Event) error {
+	if s.d.Limiter.Killed() {
+		return denied(msgKillSwitch)
+	}
+	if err := s.refreshAgent(c); err != nil {
+		return err
+	}
+	if !c.agent.CanWrite {
+		return denied(msgReadOnly)
+	}
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return err
+	}
+	if !s.d.Gate.CanSend(ids, chat) {
+		return denied(msgNotPermitted)
+	}
+	if target != nil {
+		_, tchat, err := s.resolveMessage(c, ids, target.ID)
+		if err != nil {
+			return err
+		}
+		if tchat != chat {
+			return denied("reply_to must be in the same chat")
+		}
+	}
+	return nil
+}
+
+// auditAttempt writes a "send_attempt" row before any outbound action. If the audit log
+// cannot be written the action is refused (fail closed).
+func (s *Server) auditAttempt(c *call, tool string, chat types.JID) error {
+	err := s.d.Store.Audit(context.WithoutCancel(c.ctx), store.Entry{Actor: c.agent.Name, Action: "send_attempt",
+		Target: chat.String(), Result: "ok", Detail: "tool=" + tool})
+	if err != nil {
+		s.d.Log.Error().Err(err).Msg("mcp: audit unavailable, refusing send")
+		return failed("audit unavailable")
+	}
+	return nil
+}
+
 // paced runs send after the limiter admits it, with jitter and (optionally) a typing indicator.
-func (s *Server) paced(c *call, chat types.JID, typing bool, send func() error) error {
+// target (reply_to or reaction target) is re-validated after the jitter together with chat.
+func (s *Server) paced(c *call, tool string, chat types.JID, target *model.Event, typing bool, send func() error) error {
 	if err := s.allow(c, chat); err != nil {
 		return err
 	}
@@ -731,6 +814,12 @@ func (s *Server) paced(c *call, chat types.JID, typing bool, send func() error) 
 	}
 	if err := s.d.Sleep(c.ctx, s.d.Limiter.Jitter()); err != nil {
 		return failed("cancelled")
+	}
+	if err := s.recheckWrite(c, chat, target); err != nil {
+		return err
+	}
+	if err := s.auditAttempt(c, tool, chat); err != nil {
+		return err
 	}
 	return send()
 }
@@ -760,7 +849,7 @@ func (s *Server) sendMessage(c *call, in sendMessageIn) (*mcp.CallToolResult, se
 		return nil, sentOut{}, failed("text too long (max 4096)")
 	}
 	var id string
-	err = s.paced(c, chat, true, func() error {
+	err = s.paced(c, "send_message", chat, reply, true, func() error {
 		var err error
 		id, err = s.d.Sender.SendText(c.ctx, chat, in.Text, reply)
 		if err != nil {
@@ -813,7 +902,7 @@ func (s *Server) sendReaction(c *call, in reactionIn) (*mcp.CallToolResult, okOu
 		return nil, okOut{}, failed("invalid emoji")
 	}
 	c.note("remove=%t", in.Emoji == "")
-	err = s.paced(c, chat, false, func() error {
+	err = s.paced(c, "send_reaction", chat, &ev, false, func() error {
 		if err := s.d.Sender.SendReaction(c.ctx, ev, in.Emoji); err != nil {
 			return sendErr(err)
 		}
@@ -903,7 +992,7 @@ func (s *Server) sendMedia(c *call, in sendMediaIn) (*mcp.CallToolResult, sentOu
 	c.note("size=%d", len(data))
 	c.note("caption_len=%d", utf8.RuneCountInString(in.Caption))
 	var id string
-	err = s.paced(c, chat, true, func() error {
+	err = s.paced(c, "send_media", chat, reply, true, func() error {
 		var err error
 		id, err = s.d.Sender.SendMedia(c.ctx, chat, data, kind, mimeType, in.Caption, reply)
 		if err != nil {
@@ -939,6 +1028,9 @@ func (s *Server) markRead(c *call, in messageIn) (*mcp.CallToolResult, okOut, er
 	// Read receipts are not rate limited, but the kill switch stops every outbound action.
 	if s.d.Limiter.Killed() {
 		return nil, okOut{}, denied(msgKillSwitch)
+	}
+	if err := s.auditAttempt(c, "mark_read", chat); err != nil {
+		return nil, okOut{}, err
 	}
 	if err := s.d.Sender.MarkRead(c.ctx, ev); err != nil {
 		return nil, okOut{}, sendErr(err)

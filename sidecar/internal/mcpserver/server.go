@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -101,7 +103,16 @@ type Server struct {
 	mu        sync.Mutex
 	sess      map[string]*sessState
 	lastSweep time.Time
+	denies    map[string]*denyState // auth-denial audit coalescing, keyed by actor
 }
+
+// denyState coalesces auth-denial audit rows: at most one row per actor per minute.
+type denyState struct {
+	last    time.Time
+	pending int
+}
+
+const denyAuditEvery = time.Minute
 
 // New builds the MCP HTTP handler (streamable HTTP, stateful sessions).
 func New(d Deps) http.Handler {
@@ -117,7 +128,7 @@ func New(d Deps) http.Handler {
 	if d.Limits == nil {
 		d.Limits = limits.DefaultConfig
 	}
-	s := &Server{d: d, sess: map[string]*sessState{}}
+	s := &Server{d: d, sess: map[string]*sessState{}, denies: map[string]*denyState{}}
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: serverVersion},
 		&mcp.ServerOptions{Instructions: instructions})
@@ -168,9 +179,29 @@ func bearerToken(r *http.Request) string {
 	return f[1]
 }
 
+// loopbackHost reports whether the Host header names the local machine (any port).
+func loopbackHost(host string) bool {
+	h := host
+	if hh, _, err := net.SplitHostPort(host); err == nil {
+		h = hh
+	}
+	h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+	switch strings.ToLower(h) {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
+}
+
 func (h *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s := h.s
 	ctx := r.Context()
+	// Browser and DNS-rebinding guards run before auth so they cannot flood the audit log.
+	// MCP clients never send Origin; any Origin means a web page is calling.
+	if r.Header.Get("Origin") != "" || !loopbackHost(r.Host) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+		return
+	}
 	tok := bearerToken(r)
 	if tok == "" {
 		s.deny(ctx, w, "anonymous", "missing bearer token")
@@ -201,8 +232,12 @@ func (h *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx = context.WithValue(ctx, tokenCtxKey, tok)
 	rw := &sidCapture{ResponseWriter: w, s: s, agentID: ag.ID, known: sid != ""}
 	h.next.ServeHTTP(rw, r.WithContext(ctx))
-	if r.Method == http.MethodDelete && sid != "" {
-		s.dropSession(sid)
+	if sid != "" {
+		if r.Method == http.MethodDelete {
+			s.dropSession(sid)
+		} else {
+			s.touch(sid) // long GET/SSE streams count as activity when they end too
+		}
 	}
 }
 
@@ -213,7 +248,30 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func (s *Server) deny(ctx context.Context, w http.ResponseWriter, actor, reason string) {
-	s.audit(ctx, store.Entry{Actor: actor, Action: "auth", Result: "denied", Detail: reason})
+	now := s.d.Clock()
+	s.mu.Lock()
+	st, ok := s.denies[actor]
+	if !ok {
+		if len(s.denies) > 1000 { // bounded: actors are "anonymous" or agent names
+			clear(s.denies)
+		}
+		st = &denyState{}
+		s.denies[actor] = st
+	}
+	st.pending++
+	write := st.last.IsZero() || now.Sub(st.last) >= denyAuditEvery
+	n := st.pending
+	if write {
+		st.last, st.pending = now, 0
+	}
+	s.mu.Unlock()
+	if write {
+		detail := reason
+		if n > 1 {
+			detail = fmt.Sprintf("auth denied ×%d (last: %s)", n, reason)
+		}
+		s.audit(ctx, store.Entry{Actor: actor, Action: "auth", Result: "denied", Detail: detail})
+	}
 	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 }
 
@@ -280,6 +338,15 @@ func (s *Server) bind(sid, agentID string) bool {
 	}
 	st.last = now
 	return true
+}
+
+func (s *Server) touch(sid string) {
+	now := s.d.Clock()
+	s.mu.Lock()
+	if st, ok := s.sess[sid]; ok {
+		st.last = now
+	}
+	s.mu.Unlock()
 }
 
 func (s *Server) dropSession(sid string) {
@@ -360,7 +427,7 @@ func clip(s string, n int) string {
 // toolGate wraps tools/call: it enforces hello and guarantees exactly one audit row per call,
 // including calls the SDK rejects before reaching a handler (unknown tool, invalid arguments).
 func (s *Server) toolGate(next mcp.MethodHandler) mcp.MethodHandler {
-	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+	return func(ctx context.Context, method string, req mcp.Request) (res mcp.Result, err error) {
 		if method != "tools/call" {
 			return next(ctx, method, req)
 		}
@@ -382,7 +449,16 @@ func (s *Server) toolGate(next mcp.MethodHandler) mcp.MethodHandler {
 			return errResult("call hello first"), nil
 		}
 		rec := &auditRec{}
-		res, err := next(context.WithValue(ctx, auditCtxKey, rec), method, req)
+		defer func() {
+			if p := recover(); p != nil {
+				s.d.Log.Error().Str("tool", name).Interface("panic", p).Msg("mcp: tool panicked")
+				if !rec.done {
+					s.audit(ctx, store.Entry{Actor: ag.Name, Action: name, Result: "error", Detail: "internal error (panic)"})
+				}
+				res, err = errResult("internal error"), nil
+			}
+		}()
+		res, err = next(context.WithValue(ctx, auditCtxKey, rec), method, req)
 		if !rec.done {
 			detail := "invalid arguments"
 			if err != nil {

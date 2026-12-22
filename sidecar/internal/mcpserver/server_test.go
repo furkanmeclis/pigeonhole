@@ -52,8 +52,9 @@ type sentCall struct {
 }
 
 type fakeSender struct {
-	mu    sync.Mutex
-	calls []sentCall
+	mu      sync.Mutex
+	calls   []sentCall
+	panicky bool
 }
 
 func (f *fakeSender) add(c sentCall) {
@@ -96,6 +97,12 @@ func rid(e *model.Event) string {
 }
 
 func (f *fakeSender) SendText(_ context.Context, chat types.JID, text string, replyTo *model.Event) (string, error) {
+	f.mu.Lock()
+	p := f.panicky
+	f.mu.Unlock()
+	if p {
+		panic("boom")
+	}
 	f.add(sentCall{Op: "text", Chat: chat.String(), Text: text, ReplyTo: rid(replyTo)})
 	return "SENT1", nil
 }
@@ -167,6 +174,15 @@ type env struct {
 	tokRO    string // read-only, P1
 	agentA   store.Agent
 	agentB   store.Agent
+
+	hookMu    sync.Mutex
+	sleepHook func()
+}
+
+func (e *env) setSleepHook(f func()) {
+	e.hookMu.Lock()
+	e.sleepHook = f
+	e.hookMu.Unlock()
 }
 
 func newEnv(t *testing.T) *env {
@@ -217,16 +233,24 @@ func newEnv(t *testing.T) *env {
 	e.lim = limits.New(limits.DefaultConfig(), ck.Now)
 
 	h := New(Deps{
-		Store:      db,
-		Gate:       e.gate,
-		Hub:        e.hub,
-		Limiter:    e.lim,
-		Sender:     e.snd,
-		Media:      e.md,
-		MediaDir:   e.mediaDir,
-		OutboxDir:  e.outbox,
-		Log:        zerolog.Nop(),
-		Sleep:      func(context.Context, time.Duration) error { return nil },
+		Store:     db,
+		Gate:      e.gate,
+		Hub:       e.hub,
+		Limiter:   e.lim,
+		Sender:    e.snd,
+		Media:     e.md,
+		MediaDir:  e.mediaDir,
+		OutboxDir: e.outbox,
+		Log:       zerolog.Nop(),
+		Sleep: func(context.Context, time.Duration) error {
+			e.hookMu.Lock()
+			f := e.sleepHook
+			e.hookMu.Unlock()
+			if f != nil {
+				f()
+			}
+			return nil
+		},
 		RevokePoll: 20 * time.Millisecond,
 	})
 	e.srv = httptest.NewServer(h)
@@ -399,7 +423,7 @@ func TestMCP_NoTokenUnauthorized(t *testing.T) {
 		t.Fatal("client connect without token must fail")
 	}
 	es := e.audit("anonymous")
-	if len(es) < 2 {
+	if len(es) < 1 {
 		t.Fatalf("want anonymous denied audit rows, got %d", len(es))
 	}
 	for _, a := range es {
@@ -690,7 +714,12 @@ func TestMCP_EveryCallAudited(t *testing.T) {
 	for _, c := range calls {
 		e.call(cs, c.name, c.args)
 	}
-	es := e.audit("agent-a")
+	var es []store.Entry
+	for _, a := range e.audit("agent-a") {
+		if a.Action != "send_attempt" {
+			es = append(es, a)
+		}
+	}
 	if got := len(es) - before; got != len(calls) {
 		for _, a := range es {
 			t.Logf("%s %s %s %s", a.Action, a.Target, a.Result, a.Detail)
@@ -949,5 +978,235 @@ func TestMCP_ForeignMonitorNotFound(t *testing.T) {
 	wantErr(t, e.call(csA, "close_monitor", map[string]any{"monitor_id": om.MonitorID}), "monitor not found")
 	if len(e.hub.Active()) != 1 {
 		t.Fatal("foreign close must not close B's monitor")
+	}
+}
+
+func (e *env) assertNoSends(t *testing.T) {
+	t.Helper()
+	if s := e.snd.sends(); len(s) != 0 {
+		t.Fatalf("sender called: %+v", s)
+	}
+	on, off := 0, 0
+	for _, c := range e.snd.all() {
+		if c.Op == "typing" {
+			if c.On {
+				on++
+			} else {
+				off++
+			}
+		}
+	}
+	if on != off {
+		t.Fatalf("typing not switched off: on=%d off=%d", on, off)
+	}
+}
+
+func TestMCP_KillSwitchDuringJitter(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	e.setSleepHook(func() { e.lim.SetKill(true) })
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "sending is paused (kill switch)")
+	e.assertNoSends(t)
+	if a := e.lastAudit("agent-a", "send_message"); a.Result != "denied" {
+		t.Fatalf("audit %+v", a)
+	}
+}
+
+func TestMCP_RevokeDuringJitter(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	e.setSleepHook(func() {
+		if err := e.db.RevokeAgent(context.Background(), e.agentA.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "agent revoked")
+	e.assertNoSends(t)
+	if a := e.lastAudit("agent-a", "send_message"); a.Result != "denied" {
+		t.Fatalf("audit %+v", a)
+	}
+}
+
+func TestMCP_UngrantDuringJitter(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("U1", chatA1, "x", nil)
+	cs := e.session(e.tokA, true)
+	e.setSleepHook(func() {
+		if err := e.db.ArchiveProject(context.Background(), e.p1.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "not permitted")
+	e.assertNoSends(t)
+	// Reaction target re-check too (project already archived: resolved as not found up front).
+	wantErr(t, e.call(cs, "send_reaction", map[string]any{"message_id": "U1", "emoji": "👍"}), "message not found")
+	e.assertNoSends(t)
+}
+
+func TestMCP_UngrantReplyDuringJitter(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("R1", chatA1, "x", nil)
+	cs := e.session(e.tokA, true)
+	e.setSleepHook(func() {
+		if _, err := e.db.W.ExecContext(context.Background(), `DELETE FROM agent_projects WHERE agent_id=?`, e.agentA.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	wantErr(t, e.call(cs, "send_reaction", map[string]any{"message_id": "R1", "emoji": "👍"}), "not")
+	e.assertNoSends(t)
+}
+
+func TestMCP_WaitUngrantedMidWait(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	var om struct {
+		MonitorID string `json:"monitor_id"`
+	}
+	decode(t, e.call(cs, "open_monitor", map[string]any{"project_id": e.p1.ID}), &om)
+	done := make(chan *mcp.CallToolResult, 1)
+	go func() {
+		r, _ := e.callErr(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 10})
+		done <- r
+	}()
+	time.Sleep(150 * time.Millisecond)
+	if _, err := e.db.W.ExecContext(context.Background(), `DELETE FROM agent_projects WHERE agent_id=? AND project_id=?`, e.agentA.ID, e.p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.hub.Publish(model.Event{ID: "SECRET1", Chat: chatA1, Sender: chatA1, Type: "text", Text: "leak", TS: time.Now()}, []string{e.p1.ID})
+	select {
+	case r := <-done:
+		if r == nil {
+			t.Fatal("transport error")
+		}
+		wantErr(t, r, "monitor closed: access revoked")
+		if strings.Contains(text(r), "SECRET1") {
+			t.Fatal("event delivered after ungrant")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("wait did not end")
+	}
+	if a := e.lastAudit("agent-a", "wait_for_messages"); a.Result != "denied" {
+		t.Fatalf("audit %+v", a)
+	}
+	if len(e.hub.Active()) != 0 {
+		t.Fatal("monitor not closed")
+	}
+}
+
+func rawReq(t *testing.T, url string, mod func(*http.Request)) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(initBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	mod(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestMCP_OriginRejectedNoAudit(t *testing.T) {
+	e := newEnv(t)
+	for _, tok := range []string{"", "wag_bad", e.tokA} {
+		code := rawReq(t, e.srv.URL, func(r *http.Request) {
+			r.Header.Set("Origin", "http://localhost:3000")
+			if tok != "" {
+				r.Header.Set("Authorization", "Bearer "+tok)
+			}
+		})
+		if code != http.StatusForbidden {
+			t.Fatalf("status %d", code)
+		}
+	}
+	all, _ := e.db.ListAudit(context.Background(), store.AuditFilter{Limit: 100})
+	if len(all) != 0 {
+		t.Fatalf("audit rows written: %+v", all)
+	}
+}
+
+func TestMCP_BadHost403(t *testing.T) {
+	e := newEnv(t)
+	for _, host := range []string{"evil.example", "evil.example:80", "127.0.0.2:1"} {
+		code := rawReq(t, e.srv.URL, func(r *http.Request) {
+			r.Host = host
+			r.Header.Set("Authorization", "Bearer "+e.tokA)
+		})
+		if code != http.StatusForbidden {
+			t.Fatalf("host %s: status %d", host, code)
+		}
+	}
+	code := rawReq(t, e.srv.URL, func(r *http.Request) {
+		r.Host = strings.Replace(r.Host, "127.0.0.1", "localhost", 1)
+		r.Header.Set("Authorization", "Bearer "+e.tokA)
+	})
+	if code != http.StatusOK {
+		t.Fatalf("localhost host: status %d", code)
+	}
+	all, _ := e.db.ListAudit(context.Background(), store.AuditFilter{Limit: 100})
+	if len(all) != 0 {
+		t.Fatalf("audit rows written: %+v", all)
+	}
+}
+
+func TestMCP_401Coalesced(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 100; i++ {
+		tok := ""
+		if i%2 == 0 {
+			tok = "wag_bad"
+		}
+		if code := rawReq(t, e.srv.URL, func(r *http.Request) {
+			if tok != "" {
+				r.Header.Set("Authorization", "Bearer "+tok)
+			}
+		}); code != http.StatusUnauthorized {
+			t.Fatalf("status %d", code)
+		}
+	}
+	if n := len(e.audit("anonymous")); n < 1 || n > 2 {
+		t.Fatalf("anonymous audit rows %d", n)
+	}
+	if err := e.db.RevokeAgent(context.Background(), e.agentB.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ {
+		rawReq(t, e.srv.URL, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+e.tokB) })
+	}
+	if n := len(e.audit("agent-b")); n < 1 || n > 2 {
+		t.Fatalf("agent audit rows %d", n)
+	}
+}
+
+func TestMCP_ToolPanicRecovered(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	e.snd.mu.Lock()
+	e.snd.panicky = true
+	e.snd.mu.Unlock()
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "internal error")
+	if a := e.lastAudit("agent-a", "send_message"); a.Result != "error" {
+		t.Fatalf("audit %+v", a)
+	}
+	e.assertNoSends(t)
+	// Server still works.
+	if r := e.call(cs, "list_projects", nil); r.IsError {
+		t.Fatal(text(r))
+	}
+}
+
+func TestMCP_TrimmedProjectID(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	var om struct {
+		MonitorID string `json:"monitor_id"`
+	}
+	decode(t, e.call(cs, "open_monitor", map[string]any{"project_id": " " + e.p1.ID + " "}), &om)
+	if a := e.hub.Active(); len(a) != 1 || a[0].ProjectID != e.p1.ID {
+		t.Fatalf("monitor project %+v", a)
+	}
+	if r := e.call(cs, "get_history", map[string]any{"project_id": " " + e.p1.ID, "chat": chatA1}); r.IsError {
+		t.Fatal(text(r))
 	}
 }
