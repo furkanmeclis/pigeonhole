@@ -196,7 +196,6 @@ func identify(clientIP net.IP, clientPort int, serverIP net.IP, serverPort int) 
 	}
 	info.Path = C.GoString(buf)
 	info.App = appBundle(info.Path)
-	info.GenericTool = IsGenericTool(info.Path)
 	const n = 512
 	signer, team := (*C.char)(C.malloc(n)), (*C.char)(C.malloc(n))
 	if signer == nil || team == nil {
@@ -213,6 +212,7 @@ func identify(clientIP net.IP, clientPort int, serverIP net.IP, serverPort int) 
 		c.signer, c.teamID = C.GoString(signer), C.GoString(team)
 	}
 	info.Trust, info.Signer, info.TeamID = classify(c)
+	info.GenericTool = genericFor(info.Path, info.Trust)
 	if C.start_time(C.int(pid), &s2, &u2) != 0 || s1 != s2 || u1 != u2 {
 		return Info{}, ErrUnknown // the pid now names another process
 	}
