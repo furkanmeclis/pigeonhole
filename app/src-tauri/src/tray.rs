@@ -12,6 +12,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager};
 
 use crate::control::{self, AuditEntry};
+use crate::i18n::{Lang, Strings};
 use crate::sidecar::Shared;
 
 pub const AUDIT_LINES: usize = 15;
@@ -24,12 +25,15 @@ const ID_OPEN: &str = "open";
 const ID_QUIT: &str = "quit";
 const ID_RETRY: &str = "retry";
 
+/// Audit actor the sidecar records for the owner's own actions (control API).
+pub const USER_ACTOR: &str = "kullanıcı";
+
 /// What the tray shows; filled by control.rs.
 #[derive(Debug, Default, Clone)]
 pub struct TrayModel {
     pub sidecar_ready: bool,
     /// Our sidecar exited with "already running" and the other instance could not be
-    /// adopted; the supervisor waits for "Yeniden dene".
+    /// adopted; the supervisor waits for "Try again".
     pub already_running: bool,
     /// WhatsApp state from the sidecar: connected | connecting | waiting_qr | disconnected |
     /// logged_out.
@@ -38,6 +42,8 @@ pub struct TrayModel {
     pub kill: bool,
     /// Newest first.
     pub audit: VecDeque<AuditEntry>,
+    /// Menu language (from the `ui_locale` setting).
+    pub lang: Lang,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,21 +70,26 @@ impl TrayModel {
         }
     }
 
+    pub fn t(&self) -> &'static Strings {
+        self.lang.strings()
+    }
+
     pub fn status_line(&self) -> String {
+        let t = self.t();
         if self.already_running {
-            return "Pigeonhole zaten çalışıyor".into();
+            return t.already_running.into();
         }
         if !self.sidecar_ready {
-            return "Servis başlatılıyor…".into();
+            return t.starting.into();
         }
         let s = match self.state.as_str() {
-            "connected" => "Bağlı",
-            "connecting" | "" => "Bağlanıyor…",
-            "waiting_qr" => "QR bekliyor",
-            "logged_out" => "Oturum kapalı",
-            _ => "Bağlı değil",
+            "connected" => t.connected,
+            "connecting" | "" => t.connecting,
+            "waiting_qr" => t.waiting_qr,
+            "logged_out" => t.logged_out,
+            _ => t.disconnected,
         };
-        format!("WhatsApp: {s}")
+        format!("{}: {s}", t.whatsapp)
     }
 }
 
@@ -95,15 +106,21 @@ fn icon(s: IconState) -> tauri::Result<Image<'static>> {
     Image::from_bytes(icon_bytes(s))
 }
 
-/// "HH:MM aktör · eylem · hedef" in the given time zone, truncated to 60 characters.
-pub fn format_audit_line<Tz: TimeZone>(e: &AuditEntry, tz: &Tz) -> String
+/// "HH:MM actor · action · target" in the given time zone, truncated to 60 characters. The
+/// owner's own actions show `t.user_actor` as the actor.
+pub fn format_audit_line<Tz: TimeZone>(e: &AuditEntry, tz: &Tz, t: &Strings) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
     let hhmm = DateTime::parse_from_rfc3339(&e.ts)
         .map(|t| t.with_timezone(tz).format("%H:%M").to_string())
         .unwrap_or_else(|_| "--:--".into());
-    let mut parts = vec![e.actor.as_str(), e.action.as_str()];
+    let actor = if e.actor == USER_ACTOR {
+        t.user_actor
+    } else {
+        e.actor.as_str()
+    };
+    let mut parts = vec![actor, e.action.as_str()];
     if !e.target.is_empty() {
         parts.push(e.target.as_str());
     }
@@ -128,6 +145,7 @@ pub fn truncate(s: &str, max: usize) -> String {
 /// Builds the menu from a model snapshot. Must not be called while holding any Shared lock
 /// (see the locking rule in sidecar.rs).
 fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>> {
+    let t = m.t();
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -144,7 +162,7 @@ fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>>
     menu.append(&MenuItem::with_id(
         app,
         "monitors",
-        format!("Açık monitör: {monitors}"),
+        format!("{}: {monitors}", t.open_monitors),
         false,
         None::<&str>,
     )?)?;
@@ -152,7 +170,7 @@ fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>>
         menu.append(&MenuItem::with_id(
             app,
             ID_RETRY,
-            "Yeniden dene",
+            t.retry,
             true,
             None::<&str>,
         )?)?;
@@ -162,13 +180,13 @@ fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>>
         menu.append(&MenuItem::with_id(
             app,
             "audit-empty",
-            "Kayıt yok",
+            t.no_audit,
             false,
             None::<&str>,
         )?)?;
     }
     for (i, e) in m.audit.iter().take(AUDIT_LINES).enumerate() {
-        let line = format_audit_line(e, &chrono::Local);
+        let line = format_audit_line(e, &chrono::Local, t);
         menu.append(&MenuItem::with_id(
             app,
             format!("audit-{i}"),
@@ -181,7 +199,7 @@ fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>>
     menu.append(&CheckMenuItem::with_id(
         app,
         ID_KILL,
-        "Gönderimi durdur",
+        t.stop_sending,
         m.sidecar_ready,
         m.kill,
         None::<&str>,
@@ -189,14 +207,14 @@ fn build_menu(app: &AppHandle, m: &TrayModel) -> tauri::Result<Menu<tauri::Wry>>
     menu.append(&MenuItem::with_id(
         app,
         ID_OPEN,
-        "Pencereyi aç",
+        t.open_window,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         ID_QUIT,
-        "Çıkış",
+        t.quit,
         true,
         None::<&str>,
     )?)?;
@@ -285,6 +303,7 @@ fn on_menu_event(app: &AppHandle, ev: MenuEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{EN, TR};
     use chrono::FixedOffset;
 
     fn entry(ts: &str, actor: &str, action: &str, target: &str) -> AuditEntry {
@@ -309,13 +328,16 @@ mod tests {
             "905551112233@s.whatsapp.net",
         );
         assert_eq!(
-            format_audit_line(&e, &ist),
+            format_audit_line(&e, &ist, &EN),
             "13:05 claude-code · send_text · 905551112233@s.whatsapp.net"
         );
         let e = entry("2026-12-22T23:59:00+03:00", "user", "kill_switch", "");
-        assert_eq!(format_audit_line(&e, &ist), "23:59 user · kill_switch");
+        assert_eq!(format_audit_line(&e, &ist, &EN), "23:59 user · kill_switch");
+        let e = entry("2026-12-22T23:59:00+03:00", USER_ACTOR, "kill_switch", "");
+        assert_eq!(format_audit_line(&e, &ist, &EN), "23:59 you · kill_switch");
+        assert_eq!(format_audit_line(&e, &ist, &TR), "23:59 siz · kill_switch");
         let e = entry("bogus", "user", "x", "");
-        assert_eq!(format_audit_line(&e, &ist), "--:-- user · x");
+        assert_eq!(format_audit_line(&e, &ist, &EN), "--:-- user · x");
     }
 
     #[test]
@@ -327,7 +349,7 @@ mod tests {
             "send_media",
             &"ğ".repeat(80),
         );
-        let line = format_audit_line(&e, &utc);
+        let line = format_audit_line(&e, &utc, &EN);
         assert_eq!(line.chars().count(), 60);
         assert!(line.ends_with('…'));
         assert!(line.starts_with("10:00 ajan-çok-uzun-adlı · send_media · ğğ"));
@@ -339,7 +361,10 @@ mod tests {
 
     #[test]
     fn icon_and_status_mapping() {
-        let mut m = TrayModel::default();
+        let mut m = TrayModel {
+            lang: Lang::Tr,
+            ..Default::default()
+        };
         assert_eq!(m.icon_state(), IconState::Connecting);
         assert_eq!(m.status_line(), "Servis başlatılıyor…");
         m.sidecar_ready = true;
@@ -362,8 +387,21 @@ mod tests {
             assert_eq!(m.icon_state(), i, "{s}");
             assert_eq!(m.status_line(), l);
         }
+        m.lang = Lang::En;
+        for (s, l) in [
+            ("connected", "WhatsApp: Connected"),
+            ("connecting", "WhatsApp: Connecting…"),
+            ("waiting_qr", "WhatsApp: Waiting for QR scan"),
+            ("disconnected", "WhatsApp: Not connected"),
+            ("logged_out", "WhatsApp: Logged out"),
+        ] {
+            m.state = s.into();
+            assert_eq!(m.status_line(), l);
+        }
         m.already_running = true;
         assert_eq!(m.icon_state(), IconState::Disconnected);
+        assert_eq!(m.status_line(), "Pigeonhole is already running");
+        m.lang = Lang::Tr;
         assert_eq!(m.status_line(), "Pigeonhole zaten çalışıyor");
         for s in [
             IconState::Connected,

@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use serde::Deserialize;
 
+use crate::i18n::Lang;
 use crate::sidecar::{Backoff, Ports, Shared};
 use crate::tray::AUDIT_LINES;
 
@@ -35,6 +36,13 @@ pub struct Status {
     pub monitors: u32,
     #[serde(default)]
     pub kill: bool,
+}
+
+/// The part of GET /api/settings (and the SSE `settings` event) the tray uses.
+#[derive(Debug, Deserialize)]
+pub struct UiSettings {
+    #[serde(default)]
+    pub ui_locale: String,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +80,20 @@ pub async fn get_status(s: &Shared, p: Ports) -> Result<Status, String> {
 pub async fn get_audit(s: &Shared, p: Ports, limit: usize) -> Result<Vec<AuditEntry>, String> {
     s.http
         .get(url(p, &format!("/api/audit?limit={limit}")))
+        .header("X-Control-Token", s.token())
+        .timeout(REQUEST_TIMEOUT)
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.without_url().to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn get_settings(s: &Shared, p: Ports) -> Result<UiSettings, String> {
+    s.http
+        .get(url(p, "/api/settings"))
         .header("X-Control-Token", s.token())
         .timeout(REQUEST_TIMEOUT)
         .send()
@@ -208,7 +230,9 @@ async fn follow(s: &Shared, p: Ports, backoff: &mut Backoff) -> Result<(), Strin
     let st = get_status(s, p).await?;
     let mut audit = get_audit(s, p, AUDIT_LINES).await?;
     audit.truncate(AUDIT_LINES);
+    let lang = Lang::from_setting(&get_settings(s, p).await?.ui_locale);
     s.update_tray(|m| {
+        m.lang = lang;
         m.state = st.state;
         m.monitors = st.monitors;
         m.kill = st.kill;
@@ -248,6 +272,11 @@ fn apply(m: &mut crate::tray::TrayModel, ev: &SseEvent) {
         "monitors" => {
             if let Ok(v) = serde_json::from_str::<MonitorsEvent>(&ev.data) {
                 m.monitors = v.count;
+            }
+        }
+        "settings" => {
+            if let Ok(v) = serde_json::from_str::<UiSettings>(&ev.data) {
+                m.lang = Lang::from_setting(&v.ui_locale);
             }
         }
         "audit" => {
@@ -338,6 +367,22 @@ mod tests {
             },
         );
         assert!(!m.kill);
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "settings".into(),
+                data: r#"{"ui_locale":"tr","ui_theme":"dark","limits_chat_per_hour":20}"#.into(),
+            },
+        );
+        assert_eq!(m.lang, Lang::Tr);
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "settings".into(),
+                data: r#"{"ui_locale":"en"}"#.into(),
+            },
+        );
+        assert_eq!(m.lang, Lang::En);
         let failed_on = failed.replace("on (not persisted)", "on");
         apply(
             &mut m,

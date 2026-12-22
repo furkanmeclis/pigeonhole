@@ -3,6 +3,7 @@
 //! client and event stream (control.rs) and the main window.
 
 mod control;
+mod i18n;
 mod sidecar;
 mod tray;
 
@@ -13,11 +14,23 @@ use tauri::{Manager, RunEvent, WindowEvent};
 
 use crate::sidecar::Shared;
 
-/// What the webview needs to call the control API directly.
+/// What the webview needs to call the control API directly, plus what the agent connection
+/// snippets show (MCP port, path of the stdio bridge binary).
 #[derive(Serialize)]
 struct ControlInfo {
     port: u16,
     token: String,
+    mcp_port: u16,
+    bridge_path: String,
+}
+
+/// `pigeonholed` sits next to the app binary (Contents/MacOS in the bundle).
+fn bridge_path() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("pigeonholed")))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed".into())
 }
 
 /// Returns the control API port and token once the sidecar is ready.
@@ -27,6 +40,8 @@ fn control_info(shared: tauri::State<'_, Arc<Shared>>) -> Result<ControlInfo, St
         Some(p) => Ok(ControlInfo {
             port: p.control_port,
             token: shared.token().to_string(),
+            mcp_port: p.mcp_port,
+            bridge_path: bridge_path(),
         }),
         None => Err("sidecar not ready".into()),
     }
@@ -128,6 +143,13 @@ pub fn run() {
             sidecar::start(app.handle().clone(), shared.clone());
             control::start_events(shared);
             exit_on_signal(app.handle().clone());
+            // Debug builds only: PIGEONHOLE_DEV_SHOW_WINDOW=1 opens the window at start
+            // (it is hidden by default and opened from the tray).
+            if cfg!(debug_assertions)
+                && std::env::var("PIGEONHOLE_DEV_SHOW_WINDOW").as_deref() == Ok("1")
+            {
+                show_main_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

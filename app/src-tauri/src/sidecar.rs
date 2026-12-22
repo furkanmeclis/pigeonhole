@@ -59,7 +59,7 @@ pub struct Shared {
     tray: Mutex<TrayModel>,
     /// Signals the tray renderer that the model changed.
     pub dirty: Notify,
-    /// "Yeniden dene" clicked while another instance blocks us.
+    /// "Try again" clicked while another instance blocks us.
     pub retry: Notify,
     pub http: reqwest::Client,
 }
@@ -78,7 +78,10 @@ impl Shared {
             child: Mutex::new(None),
             adopted: Mutex::new(None),
             stopping: AtomicBool::new(false),
-            tray: Mutex::new(TrayModel::default()),
+            tray: Mutex::new(TrayModel {
+                lang: crate::i18n::Lang::from_setting("system"),
+                ..TrayModel::default()
+            }),
             dirty: Notify::new(),
             retry: Notify::new(),
             http: reqwest::Client::builder()
@@ -329,7 +332,7 @@ enum Outcome {
 }
 
 /// Starts the supervisor task: spawn, wait for ready, restart on exit with backoff; on
-/// "already running" adopt the other instance or wait for "Yeniden dene".
+/// "already running" adopt the other instance or wait for "Try again".
 pub fn start(app: AppHandle, shared: std::sync::Arc<Shared>) {
     tauri::async_runtime::spawn(async move {
         let mut backoff = Backoff::new(2, 60);

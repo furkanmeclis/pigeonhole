@@ -1,0 +1,136 @@
+//! Tray strings in English and Turkish. The language follows the `ui_locale` setting
+//! ("system" | "en" | "tr"), the same choice the window uses; "system" reads the macOS
+//! preferred language.
+
+/// Tray language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Lang {
+    #[default]
+    En,
+    Tr,
+}
+
+impl Lang {
+    /// Resolves a `ui_locale` value. `system` is a BCP 47 tag such as "tr-TR" (or None).
+    pub fn resolve(pref: &str, system: Option<&str>) -> Lang {
+        match pref {
+            "en" => Lang::En,
+            "tr" => Lang::Tr,
+            _ => match system {
+                Some(s) if s.to_ascii_lowercase().starts_with("tr") => Lang::Tr,
+                _ => Lang::En,
+            },
+        }
+    }
+
+    /// Resolves `pref` against the OS language.
+    pub fn from_setting(pref: &str) -> Lang {
+        Lang::resolve(pref, sys_locale::get_locale().as_deref())
+    }
+
+    pub fn strings(self) -> &'static Strings {
+        match self {
+            Lang::En => &EN,
+            Lang::Tr => &TR,
+        }
+    }
+}
+
+/// Every user-visible tray string.
+pub struct Strings {
+    pub already_running: &'static str,
+    pub starting: &'static str,
+    pub whatsapp: &'static str,
+    pub connected: &'static str,
+    pub connecting: &'static str,
+    pub waiting_qr: &'static str,
+    pub logged_out: &'static str,
+    pub disconnected: &'static str,
+    pub open_monitors: &'static str,
+    pub retry: &'static str,
+    pub no_audit: &'static str,
+    pub stop_sending: &'static str,
+    pub open_window: &'static str,
+    pub quit: &'static str,
+    /// Display name of the audit actor for actions taken by the owner in the app.
+    pub user_actor: &'static str,
+}
+
+pub static EN: Strings = Strings {
+    already_running: "Pigeonhole is already running",
+    starting: "Starting service…",
+    whatsapp: "WhatsApp",
+    connected: "Connected",
+    connecting: "Connecting…",
+    waiting_qr: "Waiting for QR scan",
+    logged_out: "Logged out",
+    disconnected: "Not connected",
+    open_monitors: "Open monitors",
+    retry: "Try again",
+    no_audit: "No activity yet",
+    stop_sending: "Stop all sending",
+    open_window: "Open window",
+    quit: "Quit Pigeonhole",
+    user_actor: "you",
+};
+
+pub static TR: Strings = Strings {
+    already_running: "Pigeonhole zaten çalışıyor",
+    starting: "Servis başlatılıyor…",
+    whatsapp: "WhatsApp",
+    connected: "Bağlı",
+    connecting: "Bağlanıyor…",
+    waiting_qr: "QR bekliyor",
+    logged_out: "Oturum kapalı",
+    disconnected: "Bağlı değil",
+    open_monitors: "Açık monitör",
+    retry: "Yeniden dene",
+    no_audit: "Kayıt yok",
+    stop_sending: "Gönderimi durdur",
+    open_window: "Pencereyi aç",
+    quit: "Pigeonhole'dan çık",
+    user_actor: "siz",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_locale() {
+        assert_eq!(Lang::resolve("en", Some("tr-TR")), Lang::En);
+        assert_eq!(Lang::resolve("tr", Some("en-US")), Lang::Tr);
+        assert_eq!(Lang::resolve("system", Some("tr-TR")), Lang::Tr);
+        assert_eq!(Lang::resolve("system", Some("TR")), Lang::Tr);
+        assert_eq!(Lang::resolve("system", Some("en-GB")), Lang::En);
+        assert_eq!(Lang::resolve("system", Some("de-DE")), Lang::En);
+        assert_eq!(Lang::resolve("system", None), Lang::En);
+        assert_eq!(Lang::resolve("", Some("tr")), Lang::Tr);
+        assert_eq!(Lang::resolve("garbage", Some("en")), Lang::En);
+    }
+
+    #[test]
+    fn tables_complete() {
+        for s in [&EN, &TR] {
+            for v in [
+                s.already_running,
+                s.starting,
+                s.whatsapp,
+                s.connected,
+                s.connecting,
+                s.waiting_qr,
+                s.logged_out,
+                s.disconnected,
+                s.open_monitors,
+                s.retry,
+                s.no_audit,
+                s.stop_sending,
+                s.open_window,
+                s.quit,
+                s.user_actor,
+            ] {
+                assert!(!v.is_empty());
+            }
+        }
+    }
+}
