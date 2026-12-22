@@ -16,8 +16,9 @@ import (
 func hardLinked(os.FileInfo) bool { return false }
 
 // openNoFollow opens p read-only without following a final-component symlink or junction
-// (FILE_FLAG_OPEN_REPARSE_POINT: a reparse point is opened itself, and verifyFDPath then
-// rejects it). Other processes may read the file meanwhile but not write or delete it.
+// (FILE_FLAG_OPEN_REPARSE_POINT: a reparse point is opened itself and then refused, as
+// O_NOFOLLOW does on Unix). Other processes may read the file meanwhile but not write or
+// delete it.
 func openNoFollow(p string) (*os.File, error) {
 	name, err := windows.UTF16PtrFromString(p)
 	if err != nil {
@@ -27,6 +28,16 @@ func openNoFollow(p string) (*os.File, error) {
 		windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: p, Err: err}
+	}
+	// Like O_NOFOLLOW: a symlink or junction is refused here, not followed.
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &fi); err != nil {
+		windows.CloseHandle(h)
+		return nil, &os.PathError{Op: "open", Path: p, Err: err}
+	}
+	if fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		windows.CloseHandle(h)
+		return nil, &os.PathError{Op: "open", Path: p, Err: windows.ERROR_CANT_ACCESS_FILE}
 	}
 	return os.NewFile(uintptr(h), p), nil
 }

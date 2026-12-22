@@ -77,7 +77,11 @@ func TestResolve_AbsoluteOutsideRejected(t *testing.T) {
 	if _, err := Resolve(outbox, filepath.Join(root, "secret")); !errors.Is(err, ErrOutsideOutbox) {
 		t.Fatalf("got %v", err)
 	}
-	if _, err := Resolve(outbox, "/etc/hosts"); !errors.Is(err, ErrOutsideOutbox) {
+	hosts := "/etc/hosts"
+	if runtime.GOOS == "windows" {
+		hosts = filepath.Join(os.Getenv("SystemRoot"), "System32", "drivers", "etc", "hosts")
+	}
+	if _, err := Resolve(outbox, hosts); !errors.Is(err, ErrOutsideOutbox) {
 		t.Fatalf("got %v", err)
 	}
 }

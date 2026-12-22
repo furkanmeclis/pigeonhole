@@ -2,6 +2,8 @@ package transcribe
 
 import (
 	"context"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -63,10 +65,10 @@ func TestConfig_Validate(t *testing.T) {
 		{"model huge", func(c *Config) { c.Model = "huge" }, "model:"},
 		{"custom no path", func(c *Config) { c.Model = "custom" }, "model_path:"},
 		{"custom rel path", func(c *Config) { c.Model, c.ModelPath = "custom", "m.bin" }, "model_path:"},
-		{"custom abs", func(c *Config) { c.Model, c.ModelPath = "custom", "/x/m.bin" }, ""},
+		{"custom abs", func(c *Config) { c.Model, c.ModelPath = "custom", absPath("/x/m.bin") }, ""},
 		{"whisper rel", func(c *Config) { c.WhisperPath = "relative" }, "whisper_path:"},
 		{"ffmpeg rel", func(c *Config) { c.FFmpegPath = "bin/ffmpeg" }, "ffmpeg_path:"},
-		{"ffmpeg abs", func(c *Config) { c.FFmpegPath = "/opt/homebrew/bin/ffmpeg" }, ""},
+		{"ffmpeg abs", func(c *Config) { c.FFmpegPath = absPath("/opt/homebrew/bin/ffmpeg") }, ""},
 		{"kf 4", func(c *Config) { c.KeyframeEveryS = 4 }, "keyframe_every_s:"},
 		{"kf 121", func(c *Config) { c.KeyframeEveryS = 121 }, "keyframe_every_s:"},
 		{"empty project", func(c *Config) { c.Projects = []string{""} }, "projects:"},
@@ -115,4 +117,12 @@ func TestConfig_Applies(t *testing.T) {
 	if c.Applies([]string{"p2"}) {
 		t.Fatal("disabled")
 	}
+}
+
+// absPath is a slash path made absolute on this OS (C:\x\m.bin on Windows).
+func absPath(p string) string {
+	if runtime.GOOS == "windows" {
+		return `C:` + filepath.FromSlash(p)
+	}
+	return p
 }
