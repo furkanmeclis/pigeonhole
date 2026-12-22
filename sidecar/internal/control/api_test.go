@@ -807,6 +807,26 @@ func TestAPI_KillBlocksReadingSetting(t *testing.T) {
 	}
 }
 
+func TestAPI_SystemNotificationsSetting(t *testing.T) {
+	e := newAPIEnv(t)
+	var s map[string]any
+	e.ok("GET", "/api/settings", nil, &s)
+	if s[SystemNotificationsKey] != false {
+		t.Fatalf("default %v (notifications are opt-in)", s[SystemNotificationsKey])
+	}
+	if code, _ := e.req("PUT", "/api/settings", map[string]any{SystemNotificationsKey: 1}, nil); code != http.StatusBadRequest {
+		t.Fatalf("non-bool accepted: %d", code)
+	}
+	e.ok("PUT", "/api/settings", map[string]any{SystemNotificationsKey: true}, &s)
+	if s[SystemNotificationsKey] != true {
+		t.Fatalf("after put %v", s)
+	}
+	e.ok("GET", "/api/settings", nil, &s)
+	if s[SystemNotificationsKey] != true {
+		t.Fatalf("not persisted %v", s)
+	}
+}
+
 func TestShutdown(t *testing.T) {
 	e := newAPIEnv(t)
 	if code, _ := e.req("POST", "/api/shutdown", nil, nil); code != http.StatusNotFound {
@@ -824,5 +844,64 @@ func TestShutdown(t *testing.T) {
 	case <-called:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Shutdown not called")
+	}
+}
+
+// silentConnect is a Connect whose changes are never published, as if every bus message
+// about them were dropped.
+type silentConnect struct {
+	mu      sync.Mutex
+	pending []oauth.View
+}
+
+func (c *silentConnect) Pending() []oauth.View {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]oauth.View{}, c.pending...)
+}
+func (c *silentConnect) set(v ...oauth.View) {
+	c.mu.Lock()
+	c.pending = v
+	c.mu.Unlock()
+}
+func (c *silentConnect) Approve(context.Context, string, string, bool, []string) (store.Agent, error) {
+	return store.Agent{}, errors.New("not supported")
+}
+func (c *silentConnect) Deny(string) error           { return nil }
+func (c *silentConnect) ClientName(string) string    { return "" }
+func (c *silentConnect) OnChange(func([]oauth.View)) {}
+
+// A missed connect_requests message must not leave the tray with a stale list: the events
+// stream re-sends the list (and the state) when the poll sees it changed.
+func TestAPI_EventsResyncMissedConnectRequests(t *testing.T) {
+	e := newAPIEnv(t)
+	sc := &silentConnect{}
+	sc.set(oauth.View{ID: "r1", ClientName: "Claude Code"})
+	e.api.d.Connect = sc
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/events", nil)
+	r.Header.Set("X-Control-Token", testToken)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := make(chan string, 100)
+	go func() {
+		s := bufio.NewScanner(resp.Body)
+		for s.Scan() {
+			lines <- s.Text()
+		}
+		close(lines)
+	}()
+	waitFor(t, lines, "event: connect_requests")
+	if d := waitFor(t, lines, "data: "); !strings.Contains(d, `"r1"`) {
+		t.Fatalf("initial list %q", d)
+	}
+	sc.set() // answered, but nobody was told
+	waitFor(t, lines, "event: connect_requests")
+	if d := waitFor(t, lines, "data: "); d != `data: {"requests":[]}` {
+		t.Fatalf("resynced list %q", d)
 	}
 }

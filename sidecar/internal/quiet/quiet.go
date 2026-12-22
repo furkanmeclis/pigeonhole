@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -274,12 +276,41 @@ func (c Config) StateAt(t time.Time) State {
 	return st
 }
 
-// ClosedMessage is the error an agent gets for a send refused by quiet hours.
+// ClosedMessage is the error an agent gets for a send refused by quiet hours. It names the
+// reopening time in the owner's zone (and as RFC 3339) and tells the agent not to retry before
+// then: a retry loop only fills the audit log.
 func ClosedMessage(st State) string {
 	if st.Until == nil {
-		return "quiet hours: the owner does not allow sending now, and no reopening time is set"
+		return "Sending is paused by quiet hours and no reopening time is set. Do not retry; the owner has to change the quiet hours first."
 	}
 	u := *st.Until
-	return fmt.Sprintf("quiet hours: the owner does not allow sending now; sending reopens at %s (%s %s, the owner's local time)",
-		u.Format(time.RFC3339), u.Weekday().String()[:3], u.Format("2006-01-02 15:04"))
+	return fmt.Sprintf("Sending is paused by quiet hours until %s (%s) on %s %s (%s). Do not retry before then.",
+		u.Format("15:04"), ZoneName(u), u.Weekday().String()[:3], u.Format("2006-01-02"), u.Format(time.RFC3339))
+}
+
+// ZoneName is the IANA name of t's zone (e.g. Europe/Istanbul) when it is known, else its
+// abbreviation or UTC offset. time.Local is named "Local"; its real name comes from TZ or the
+// /etc/localtime link (macOS, Linux). Windows has neither, so there it is the abbreviation.
+func ZoneName(t time.Time) string {
+	if n := t.Location().String(); n != "Local" && n != "" {
+		return n
+	}
+	if n := localZoneName(); n != "" {
+		return n
+	}
+	return t.Format("MST")
+}
+
+func localZoneName() string {
+	if tz := strings.TrimPrefix(os.Getenv("TZ"), ":"); tz != "" && !strings.HasPrefix(tz, "/") {
+		return tz
+	}
+	link, err := os.Readlink("/etc/localtime")
+	if err != nil {
+		return ""
+	}
+	if i := strings.LastIndex(link, "zoneinfo/"); i >= 0 {
+		return link[i+len("zoneinfo/"):]
+	}
+	return ""
 }

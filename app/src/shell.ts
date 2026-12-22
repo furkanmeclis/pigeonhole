@@ -1,4 +1,5 @@
-// Commands the Rust shell offers the menu-bar popover (capabilities/tray.json).
+// Commands the Rust shell offers the menu-bar popover (capabilities/tray.json) and, for
+// notification_permission, the main window (capabilities/default.json).
 
 import { invoke } from "@tauri-apps/api/core";
 
@@ -11,6 +12,9 @@ export interface ShellState {
   already_running: boolean;
 }
 
+/** System notification permission, as the Rust shell reports it (notify.rs). */
+export type NotificationPermission = "granted" | "denied" | "unknown";
+
 export const shell = {
   state: () => invoke<ShellState>("shell_state"),
   retry: () => invoke<void>("retry_sidecar"),
@@ -18,4 +22,6 @@ export const shell = {
   openMain: (page?: Page) => invoke<void>("open_main", { page: page ?? null }),
   hidePopover: () => invoke<void>("hide_tray"),
   quit: () => invoke<void>("quit_app"),
+  /** Main window only: whether notifications are allowed; `request` asks the system (macOS). */
+  notificationPermission: (request: boolean) => invoke<NotificationPermission>("notification_permission", { request }),
 };

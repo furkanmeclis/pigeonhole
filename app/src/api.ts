@@ -171,6 +171,8 @@ export interface Settings {
   retention_audit_days: number;
   /** While the kill switch is on, agents may not read either (default off). */
   kill_blocks_reading: boolean;
+  /** The app posts system notifications (opt-in, default off). */
+  system_notifications: boolean;
   ui_locale: UiLocale;
   ui_theme: UiTheme;
 }

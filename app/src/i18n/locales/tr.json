@@ -384,6 +384,16 @@
     "days": "gün",
     "safety": "Güvenlik",
     "safetyHint": "Agent'ların gönderdiği her şey için acil durdurma. Menü çubuğunda da var.",
+    "notifications": {
+      "title": "Bildirimler",
+      "hint": "Bağlantı istekleri, anahtar kelime uyarıları ve gün sonu özeti için sistem bildirimleri. Varsayılan olarak kapalı. Sizi bekleyen bir şey olduğunda menü çubuğu simgesinde yine nokta görünür.",
+      "show": "Sistem bildirimlerini göster",
+      "showHint": "Açtığınızda macOS bir kez izin ister.",
+      "granted": "Bildirimlere izin verildi.",
+      "denied": "Pigeonhole için bildirimler kapalı.",
+      "deniedHint": "Sistem Ayarları → Bildirimler → Pigeonhole bölümünden izin verin.",
+      "unknown": "Bildirimlere izin verilip verilmediği denetlenemedi."
+    },
     "startup": "Başlangıç",
     "startupHint": "Pigeonhole menü çubuğunda yaşar; bu pencereyi kapatmak onu durdurmaz.",
     "autostart": "Oturum açılışında başlat",
@@ -419,7 +429,7 @@
       "enabled": "Kelime uyarıları",
       "enabledHint": "Eşleşen mesajları agent'lar için işaretler ve her eşleşmeyi etkinlik kaydına yazar.",
       "notify": "Bildirim göster",
-      "notifyHint": "Sohbet başına dakikada en fazla bir. Yalnız sohbet adını ve kelimeyi gösterir.",
+      "notifyHint": "Sohbet başına dakikada en fazla bir. Yalnız sohbet adını ve kelimeyi gösterir. Sistem bildirimlerini göster açık olmalı (Ayarlar → Bildirimler).",
       "words": "Kelimeler ({{n}} / {{max}})",
       "none": "Henüz kelime yok.",
       "allProjects": "Tüm projeler",
@@ -793,7 +803,7 @@
     "privacy": "Bu bilgisayardaki etkinlik kaydından üretilir: yalnız sayılar, mesaj içeriği asla.",
     "notify": {
       "title": "Gün sonu özeti",
-      "hint": "Seçtiğiniz saatte bugünün sayılarını (agent, okunan, gönderilen, uyarı) içeren bir bildirim. Mesaj içeriği asla.",
+      "hint": "Seçtiğiniz saatte bugünün sayılarını (agent, okunan, gönderilen, uyarı) içeren bir bildirim. Mesaj içeriği asla. Sistem bildirimlerini göster açık olmalı (Ayarlar → Bildirimler).",
       "enabled": "Her gün özet gönder",
       "time": "Saat"
     },

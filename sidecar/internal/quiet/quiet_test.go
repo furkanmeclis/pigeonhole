@@ -212,10 +212,28 @@ func TestStateAndMessage(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	msg := ClosedMessage(st)
-	if !strings.Contains(msg, "2027-01-04T09:00:00+03:00") || !strings.Contains(msg, "quiet hours") {
-		t.Fatal(msg)
+	want := "Sending is paused by quiet hours until 09:00 (" + ZoneName(*st.Until) + ") on Mon 2027-01-04 (2027-01-04T09:00:00+03:00). Do not retry before then."
+	if msg != want {
+		t.Fatalf("got  %q\nwant %q", msg, want)
 	}
-	if m := ClosedMessage(State{Enabled: true}); !strings.Contains(m, "no reopening time") {
+	if m := ClosedMessage(State{Enabled: true}); !strings.Contains(m, "no reopening time") || !strings.Contains(m, "Do not retry") {
 		t.Fatal(m)
+	}
+}
+
+func TestZoneName(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Istanbul")
+	if err != nil {
+		t.Skip("no tzdata:", err)
+	}
+	if n := ZoneName(time.Date(2027, 1, 4, 9, 0, 0, 0, loc)); n != "Europe/Istanbul" {
+		t.Fatal(n)
+	}
+	t.Setenv("TZ", "Europe/Istanbul")
+	if n := ZoneName(time.Date(2027, 1, 4, 9, 0, 0, 0, time.Local)); n != "Europe/Istanbul" {
+		t.Fatal(n)
+	}
+	if n := ZoneName(time.Date(2027, 1, 4, 9, 0, 0, 0, time.FixedZone("", 3*3600))); n == "" {
+		t.Fatal("empty zone name")
 	}
 }

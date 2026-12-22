@@ -10,6 +10,7 @@ fn main() {
             "hide_tray",
             "quit_app",
             "save_export",
+            "notification_permission",
         ]),
     ))
     .expect("failed to run tauri-build");

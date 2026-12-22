@@ -36,6 +36,9 @@ pub struct Status {
 pub struct UiSettings {
     #[serde(default)]
     pub ui_locale: String,
+    /// The owner opted in to system notifications (off by default).
+    #[serde(default)]
+    pub system_notifications: bool,
 }
 
 #[derive(Deserialize)]
@@ -235,6 +238,9 @@ pub fn start_events(shared: Arc<Shared>) {
                     if let Err(e) = r {
                         log::warn!("control events: {e}");
                     }
+                    // Without the stream the pending list cannot be kept current; drop it
+                    // rather than show a stale attention dot (the reconnect sends it again).
+                    shared.update_tray(|m| m.pending.clear());
                     let d = backoff.next_delay();
                     tokio::select! {
                         _ = tokio::time::sleep(d) => {}
@@ -263,9 +269,11 @@ async fn follow(s: &Shared, p: Ports, backoff: &mut Backoff) -> Result<(), Strin
 
     // Initial fill after subscribing so nothing between fill and stream is lost.
     let st = get_status(s, p).await?;
-    let lang = Lang::from_setting(&get_settings(s, p).await?.ui_locale);
+    let ui = get_settings(s, p).await?;
+    let lang = Lang::from_setting(&ui.ui_locale);
     s.update_tray(|m| {
         m.lang = lang;
+        m.notifications = ui.system_notifications;
         m.state = st.state;
         m.monitors = st.monitors;
         m.kill = st.kill;
@@ -311,6 +319,7 @@ fn apply(m: &mut crate::tray::TrayModel, ev: &SseEvent) {
         "settings" => {
             if let Ok(v) = serde_json::from_str::<UiSettings>(&ev.data) {
                 m.lang = Lang::from_setting(&v.ui_locale);
+                m.notifications = v.system_notifications;
             }
         }
         "connect_requests" => {
@@ -430,6 +439,15 @@ mod tests {
             },
         );
         assert_eq!(m.lang, Lang::En);
+        assert!(!m.notifications, "notifications are opt-in");
+        apply(
+            &mut m,
+            &SseEvent {
+                event: "settings".into(),
+                data: r#"{"ui_locale":"en","system_notifications":true}"#.into(),
+            },
+        );
+        assert!(m.notifications);
         let failed_on = failed.replace("on (not persisted)", "on");
         apply(
             &mut m,

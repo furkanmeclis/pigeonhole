@@ -32,7 +32,7 @@ func TestQuiet_RefusesWithReopenTime(t *testing.T) {
 	e.quiet.Store(weekdayHours(false))
 	e.setNow(mondayEarly)
 	cs := e.session(e.tokA, true)
-	want := "sending reopens at " + monday0900.Format(time.RFC3339)
+	want := "Sending is paused by quiet hours until 09:00 (" + quiet.ZoneName(monday0900) + ") on Mon 2026-12-28 (" + monday0900.Format(time.RFC3339) + "). Do not retry before then."
 	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "hi"}), want)
 	wantErr(t, e.call(cs, "send_reaction", map[string]any{"message_id": "Q1", "emoji": "👍"}), want)
 	wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": base64.StdEncoding.EncodeToString(pngBytes)}), want)

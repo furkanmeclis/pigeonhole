@@ -933,6 +933,15 @@ func connectMsg(v []oauth.View) sseMsg {
 	return sseMsg{"connect_requests", map[string]any{"requests": v}}
 }
 
+// connectKey identifies a pending list by its request ids (in order).
+func connectKey(v []oauth.View) string {
+	ids := make([]string, len(v))
+	for i, r := range v {
+		ids[i] = r.ID
+	}
+	return strings.Join(ids, ",")
+}
+
 func (a *API) pendingConnect() []oauth.View {
 	if a.d.Connect == nil {
 		return []oauth.View{}
@@ -1200,8 +1209,12 @@ type boolSetting struct {
 // only outbound actions.
 const KillBlocksReadingKey = "kill_blocks_reading"
 
+// SystemNotificationsKey: the app posts system notifications (connection requests, keyword
+// alerts, the end-of-day summary). Off by default; the owner opts in under Settings.
+const SystemNotificationsKey = "system_notifications"
+
 // BoolKeys are the on/off settings.
-var BoolKeys = []boolSetting{{KillBlocksReadingKey, false}}
+var BoolKeys = []boolSetting{{KillBlocksReadingKey, false}, {SystemNotificationsKey, false}}
 
 // ReadBool reads an on/off setting; an unreadable setting gives fail-closed true for
 // KillBlocksReadingKey and def otherwise, with the error.
@@ -1475,8 +1488,13 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	count := len(a.d.Hub.Active())
-	if sw.send(stateMsg(a.d.WA.State())) != nil || sw.send(sseMsg{"monitors", map[string]int{"count": count}}) != nil ||
-		sw.send(connectMsg(a.pendingConnect())) != nil {
+	// What this client was last sent. bus.pub never blocks, so a lagging subscriber can miss a
+	// message; the poll below re-sends the WhatsApp state and the pending connection requests
+	// when they differ, so the tray never keeps a stale list (and a stuck attention dot).
+	st0, pending := a.d.WA.State(), a.pendingConnect()
+	sentState, sentConnect := st0.String(), connectKey(pending)
+	if sw.send(stateMsg(st0)) != nil || sw.send(sseMsg{"monitors", map[string]int{"count": count}}) != nil ||
+		sw.send(connectMsg(pending)) != nil {
 		return
 	}
 	hb := time.NewTicker(a.d.Heartbeat)
@@ -1498,9 +1516,31 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			if st := a.d.WA.State(); st.String() != sentState {
+				sentState = st.String()
+				if sw.send(stateMsg(st)) != nil {
+					return
+				}
+			}
+			if p := a.pendingConnect(); connectKey(p) != sentConnect {
+				sentConnect = connectKey(p)
+				if sw.send(connectMsg(p)) != nil {
+					return
+				}
+			}
 		case m, ok := <-ch:
 			if !ok || sw.send(m) != nil {
 				return
+			}
+			switch d := m.data.(type) {
+			case map[string]string:
+				if m.event == "state" {
+					sentState = d["state"]
+				}
+			case map[string]any:
+				if v, ok := d["requests"].([]oauth.View); ok && m.event == "connect_requests" {
+					sentConnect = connectKey(v)
+				}
 			}
 		}
 	}

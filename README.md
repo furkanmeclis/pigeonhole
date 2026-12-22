@@ -58,6 +58,11 @@ lets through only what you allow.
 - **Sending, with limits.** Text, replies, reactions and media, only to chats in the agent's
   projects, under rate limits that cannot be turned off.
 - **Kill switch.** One click in the menu bar stops all sending.
+- **Quiet menu bar.** The menu-bar icon shows a dot only while something needs you: an agent
+  waiting for approval, the kill switch on, or WhatsApp not connected (QR scan, logged out,
+  disconnected). System notifications (connection requests, keyword alerts, the end-of-day
+  summary) are off until you turn on Settings → Notifications → Show system notifications. The
+  menu-bar panel also opens over full-screen apps, on the current space.
 - **Append-only audit log.** Every MCP call (allowed or denied), send, monitor change, project,
   member or agent change and connection event. It cannot be edited or deleted from the UI.
 - **Local-only.** The MCP server and the control API listen on `127.0.0.1` only.
@@ -343,9 +348,10 @@ Settings → Alerts. Words or phrases you want to know about, such as "urgent" o
   chat's projects; `open_monitor` with `alerts_only: true` delivers only those. `hello` lists
   `keyword_alerts` under `features`. Masking still applies to the delivered text; matching runs on
   the original inside Pigeonhole.
-- **Notification.** Optional (on by default once alerts are on): the keyword and the chat's name,
-  never the message, at most one per chat per minute. Messages from a history sync are marked
-  but do not notify.
+- **Notification.** Optional (on by default once alerts are on, shown only while Settings →
+  Notifications → Show system notifications is on): the keyword and the chat's name, never the
+  message, at most one per chat per minute. Messages from a history sync are marked but do not
+  notify.
 - **Audit.** Each live match writes a `keyword.alert` row with the keyword ids only.
 
 ## Activity report
@@ -363,7 +369,7 @@ computer: no AI, never message content.
   activity. Each row and card opens the Activity log already filtered.
 - **Copy as CSV** puts the counts on the clipboard.
 - **End-of-day summary** (off by default): a notification at the time you choose with today's
-  counts.
+  counts (shown only while system notifications are on).
 - For scripts, `GET /api/report?range=today|yesterday|7d|custom&from=YYYY-MM-DD&to=YYYY-MM-DD`
   on the control API returns the same aggregates.
 
@@ -396,8 +402,10 @@ reactions, media and read receipts. Reading is never affected.
 - **Meaning.** One switch: "agents may send only inside these hours" (the default) or "agents may
   not send inside these hours".
 - **When sending is closed.** `send_message`, `send_reaction`, `send_media` and `mark_read` are
-  refused with an error that says when sending reopens (RFC 3339 and the local time). The
-  permission gate, write permission and the kill switch are checked first, as always.
+  refused with an error that says when sending reopens and not to retry before then, e.g.
+  "Sending is paused by quiet hours until 09:00 (Europe/Istanbul) on Mon 2027-01-04
+  (2027-01-04T09:00:00+03:00). Do not retry before then." The kill switch refusal likewise tells
+  agents not to retry until the owner turns it off. The permission gate, write permission and the kill switch are checked first, as always.
 - **Queue (option, off by default).** Instead of refusing, a send is queued and the tool answers
   `queued: true` with `queue_id` and `sends_at`. When sending opens, queued sends go out oldest
   first, each checked again like a live send: agent still connected and read+write, chat still in
