@@ -37,7 +37,7 @@ func TestOpen_PragmasAndMigrate(t *testing.T) {
 	if err := db.R.QueryRow(`PRAGMA foreign_keys`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("reader foreign_keys=%d err=%v", n, err)
 	}
-	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&n); err != nil || n != 1 {
+	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("schema_version=%d err=%v", n, err)
 	}
 	for _, f := range []string{p, p + "-wal", p + "-shm"} {
@@ -73,8 +73,9 @@ func TestOpen_BackupBeforeMigrate(t *testing.T) {
 
 	old := migrationFS
 	migrationFS = fstest.MapFS{
-		"migrations/001_init.sql": {Data: mustRead(t, old, "migrations/001_init.sql")},
-		"migrations/002_fake.sql": {Data: []byte(`CREATE TABLE fake(x INTEGER);`)},
+		"migrations/001_init.sql":             {Data: mustRead(t, old, "migrations/001_init.sql")},
+		"migrations/002_audit_no_replace.sql": {Data: mustRead(t, old, "migrations/002_audit_no_replace.sql")},
+		"migrations/003_fake.sql":             {Data: []byte(`CREATE TABLE fake(x INTEGER);`)},
 	}
 	t.Cleanup(func() { migrationFS = old })
 	db, err = Open(context.Background(), p)
@@ -87,7 +88,7 @@ func TestOpen_BackupBeforeMigrate(t *testing.T) {
 		t.Fatalf("want 1 backup, got %d", len(es))
 	}
 	var v int
-	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 2 {
+	if err := db.W.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 3 {
 		t.Fatalf("version=%d err=%v", v, err)
 	}
 }
@@ -124,4 +125,33 @@ func mustRead(t *testing.T, fsys fs.FS, name string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestOpen_DowngradeRejected(t *testing.T) {
+	db, p := openTemp(t)
+	if _, err := db.W.Exec(`UPDATE schema_version SET version=99`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if d, err := Open(context.Background(), p); err == nil {
+		d.Close()
+		t.Fatal("Open must reject schema newer than binary")
+	}
+}
+
+func TestAudit_InsertOrReplaceBlocked(t *testing.T) {
+	db, _ := openTemp(t)
+	if _, err := db.W.Exec(`INSERT INTO audit(id,ts,actor,action) VALUES (1,1,'a','x')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.W.Exec(`INSERT OR REPLACE INTO audit(id,ts,actor,action) VALUES (1,2,'evil','y')`); err == nil {
+		t.Fatal("INSERT OR REPLACE over existing audit row must fail")
+	}
+	var actor string
+	if err := db.W.QueryRow(`SELECT actor FROM audit WHERE id=1`).Scan(&actor); err != nil || actor != "a" {
+		t.Fatalf("row tampered: %q %v", actor, err)
+	}
+	if _, err := db.W.Exec(`INSERT INTO audit(ts,actor,action) VALUES (3,'b','z')`); err != nil {
+		t.Fatalf("normal insert must still work: %v", err)
+	}
 }

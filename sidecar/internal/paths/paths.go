@@ -2,25 +2,38 @@
 package paths
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
 
-// Home returns the data directory: $WAGATE_HOME, else ~/Library/Application Support/WA Gate.
-func Home() string {
+// Home returns the data directory: $WAGATE_HOME (must be absolute), else
+// ~/Library/Application Support/WA Gate. It errors if the home directory
+// cannot be determined.
+func Home() (string, error) {
 	if h := os.Getenv("WAGATE_HOME"); h != "" {
-		return h
+		if !filepath.IsAbs(h) {
+			return "", fmt.Errorf("WAGATE_HOME must be an absolute path, got %q", h)
+		}
+		return filepath.Clean(h), nil
 	}
 	u, err := os.UserHomeDir()
 	if err != nil {
-		u = "."
+		return "", fmt.Errorf("cannot determine home directory: %w", err)
 	}
-	return filepath.Join(u, "Library", "Application Support", "WA Gate")
+	if u == "" || !filepath.IsAbs(u) {
+		return "", errors.New("cannot determine home directory")
+	}
+	return filepath.Join(u, "Library", "Application Support", "WA Gate"), nil
 }
 
 // Ensure creates Home (0700) plus media/, outbox/, backups/ (0700).
 func Ensure() error {
-	h := Home()
+	h, err := Home()
+	if err != nil {
+		return err
+	}
 	for _, d := range []string{h, filepath.Join(h, "media"), filepath.Join(h, "outbox"), filepath.Join(h, "backups")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err

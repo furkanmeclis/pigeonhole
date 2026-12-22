@@ -23,6 +23,7 @@ import (
 var embeddedMigrations embed.FS
 
 // migrationFS is the migration source; tests swap it to inject extra migrations.
+// Tests that swap it must not use t.Parallel (it is a package-level variable).
 var migrationFS fs.FS = embeddedMigrations
 
 // DB holds a single-connection writer pool and a separate reader pool.
@@ -145,6 +146,9 @@ func migrate(ctx context.Context, w *sql.DB, path string) error {
 	cur, err := currentVersion(ctx, w)
 	if err != nil {
 		return err
+	}
+	if len(ms) > 0 && cur > ms[len(ms)-1].version {
+		return fmt.Errorf("database schema version %d is newer than this build supports (%d); refusing to open", cur, ms[len(ms)-1].version)
 	}
 	var pending []migration
 	for _, m := range ms {
