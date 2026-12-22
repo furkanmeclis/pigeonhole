@@ -55,12 +55,18 @@ not build it.
 export PIGEONHOLE_HOME="$(mktemp -d)"
 (cd sidecar && go run ./cmd/pigeonhole-demo-seed)
 
-# Debug build of the app. VITE_DEMO=1 shows a linked account and a placeholder QR code,
-# so no real WhatsApp session is involved.
+# Debug build of the app. VITE_DEMO=1 shows a linked account, a placeholder QR code and a
+# fixed fake agent token, so no real WhatsApp session or working token is involved. The build
+# refuses VITE_DEMO outside `tauri build --debug`, and the release workflow checks it again.
 (cd app && VITE_DEMO=1 pnpm tauri build --debug --no-bundle)
 
 # Debug builds only: skip the Keychain and open the window at launch.
 PIGEONHOLE_DEV_NO_KEYCHAIN=1 PIGEONHOLE_DEV_SHOW_WINDOW=1 \
+  app/src-tauri/target/debug/pigeonhole
+
+# Debug builds only: open the menu-bar popover at launch (top right of the screen).
+# =1 lets it close on focus loss as usual; =pin keeps it open for screenshots.
+PIGEONHOLE_DEV_NO_KEYCHAIN=1 PIGEONHOLE_DEV_SHOW_TRAY=pin \
   app/src-tauri/target/debug/pigeonhole
 ```
 

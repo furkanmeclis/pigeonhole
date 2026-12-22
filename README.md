@@ -71,6 +71,8 @@ contact is shown.
 | ![Projects](screenshots/light-projects.png) | ![Activity log, dark theme](screenshots/dark-audit.png) |
 | **Connecting an agent** | **Setup** |
 | ![Agent token dialog](screenshots/light-agents-token.png) | ![Onboarding QR step](screenshots/light-onboarding-qr.png) |
+| **Menu-bar panel** | **Menu-bar panel (dark)** |
+| ![Menu-bar panel](screenshots/popover-light.png) | ![Menu-bar panel, dark theme](screenshots/popover-dark.png) |
 
 More in [`screenshots/`](screenshots/).
 
