@@ -1,0 +1,953 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rs/zerolog"
+	"go.mau.fi/whatsmeow/types"
+
+	"wagate/internal/gate"
+	"wagate/internal/limits"
+	"wagate/internal/model"
+	"wagate/internal/monitor"
+	"wagate/internal/store"
+)
+
+const (
+	chatA1  = "905321111111@s.whatsapp.net" // P1 contact
+	groupA1 = "120363000000000001@g.us"     // P1 group
+	chatB1  = "905322222222@s.whatsapp.net" // P2 contact
+	chatC1  = "905323333333@s.whatsapp.net" // P3 (archived) contact
+	chatX   = "905329999999@s.whatsapp.net" // in no project
+)
+
+// pngBytes is a minimal valid PNG header (enough for content sniffing).
+var pngBytes = append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), bytes.Repeat([]byte{0}, 32)...)
+
+type sentCall struct {
+	Op      string
+	Chat    string
+	Text    string
+	ReplyTo string
+	Target  string
+	Emoji   string
+	Kind    string
+	Mime    string
+	Size    int
+	Caption string
+	On      bool
+}
+
+type fakeSender struct {
+	mu    sync.Mutex
+	calls []sentCall
+}
+
+func (f *fakeSender) add(c sentCall) {
+	f.mu.Lock()
+	f.calls = append(f.calls, c)
+	f.mu.Unlock()
+}
+
+func (f *fakeSender) sends() []sentCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []sentCall
+	for _, c := range f.calls {
+		if c.Op != "typing" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (f *fakeSender) count() int { return len(f.all()) }
+
+func (f *fakeSender) all() []sentCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]sentCall(nil), f.calls...)
+}
+
+func (f *fakeMedia) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+func rid(e *model.Event) string {
+	if e == nil {
+		return ""
+	}
+	return e.ID
+}
+
+func (f *fakeSender) SendText(_ context.Context, chat types.JID, text string, replyTo *model.Event) (string, error) {
+	f.add(sentCall{Op: "text", Chat: chat.String(), Text: text, ReplyTo: rid(replyTo)})
+	return "SENT1", nil
+}
+func (f *fakeSender) SendReaction(_ context.Context, target model.Event, emoji string) error {
+	f.add(sentCall{Op: "reaction", Chat: target.Chat, Target: target.ID, Emoji: emoji})
+	return nil
+}
+func (f *fakeSender) SendMedia(_ context.Context, chat types.JID, data []byte, kind, mime, caption string, replyTo *model.Event) (string, error) {
+	f.add(sentCall{Op: "media", Chat: chat.String(), Kind: kind, Mime: mime, Size: len(data), Caption: caption, ReplyTo: rid(replyTo)})
+	return "SENT2", nil
+}
+func (f *fakeSender) MarkRead(_ context.Context, ev model.Event) error {
+	f.add(sentCall{Op: "read", Chat: ev.Chat, Target: ev.ID})
+	return nil
+}
+func (f *fakeSender) Typing(_ context.Context, chat types.JID, on bool) error {
+	f.add(sentCall{Op: "typing", Chat: chat.String(), On: on})
+	return nil
+}
+
+type fakeMedia struct {
+	mu    sync.Mutex
+	calls int
+	data  []byte
+	db    *store.DB // like wa.Client, records the path via SetMediaPath
+}
+
+func (f *fakeMedia) DownloadMedia(ctx context.Context, ev model.Event, mediaDir string) (string, error) {
+	f.mu.Lock()
+	f.calls++
+	f.mu.Unlock()
+	dir := filepath.Join(mediaDir, ev.Chat)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	p := filepath.Join(dir, ev.ID+".png")
+	if err := os.WriteFile(p, f.data, 0o600); err != nil {
+		return "", err
+	}
+	return p, f.db.SetMediaPath(ctx, ev.Chat, ev.ID, p)
+}
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+type env struct {
+	t        *testing.T
+	db       *store.DB
+	gate     *gate.Gate
+	hub      *monitor.Hub
+	lim      *limits.Limiter
+	snd      *fakeSender
+	md       *fakeMedia
+	srv      *httptest.Server
+	outbox   string
+	mediaDir string
+	p1, p2   store.Project
+	p3       store.Project
+	tokA     string // rw, P1 + P3(archived)
+	tokB     string // rw, P2
+	tokRO    string // read-only, P1
+	agentA   store.Agent
+	agentB   store.Agent
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := store.Open(ctx, filepath.Join(dir, "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	e := &env{t: t, db: db, snd: &fakeSender{}, md: &fakeMedia{data: pngBytes, db: db},
+		outbox: filepath.Join(dir, "outbox"), mediaDir: filepath.Join(dir, "media")}
+	for _, d := range []string{e.outbox, e.mediaDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.p1, err = db.CreateProject(ctx, "Alpha", "#f00")
+	must(err)
+	e.p2, err = db.CreateProject(ctx, "Beta", "#0f0")
+	must(err)
+	e.p3, err = db.CreateProject(ctx, "Gamma", "#00f")
+	must(err)
+	must(db.AddMember(ctx, e.p1.ID, store.Member{Kind: "contact", JID: chatA1, DisplayName: "Ali"}))
+	must(db.AddMember(ctx, e.p1.ID, store.Member{Kind: "group", JID: groupA1, DisplayName: "Team"}))
+	must(db.AddMember(ctx, e.p2.ID, store.Member{Kind: "contact", JID: chatB1, DisplayName: "Bob"}))
+	must(db.AddMember(ctx, e.p3.ID, store.Member{Kind: "contact", JID: chatC1, DisplayName: "Cem"}))
+	must(db.ArchiveProject(ctx, e.p3.ID))
+
+	e.agentA, e.tokA, err = db.CreateAgent(ctx, "agent-a", true, []string{e.p1.ID, e.p3.ID})
+	must(err)
+	e.agentB, e.tokB, err = db.CreateAgent(ctx, "agent-b", true, []string{e.p2.ID})
+	must(err)
+	_, e.tokRO, err = db.CreateAgent(ctx, "agent-ro", false, []string{e.p1.ID})
+	must(err)
+
+	e.gate = gate.New(db.MembershipIndex, gate.StoreResolver(db.PNForLID))
+	must(e.gate.Reload(ctx))
+	e.hub = monitor.New(nil)
+	ck := &clock{t: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	e.lim = limits.New(limits.DefaultConfig(), ck.Now)
+
+	h := New(Deps{
+		Store:      db,
+		Gate:       e.gate,
+		Hub:        e.hub,
+		Limiter:    e.lim,
+		Sender:     e.snd,
+		Media:      e.md,
+		MediaDir:   e.mediaDir,
+		OutboxDir:  e.outbox,
+		Log:        zerolog.Nop(),
+		Sleep:      func(context.Context, time.Duration) error { return nil },
+		RevokePoll: 20 * time.Millisecond,
+	})
+	e.srv = httptest.NewServer(h)
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+type authRT struct {
+	tok string
+	rt  http.RoundTripper
+}
+
+func (a authRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	if a.tok != "" {
+		r.Header.Set("Authorization", "Bearer "+a.tok)
+	}
+	return a.rt.RoundTrip(r)
+}
+
+func (e *env) connect(tok string) (*mcp.ClientSession, error) {
+	c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	tr := &mcp.StreamableClientTransport{
+		Endpoint:             e.srv.URL,
+		HTTPClient:           &http.Client{Transport: authRT{tok: tok, rt: http.DefaultTransport}},
+		DisableStandaloneSSE: true,
+		MaxRetries:           -1,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return c.Connect(ctx, tr, nil)
+}
+
+func (e *env) session(tok string, hello bool) *mcp.ClientSession {
+	e.t.Helper()
+	cs, err := e.connect(tok)
+	if err != nil {
+		e.t.Fatalf("connect: %v", err)
+	}
+	e.t.Cleanup(func() { cs.Close() })
+	if hello {
+		r := e.call(cs, "hello", map[string]any{"client": "test-client", "purpose": "unit tests"})
+		if r.IsError {
+			e.t.Fatalf("hello failed: %s", text(r))
+		}
+	}
+	return cs
+}
+
+func (e *env) callErr(cs *mcp.ClientSession, name string, args map[string]any) (*mcp.CallToolResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
+	defer cancel()
+	if args == nil {
+		args = map[string]any{}
+	}
+	return cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+}
+
+func (e *env) call(cs *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
+	e.t.Helper()
+	r, err := e.callErr(cs, name, args)
+	if err != nil {
+		e.t.Fatalf("%s: %v", name, err)
+	}
+	return r
+}
+
+func text(r *mcp.CallToolResult) string {
+	var b strings.Builder
+	for _, c := range r.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			b.WriteString(tc.Text)
+		}
+	}
+	return b.String()
+}
+
+func decode(t *testing.T, r *mcp.CallToolResult, v any) {
+	t.Helper()
+	if r.IsError {
+		t.Fatalf("unexpected tool error: %s", text(r))
+	}
+	b, err := json.Marshal(r.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		t.Fatalf("decode %s: %v", b, err)
+	}
+}
+
+func wantErr(t *testing.T, r *mcp.CallToolResult, sub string) {
+	t.Helper()
+	if !r.IsError {
+		t.Fatalf("want tool error containing %q, got success: %s", sub, text(r))
+	}
+	if !strings.Contains(text(r), sub) {
+		t.Fatalf("want error containing %q, got %q", sub, text(r))
+	}
+}
+
+func (e *env) audit(actor string) []store.Entry {
+	e.t.Helper()
+	es, err := e.db.ListAudit(context.Background(), store.AuditFilter{Limit: 1000, Actor: actor})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return es
+}
+
+func (e *env) lastAudit(actor, action string) store.Entry {
+	e.t.Helper()
+	for _, a := range e.audit(actor) {
+		if a.Action == action {
+			return a
+		}
+	}
+	e.t.Fatalf("no audit entry actor=%s action=%s", actor, action)
+	return store.Entry{}
+}
+
+func (e *env) saveMsg(id, chat, txt string, media *model.Media) {
+	e.t.Helper()
+	ev := model.Event{ID: id, Chat: chat, Sender: chat, TS: time.Now(), Type: "text", Text: txt, Media: media}
+	if media != nil {
+		ev.Type = media.Kind
+	}
+	if err := e.db.SaveMessage(context.Background(), ev); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func postRaw(t *testing.T, url, tok, sid string, body string) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	if sid != "" {
+		req.Header.Set("Mcp-Session-Id", sid)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+const initBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}`
+
+// ---------------------------------------------------------------------------
+
+func TestMCP_NoTokenUnauthorized(t *testing.T) {
+	e := newEnv(t)
+	for _, tok := range []string{"", "wag_bogus"} {
+		resp := postRaw(t, e.srv.URL, tok, "", initBody)
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("tok=%q: status %d", tok, resp.StatusCode)
+		}
+		var body map[string]string
+		if err := json.Unmarshal(b, &body); err != nil || body["error"] != "unauthorized" {
+			t.Fatalf("body %q", b)
+		}
+	}
+	if _, err := e.connect(""); err == nil {
+		t.Fatal("client connect without token must fail")
+	}
+	es := e.audit("anonymous")
+	if len(es) < 2 {
+		t.Fatalf("want anonymous denied audit rows, got %d", len(es))
+	}
+	for _, a := range es {
+		if a.Result != "denied" || strings.Contains(a.Detail, "wag_bogus") {
+			t.Fatalf("bad audit %+v", a)
+		}
+	}
+	// Revoked token -> 401 too, audited under the agent name.
+	if err := e.db.RevokeAgent(context.Background(), e.agentB.ID); err != nil {
+		t.Fatal(err)
+	}
+	resp := postRaw(t, e.srv.URL, e.tokB, "", initBody)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked: status %d", resp.StatusCode)
+	}
+	if a := e.audit("agent-b"); len(a) == 0 || a[0].Result != "denied" {
+		t.Fatalf("revoked audit: %+v", a)
+	}
+}
+
+func TestMCP_HelloRequired(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, false)
+	for _, tool := range []string{"list_projects", "open_monitor", "send_message", "get_history", "mark_read"} {
+		args := map[string]any{"project_id": e.p1.ID, "chat": chatA1, "text": "x", "message_id": "M"}
+		r := e.call(cs, tool, args)
+		wantErr(t, r, "call hello first")
+	}
+	if a := e.lastAudit("agent-a", "list_projects"); a.Result != "denied" {
+		t.Fatalf("audit %+v", a)
+	}
+	wantErr(t, e.call(cs, "hello", map[string]any{"client": "  ", "purpose": "p"}), "client")
+	wantErr(t, e.call(cs, "hello", map[string]any{"client": "c", "purpose": strings.Repeat("x", 301)}), "purpose")
+	r := e.call(cs, "hello", map[string]any{"client": "claude-code", "purpose": "triage support chats"})
+	var out struct {
+		Agent    string `json:"agent"`
+		CanWrite bool   `json:"can_write"`
+		Projects []struct {
+			ID, Name string
+		} `json:"projects"`
+		Limits map[string]int `json:"limits"`
+	}
+	decode(t, r, &out)
+	if out.Agent != "agent-a" || !out.CanWrite || len(out.Projects) != 1 || out.Projects[0].ID != e.p1.ID || out.Limits["agent_per_minute"] != 6 {
+		t.Fatalf("hello out %+v", out)
+	}
+	if a := e.lastAudit("agent-a", "hello"); a.Result != "ok" || a.Detail != "client=claude-code; purpose=triage support chats" {
+		t.Fatalf("hello audit %+v", a)
+	}
+	if r := e.call(cs, "list_projects", nil); r.IsError {
+		t.Fatalf("after hello: %s", text(r))
+	}
+	// hello is per session: a second session must say hello again.
+	cs2 := e.session(e.tokA, false)
+	wantErr(t, e.call(cs2, "list_projects", nil), "call hello first")
+}
+
+func TestMCP_ListProjectsOnlyGranted(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	var out struct {
+		Projects []struct {
+			ID      string `json:"id"`
+			Name    string `json:"name"`
+			Members []struct {
+				JID         string `json:"jid"`
+				Kind        string `json:"kind"`
+				DisplayName string `json:"display_name"`
+			} `json:"members"`
+		} `json:"projects"`
+	}
+	decode(t, e.call(cs, "list_projects", nil), &out)
+	if len(out.Projects) != 1 || out.Projects[0].ID != e.p1.ID || out.Projects[0].Name != "Alpha" {
+		t.Fatalf("projects %+v", out)
+	}
+	if len(out.Projects[0].Members) != 2 {
+		t.Fatalf("members %+v", out.Projects[0].Members)
+	}
+	got := map[string]string{}
+	for _, m := range out.Projects[0].Members {
+		got[m.JID] = m.Kind + "/" + m.DisplayName
+	}
+	if got[chatA1] != "contact/Ali" || got[groupA1] != "group/Team" {
+		t.Fatalf("members %v", got)
+	}
+	if strings.Contains(text(e.call(cs, "list_projects", nil)), chatB1) {
+		t.Fatal("leaked other project member")
+	}
+}
+
+func TestMCP_MonitorFlow(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	wantErr(t, e.call(cs, "open_monitor", map[string]any{"project_id": e.p2.ID}), "not permitted")
+	var om struct {
+		MonitorID string `json:"monitor_id"`
+	}
+	decode(t, e.call(cs, "open_monitor", map[string]any{"project_id": e.p1.ID}), &om)
+	if om.MonitorID == "" {
+		t.Fatal("no monitor id")
+	}
+	done := make(chan *mcp.CallToolResult, 1)
+	go func() {
+		r, _ := e.callErr(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 10})
+		done <- r
+	}()
+	time.Sleep(150 * time.Millisecond)
+	e.hub.Publish(model.Event{ID: "E1", Chat: chatA1, Sender: chatA1, Type: "text", Text: "hi", TS: time.Now()}, []string{e.p1.ID})
+	var r *mcp.CallToolResult
+	select {
+	case r = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("wait did not return")
+	}
+	var wo struct {
+		Events []struct {
+			ID   string `json:"id"`
+			Chat string `json:"chat"`
+			Text string `json:"text"`
+		} `json:"events"`
+		Dropped int `json:"dropped"`
+	}
+	decode(t, r, &wo)
+	if len(wo.Events) != 1 || wo.Events[0].ID != "E1" || wo.Events[0].Text != "hi" {
+		t.Fatalf("events %+v", wo)
+	}
+	// Timeout path returns an empty batch.
+	start := time.Now()
+	decode(t, e.call(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 1}), &wo)
+	if len(wo.Events) != 0 || time.Since(start) < 900*time.Millisecond {
+		t.Fatalf("timeout batch %+v after %v", wo, time.Since(start))
+	}
+	if r := e.call(cs, "close_monitor", map[string]any{"monitor_id": om.MonitorID}); r.IsError {
+		t.Fatalf("close: %s", text(r))
+	}
+	wantErr(t, e.call(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 1}), "monitor not found")
+	if a := e.lastAudit("agent-a", "open_monitor"); a.Result != "ok" || a.Target != e.p1.ID {
+		t.Fatalf("audit %+v", a)
+	}
+}
+
+func TestMCP_SendDeniedUnlisted(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	for _, chat := range []string{chatX, chatB1, "+905329999999", "905322222222"} {
+		wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chat, "text": "hello"}), "not permitted")
+	}
+	if n := len(e.snd.sends()); n != 0 {
+		t.Fatalf("sender called %d times", n)
+	}
+	if e.snd.count() != 0 {
+		t.Fatal("typing must not be sent for denied chats")
+	}
+	if a := e.lastAudit("agent-a", "send_message"); a.Result != "denied" {
+		t.Fatalf("audit %+v", a)
+	}
+	// Allowed chat works, accepts "+number" form.
+	r := e.call(cs, "send_message", map[string]any{"chat": "+905321111111", "text": "hello"})
+	if r.IsError {
+		t.Fatalf("send: %s", text(r))
+	}
+	s := e.snd.sends()
+	if len(s) != 1 || s[0].Chat != chatA1 || s[0].Text != "hello" {
+		t.Fatalf("sends %+v", s)
+	}
+}
+
+func TestMCP_SendReadOnlyAgentDenied(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("M1", chatA1, "hi", nil)
+	cs := e.session(e.tokRO, true)
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "read-only agent")
+	wantErr(t, e.call(cs, "send_reaction", map[string]any{"message_id": "M1", "emoji": "👍"}), "read-only agent")
+	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "M1"}), "read-only agent")
+	wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": base64.StdEncoding.EncodeToString(pngBytes)}), "read-only agent")
+	if e.snd.count() != 0 {
+		t.Fatalf("sender called: %+v", e.snd.all())
+	}
+	if a := e.lastAudit("agent-ro", "send_message"); a.Result != "denied" {
+		t.Fatalf("audit %+v", a)
+	}
+}
+
+func TestMCP_SendRateLimited(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	for i := 0; i < 6; i++ {
+		if r := e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}); r.IsError {
+			t.Fatalf("send %d: %s", i, text(r))
+		}
+	}
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "rate limited (agent_minute), retry after 60s")
+	if n := len(e.snd.sends()); n != 6 {
+		t.Fatalf("sends %d", n)
+	}
+	if a := e.lastAudit("agent-a", "send_message"); a.Result != "denied" || !strings.Contains(a.Detail, "rate limited") {
+		t.Fatalf("audit %+v", a)
+	}
+}
+
+func TestMCP_ReactionToForeignMessageNotFound(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("MB", chatB1, "bob's message", nil)
+	e.saveMsg("MX", chatX, "outsider", nil)
+	cs := e.session(e.tokA, true)
+	missing := text(e.call(cs, "send_reaction", map[string]any{"message_id": "NOPE", "emoji": "👍"}))
+	for _, id := range []string{"MB", "MX"} {
+		r := e.call(cs, "send_reaction", map[string]any{"message_id": id, "emoji": "👍"})
+		wantErr(t, r, "message not found")
+		if text(r) != missing {
+			t.Fatalf("existence leak: %q vs %q", text(r), missing)
+		}
+		wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": id}), "message not found")
+		wantErr(t, e.call(cs, "get_media", map[string]any{"message_id": id}), "message not found")
+	}
+	if e.snd.count() != 0 {
+		t.Fatalf("sender called: %+v", e.snd.all())
+	}
+	for _, a := range e.audit("agent-a") {
+		if strings.Contains(a.Target+a.Detail, chatB1) || strings.Contains(a.Target+a.Detail, chatX) {
+			t.Fatalf("audit leaks foreign chat: %+v", a)
+		}
+	}
+	// Own message works.
+	e.saveMsg("MA", chatA1, "mine", nil)
+	if r := e.call(cs, "send_reaction", map[string]any{"message_id": "MA", "emoji": "👍"}); r.IsError {
+		t.Fatalf("react: %s", text(r))
+	}
+}
+
+func TestMCP_RevokeEndsWait(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	var om struct {
+		MonitorID string `json:"monitor_id"`
+	}
+	decode(t, e.call(cs, "open_monitor", map[string]any{"project_id": e.p1.ID}), &om)
+	type res struct {
+		r   *mcp.CallToolResult
+		err error
+	}
+	done := make(chan res, 1)
+	go func() {
+		r, err := e.callErr(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 55})
+		done <- res{r, err}
+	}()
+	time.Sleep(150 * time.Millisecond)
+	if err := e.db.RevokeAgent(context.Background(), e.agentA.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case x := <-done:
+		if x.err == nil && !x.r.IsError {
+			t.Fatalf("wait after revoke succeeded: %s", text(x.r))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("revoke did not end the wait")
+	}
+	if _, err := e.callErr(cs, "list_projects", nil); err == nil {
+		t.Fatal("revoked agent call must fail")
+	}
+	if len(e.hub.Active()) != 0 {
+		t.Fatalf("monitors still open: %+v", e.hub.Active())
+	}
+}
+
+func TestMCP_EveryCallAudited(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, false)
+	before := len(e.audit("agent-a"))
+	calls := []struct {
+		name string
+		args map[string]any
+	}{
+		{"list_projects", nil}, // denied: no hello
+		{"hello", map[string]any{"client": "c", "purpose": "p"}},
+		{"list_projects", nil},
+		{"open_monitor", map[string]any{"project_id": e.p2.ID}}, // denied
+		{"open_monitor", map[string]any{"project_id": e.p1.ID}}, // ok
+		{"get_history", map[string]any{"project_id": e.p1.ID, "chat": chatA1}},
+		{"send_message", map[string]any{"chat": chatX, "text": "x"}},  // denied
+		{"send_message", map[string]any{"chat": chatA1, "text": "x"}}, // ok
+		{"send_message", map[string]any{"chat": chatA1}},              // invalid args (missing text)
+		{"get_media", map[string]any{"message_id": "nope"}},
+		{"close_monitor", map[string]any{"monitor_id": "mon_x"}},
+	}
+	for _, c := range calls {
+		e.call(cs, c.name, c.args)
+	}
+	es := e.audit("agent-a")
+	if got := len(es) - before; got != len(calls) {
+		for _, a := range es {
+			t.Logf("%s %s %s %s", a.Action, a.Target, a.Result, a.Detail)
+		}
+		t.Fatalf("audited %d calls, want %d", got, len(calls))
+	}
+	for _, a := range es {
+		if a.Result != "ok" && a.Result != "denied" && a.Result != "error" {
+			t.Fatalf("bad result %+v", a)
+		}
+	}
+}
+
+func TestMCP_SessionHijackOtherAgent401(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	sid := cs.ID()
+	if sid == "" {
+		t.Fatal("no session id")
+	}
+	body := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}`
+	resp := postRaw(t, e.srv.URL, e.tokB, sid, body)
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d body %s", resp.StatusCode, b)
+	}
+	if strings.Contains(string(b), "Alpha") {
+		t.Fatal("leaked data")
+	}
+	if a := e.audit("agent-b"); len(a) == 0 || a[0].Result != "denied" {
+		t.Fatalf("audit %+v", a)
+	}
+	// Owner still works.
+	if r := e.call(cs, "list_projects", nil); r.IsError {
+		t.Fatalf("owner: %s", text(r))
+	}
+}
+
+func TestMCP_ArchivedProjectInvisible(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("MC", chatC1, "archived chat msg", nil)
+	cs := e.session(e.tokA, true)
+	if strings.Contains(text(e.call(cs, "list_projects", nil)), e.p3.ID) {
+		t.Fatal("archived project listed")
+	}
+	wantErr(t, e.call(cs, "open_monitor", map[string]any{"project_id": e.p3.ID}), "not permitted")
+	wantErr(t, e.call(cs, "get_history", map[string]any{"project_id": e.p3.ID, "chat": chatC1}), "not permitted")
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatC1, "text": "x"}), "not permitted")
+	wantErr(t, e.call(cs, "send_reaction", map[string]any{"message_id": "MC", "emoji": "👍"}), "message not found")
+}
+
+func TestMCP_HistoryOtherProjectChatDenied(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("H1", chatA1, "one", nil)
+	e.saveMsg("H2", chatA1, "two", nil)
+	e.saveMsg("HB", chatB1, "bob", nil)
+	cs := e.session(e.tokA, true)
+	wantErr(t, e.call(cs, "get_history", map[string]any{"project_id": e.p1.ID, "chat": chatB1}), "not permitted")
+	wantErr(t, e.call(cs, "get_history", map[string]any{"project_id": e.p2.ID, "chat": chatB1}), "not permitted")
+	var out struct {
+		Events []struct {
+			ID, Text string
+		} `json:"events"`
+	}
+	decode(t, e.call(cs, "get_history", map[string]any{"project_id": e.p1.ID, "chat": "905321111111", "limit": 10}), &out)
+	if len(out.Events) != 2 {
+		t.Fatalf("history %+v", out)
+	}
+	wantErr(t, e.call(cs, "get_history", map[string]any{"project_id": e.p1.ID, "chat": chatA1, "before": "yesterday"}), "before")
+}
+
+func TestMCP_SendMediaPathOutsideOutboxDenied(t *testing.T) {
+	e := newEnv(t)
+	cs := e.session(e.tokA, true)
+	outside := filepath.Join(t.TempDir(), "secret.png")
+	if err := os.WriteFile(outside, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{outside, filepath.Join(e.outbox, "..", "app.db"), "../app.db"} {
+		wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1, "path": p}), "not permitted")
+	}
+	wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1}), "exactly one of")
+	wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1, "path": "a.png", "data_base64": "AAAA"}), "exactly one of")
+	if e.snd.count() != 0 {
+		t.Fatalf("sender called %+v", e.snd.all())
+	}
+	// Inside the outbox works.
+	in := filepath.Join(e.outbox, "pic.png")
+	if err := os.WriteFile(in, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.call(cs, "send_media", map[string]any{"chat": chatA1, "path": "pic.png", "caption": "cap"}); r.IsError {
+		t.Fatalf("outbox send: %s", text(r))
+	}
+	s := e.snd.sends()
+	if len(s) != 1 || s[0].Kind != "image" || s[0].Size != len(pngBytes) {
+		t.Fatalf("sends %+v", s)
+	}
+}
+
+func TestMCP_SendMediaDataOK(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("R1", chatA1, "q", nil)
+	cs := e.session(e.tokA, true)
+	r := e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": base64.StdEncoding.EncodeToString(pngBytes),
+		"filename": "x.png", "caption": "look", "reply_to": "R1"})
+	var out struct {
+		MessageID string `json:"message_id"`
+	}
+	decode(t, r, &out)
+	if out.MessageID != "SENT2" {
+		t.Fatalf("out %+v", out)
+	}
+	s := e.snd.sends()
+	if len(s) != 1 || s[0].Kind != "image" || s[0].Mime != "image/png" || s[0].Caption != "look" || s[0].ReplyTo != "R1" {
+		t.Fatalf("sends %+v", s)
+	}
+	wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": "!!!notbase64"}), "invalid")
+}
+
+func TestMCP_ReplyToOtherChatDenied(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("G1", groupA1, "group msg", nil) // allowed chat, but a different one
+	e.saveMsg("B1", chatB1, "foreign", nil)
+	cs := e.session(e.tokA, true)
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x", "reply_to": "G1"}), "same chat")
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x", "reply_to": "B1"}), "message not found")
+	if e.snd.count() != 0 {
+		t.Fatalf("sender called %+v", e.snd.all())
+	}
+	if r := e.call(cs, "send_message", map[string]any{"chat": groupA1, "text": "x", "reply_to": "G1"}); r.IsError {
+		t.Fatalf("reply: %s", text(r))
+	}
+	if s := e.snd.sends(); len(s) != 1 || s[0].ReplyTo != "G1" {
+		t.Fatalf("sends %+v", s)
+	}
+}
+
+func TestMCP_KillSwitch(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("K1", chatA1, "x", nil)
+	cs := e.session(e.tokA, true)
+	e.lim.SetKill(true)
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "sending is paused (kill switch)")
+	wantErr(t, e.call(cs, "send_reaction", map[string]any{"message_id": "K1", "emoji": "👍"}), "sending is paused (kill switch)")
+	wantErr(t, e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": base64.StdEncoding.EncodeToString(pngBytes)}), "sending is paused (kill switch)")
+	wantErr(t, e.call(cs, "mark_read", map[string]any{"message_id": "K1"}), "sending is paused (kill switch)")
+	if e.snd.count() != 0 {
+		t.Fatalf("sender called %+v", e.snd.all())
+	}
+	e.lim.SetKill(false)
+	if r := e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}); r.IsError {
+		t.Fatal(text(r))
+	}
+}
+
+func TestMCP_MarkReadNoLimiter(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("R1", chatA1, "x", nil)
+	cs := e.session(e.tokA, true)
+	for i := 0; i < 6; i++ {
+		e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"})
+	}
+	wantErr(t, e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": "x"}), "rate limited")
+	for i := 0; i < 3; i++ {
+		if r := e.call(cs, "mark_read", map[string]any{"message_id": "R1"}); r.IsError {
+			t.Fatalf("mark_read: %s", text(r))
+		}
+	}
+	var reads int
+	for _, c := range e.snd.sends() {
+		if c.Op == "read" && c.Target == "R1" && c.Chat == chatA1 {
+			reads++
+		}
+	}
+	if reads != 3 {
+		t.Fatalf("reads %d", reads)
+	}
+}
+
+func TestMCP_AuditDetailHasNoText(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("T1", chatA1, "x", nil)
+	cs := e.session(e.tokA, true)
+	const secret = "secret-text-123"
+	e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": secret})
+	e.call(cs, "send_message", map[string]any{"chat": chatX, "text": secret})
+	e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": base64.StdEncoding.EncodeToString(pngBytes), "caption": secret})
+	b64 := base64.StdEncoding.EncodeToString([]byte(secret))
+	e.call(cs, "send_media", map[string]any{"chat": chatA1, "data_base64": b64, "caption": secret})
+	e.call(cs, "send_message", map[string]any{"chat": chatA1, "text": strings.Repeat(secret, 400)}) // too long
+	e.call(cs, "send_reaction", map[string]any{"message_id": "T1", "emoji": secret})
+	all, err := e.db.ListAudit(context.Background(), store.AuditFilter{Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range all {
+		row := a.Actor + a.Action + a.Target + a.Result + a.Detail
+		if strings.Contains(row, secret) || strings.Contains(row, b64) || strings.Contains(row, e.tokA) {
+			t.Fatalf("audit row leaks content: %+v", a)
+		}
+	}
+}
+
+func TestMCP_GetMediaImageContent(t *testing.T) {
+	e := newEnv(t)
+	e.saveMsg("IMG1", chatA1, "", &model.Media{Kind: "image", Mime: "image/png", Size: int64(len(pngBytes)), Raw: []byte{1, 2, 3}})
+	e.saveMsg("TXT1", chatA1, "plain", nil)
+	cs := e.session(e.tokA, true)
+	r := e.call(cs, "get_media", map[string]any{"message_id": "IMG1"})
+	if r.IsError {
+		t.Fatalf("get_media: %s", text(r))
+	}
+	var img *mcp.ImageContent
+	for _, c := range r.Content {
+		if ic, ok := c.(*mcp.ImageContent); ok {
+			img = ic
+		}
+	}
+	if img == nil || img.MIMEType != "image/png" || !bytes.Equal(img.Data, pngBytes) {
+		t.Fatalf("no/bad image content: %+v", r.Content)
+	}
+	if e.md.count() != 1 {
+		t.Fatalf("download calls %d", e.md.count())
+	}
+	// Second call uses the stored path.
+	e.call(cs, "get_media", map[string]any{"message_id": "IMG1"})
+	if e.md.count() != 1 {
+		t.Fatalf("download calls %d", e.md.count())
+	}
+	wantErr(t, e.call(cs, "get_media", map[string]any{"message_id": "TXT1"}), "no media")
+	// Non-image: path + meta JSON.
+	e.saveMsg("DOC1", chatA1, "", &model.Media{Kind: "document", Mime: "application/pdf", Size: 10, Raw: []byte{1}})
+	var meta struct {
+		Path string `json:"path"`
+		Mime string `json:"mime"`
+		Kind string `json:"kind"`
+		Size int64  `json:"size"`
+	}
+	decode(t, e.call(cs, "get_media", map[string]any{"message_id": "DOC1"}), &meta)
+	if meta.Path == "" || meta.Kind != "document" || meta.Mime != "application/pdf" {
+		t.Fatalf("meta %+v", meta)
+	}
+}
+
+func TestMCP_ForeignMonitorNotFound(t *testing.T) {
+	e := newEnv(t)
+	csB := e.session(e.tokB, true)
+	var om struct {
+		MonitorID string `json:"monitor_id"`
+	}
+	decode(t, e.call(csB, "open_monitor", map[string]any{"project_id": e.p2.ID}), &om)
+	csA := e.session(e.tokA, true)
+	wantErr(t, e.call(csA, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 1}), "monitor not found")
+	wantErr(t, e.call(csA, "close_monitor", map[string]any{"monitor_id": om.MonitorID}), "monitor not found")
+	if len(e.hub.Active()) != 1 {
+		t.Fatal("foreign close must not close B's monitor")
+	}
+}

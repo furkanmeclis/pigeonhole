@@ -1,0 +1,947 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.mau.fi/whatsmeow/types"
+
+	"wagate/internal/limits"
+	"wagate/internal/media"
+	"wagate/internal/model"
+	"wagate/internal/monitor"
+	"wagate/internal/store"
+	"wagate/internal/wa"
+)
+
+const (
+	maxClient      = 100
+	maxPurpose     = 300
+	maxText        = 4096
+	maxCaption     = 4096
+	maxFilename    = 255
+	maxIDLen       = 128
+	maxInlineImage = 5 << 20
+	historyDefault = 50
+	historyMax     = 100
+)
+
+// Error messages shown to agents. They never contain message content.
+const (
+	msgNotPermitted = "not permitted"
+	msgReadOnly     = "read-only agent"
+	msgNotFound     = "message not found"
+	msgMonNotFound  = "monitor not found"
+	msgKillSwitch   = "sending is paused (kill switch)"
+)
+
+// toolErr is a tool failure. denied marks policy refusals (audit result "denied").
+type toolErr struct {
+	msg    string // shown to the agent
+	audit  string // audit detail reason ("" = msg)
+	denied bool
+}
+
+func (e *toolErr) Error() string { return e.msg }
+
+func denied(msg string) error { return &toolErr{msg: msg, denied: true} }
+
+func deniedAudit(msg, auditReason string) error {
+	return &toolErr{msg: msg, audit: auditReason, denied: true}
+}
+
+func failed(msg string) error { return &toolErr{msg: msg} }
+
+func failedf(format string, a ...any) error { return &toolErr{msg: fmt.Sprintf(format, a...)} }
+
+// call is the per-invocation context handed to tool bodies.
+type call struct {
+	ctx    context.Context
+	agent  store.Agent
+	token  string
+	sid    string
+	target string // audit target
+	detail []string
+}
+
+func (c *call) note(format string, a ...any) { c.detail = append(c.detail, fmt.Sprintf(format, a...)) }
+
+// tool adapts a tool body into an SDK handler that audits the outcome exactly once.
+func tool[In, Out any](s *Server, name string, fn func(c *call, in In) (*mcp.CallToolResult, Out, error)) mcp.ToolHandlerFor[In, Out] {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		var zero Out
+		if rec, ok := ctx.Value(auditCtxKey).(*auditRec); ok {
+			rec.done = true
+		}
+		ag, tok, ok := agentFrom(req.Extra)
+		if !ok {
+			s.audit(ctx, store.Entry{Actor: "anonymous", Action: name, Result: "denied", Detail: "unauthenticated"})
+			return nil, zero, errors.New("unauthorized")
+		}
+		c := &call{ctx: ctx, agent: ag, token: tok}
+		if req.Session != nil {
+			c.sid = req.Session.ID()
+		}
+		res, out, err := fn(c, in)
+		e := store.Entry{Actor: ag.Name, Action: name, Target: c.target, Result: "ok"}
+		detail := c.detail
+		if err != nil {
+			var te *toolErr
+			if !errors.As(err, &te) {
+				s.d.Log.Error().Err(err).Str("tool", name).Msg("mcp: tool failed")
+				te = &toolErr{msg: "internal error"}
+			}
+			e.Result = "error"
+			if te.denied {
+				e.Result = "denied"
+			}
+			reason := te.audit
+			if reason == "" {
+				reason = te.msg
+			}
+			detail = append(detail, "reason="+reason)
+			err = errors.New(te.msg)
+		}
+		e.Detail = strings.Join(detail, "; ")
+		s.audit(ctx, e)
+		if err != nil {
+			return nil, zero, err
+		}
+		return res, out, nil
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Scoping helpers
+
+// agentProjects returns the agent's granted projects that are not archived (computed per call).
+func (s *Server) agentProjects(c *call) ([]store.Project, []string, error) {
+	all, err := s.d.Store.ListProjects(c.ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	var ps []store.Project
+	var ids []string
+	for _, p := range all {
+		if slices.Contains(c.agent.ProjectIDs, p.ID) {
+			ps = append(ps, p)
+			ids = append(ids, p.ID)
+		}
+	}
+	return ps, ids, nil
+}
+
+func (s *Server) agentProjectIDs(c *call) ([]string, error) {
+	_, ids, err := s.agentProjects(c)
+	return ids, err
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseChat accepts "+905321234567", "905321234567", "...@s.whatsapp.net", "...@g.us",
+// "...@lid" and returns the gate-canonical JID.
+func (s *Server) parseChat(ctx context.Context, raw string) (types.JID, error) {
+	v := strings.TrimSpace(raw)
+	var j types.JID
+	switch {
+	case v == "":
+		return types.JID{}, failed("chat is required")
+	case strings.Contains(v, "@"):
+		pj, err := types.ParseJID(v)
+		if err != nil || pj.User == "" {
+			return types.JID{}, failed("invalid chat")
+		}
+		switch pj.Server {
+		case types.DefaultUserServer, types.GroupServer, types.HiddenUserServer:
+		default:
+			return types.JID{}, failed("invalid chat")
+		}
+		j = pj
+	default:
+		num := strings.TrimPrefix(v, "+")
+		if !isDigits(num) || len(num) < 5 || len(num) > 20 {
+			return types.JID{}, failed("invalid chat")
+		}
+		j = types.NewJID(num, types.DefaultUserServer)
+	}
+	cj, ok := s.d.Gate.Canonical(ctx, j)
+	if !ok {
+		return types.JID{}, denied(msgNotPermitted)
+	}
+	return cj, nil
+}
+
+func intersects(a, b []string) bool {
+	for _, x := range a {
+		if x != "" && slices.Contains(b, x) {
+			return true
+		}
+	}
+	return false
+}
+
+// chatAllowed reports whether chat belongs to one of the agent's active projects.
+func (s *Server) chatAllowed(ctx context.Context, agentProjects []string, chat types.JID) bool {
+	return intersects(s.d.Gate.Projects(ctx, chat), agentProjects)
+}
+
+// resolveMessage loads a message the agent may see. Missing and foreign ids yield the same
+// error (no existence leak).
+func (s *Server) resolveMessage(c *call, agentProjects []string, id string) (model.Event, types.JID, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || len(id) > maxIDLen {
+		return model.Event{}, types.JID{}, denied(msgNotFound)
+	}
+	ev, err := s.d.Store.MessageByID(c.ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return model.Event{}, types.JID{}, denied(msgNotFound)
+	}
+	if err != nil {
+		return model.Event{}, types.JID{}, err
+	}
+	pj, err := types.ParseJID(ev.Chat)
+	if err != nil {
+		return model.Event{}, types.JID{}, deniedAudit(msgNotFound, "message not found (chat not permitted)")
+	}
+	chat, ok := s.d.Gate.Canonical(c.ctx, pj)
+	if !ok || !s.chatAllowed(c.ctx, agentProjects, chat) {
+		return model.Event{}, types.JID{}, deniedAudit(msgNotFound, "message not found (chat not permitted)")
+	}
+	return ev, chat, nil
+}
+
+// ---------------------------------------------------------------------------
+// Tool I/O types
+
+type projectRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type limitsOut struct {
+	AgentPerMinute int `json:"agent_per_minute"`
+	AgentPerHour   int `json:"agent_per_hour"`
+	ChatPerHour    int `json:"chat_per_hour"`
+	AccountPerDay  int `json:"account_per_day"`
+	WaitDefaultS   int `json:"wait_default_s"`
+	WaitMaxS       int `json:"wait_max_s"`
+}
+
+type helloIn struct {
+	Client  string `json:"client" jsonschema:"name of the calling client/agent program (max 100 chars)"`
+	Purpose string `json:"purpose" jsonschema:"what you intend to do in this session (max 300 chars)"`
+}
+
+type helloOut struct {
+	Agent    string       `json:"agent"`
+	Projects []projectRef `json:"projects"`
+	CanWrite bool         `json:"can_write"`
+	Limits   limitsOut    `json:"limits"`
+}
+
+type emptyIn struct{}
+
+type memberOut struct {
+	JID         string `json:"jid"`
+	Kind        string `json:"kind"`
+	DisplayName string `json:"display_name"`
+}
+
+type projectOut struct {
+	ID      string      `json:"id"`
+	Name    string      `json:"name"`
+	Members []memberOut `json:"members"`
+}
+
+type listProjectsOut struct {
+	Projects []projectOut `json:"projects"`
+}
+
+type projectIn struct {
+	ProjectID string `json:"project_id" jsonschema:"project id from list_projects"`
+}
+
+type monitorOut struct {
+	MonitorID string `json:"monitor_id"`
+}
+
+type waitIn struct {
+	MonitorID string `json:"monitor_id" jsonschema:"id returned by open_monitor"`
+	TimeoutS  int    `json:"timeout_s,omitempty" jsonschema:"seconds to wait for new events (default 25, max 55)"`
+}
+
+type eventsOut struct {
+	Events  []model.Event `json:"events"`
+	Dropped int           `json:"dropped"`
+}
+
+type monitorIn struct {
+	MonitorID string `json:"monitor_id" jsonschema:"id returned by open_monitor"`
+}
+
+type okOut struct {
+	OK bool `json:"ok"`
+}
+
+type historyIn struct {
+	ProjectID string `json:"project_id" jsonschema:"project id the chat belongs to"`
+	Chat      string `json:"chat" jsonschema:"chat: +905321234567, 905321234567, ...@s.whatsapp.net, ...@g.us or ...@lid"`
+	Before    string `json:"before,omitempty" jsonschema:"only messages older than this RFC3339 time"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"max messages (default 50, max 100)"`
+}
+
+type historyOut struct {
+	Events []model.Event `json:"events"`
+}
+
+type messageIn struct {
+	MessageID string `json:"message_id" jsonschema:"message id from an event"`
+}
+
+type mediaOut struct {
+	MessageID string `json:"message_id"`
+	Kind      string `json:"kind"`
+	Mime      string `json:"mime"`
+	Size      int64  `json:"size"`
+	Path      string `json:"path"`
+}
+
+type sendMessageIn struct {
+	Chat    string `json:"chat" jsonschema:"target chat (must be in one of your projects)"`
+	Text    string `json:"text" jsonschema:"message text (max 4096 chars)"`
+	ReplyTo string `json:"reply_to,omitempty" jsonschema:"optional id of a message in the same chat to quote"`
+}
+
+type sentOut struct {
+	MessageID string `json:"message_id"`
+}
+
+type reactionIn struct {
+	MessageID string `json:"message_id" jsonschema:"message to react to"`
+	Emoji     string `json:"emoji" jsonschema:"emoji; empty string removes your reaction"`
+}
+
+type sendMediaIn struct {
+	Chat       string `json:"chat" jsonschema:"target chat (must be in one of your projects)"`
+	DataBase64 string `json:"data_base64,omitempty" jsonschema:"file content as base64 (max 16 MB); exactly one of data_base64 or path"`
+	Path       string `json:"path,omitempty" jsonschema:"file path inside the WA Gate outbox directory; exactly one of data_base64 or path"`
+	Filename   string `json:"filename,omitempty" jsonschema:"file name (helps type detection for documents)"`
+	Caption    string `json:"caption,omitempty" jsonschema:"optional caption"`
+	ReplyTo    string `json:"reply_to,omitempty" jsonschema:"optional id of a message in the same chat to quote"`
+}
+
+// ---------------------------------------------------------------------------
+// Registration
+
+func (s *Server) registerTools(ms *mcp.Server) {
+	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
+	mcp.AddTool(ms, &mcp.Tool{Name: "hello", Description: "Introduce this session (required first call). Returns your projects, write permission and limits.", Annotations: ro}, tool(s, "hello", s.hello))
+	mcp.AddTool(ms, &mcp.Tool{Name: "list_projects", Description: "List your projects and their member chats.", Annotations: ro}, tool(s, "list_projects", s.listProjects))
+	mcp.AddTool(ms, &mcp.Tool{Name: "open_monitor", Description: "Open a monitor on a project; then loop wait_for_messages."}, tool(s, "open_monitor", s.openMonitor))
+	mcp.AddTool(ms, &mcp.Tool{Name: "wait_for_messages", Description: "Long-poll a monitor for new events (default 25 s, max 55 s). Monitors idle for 10 minutes are closed.", Annotations: ro}, tool(s, "wait_for_messages", s.waitForMessages))
+	mcp.AddTool(ms, &mcp.Tool{Name: "close_monitor", Description: "Close a monitor."}, tool(s, "close_monitor", s.closeMonitor))
+	mcp.AddTool(ms, &mcp.Tool{Name: "get_history", Description: "Stored message history of a chat in one of your projects.", Annotations: ro}, tool(s, "get_history", s.getHistory))
+	mcp.AddTool(ms, &mcp.Tool{Name: "get_media", Description: "Download a message's media. Images up to 5 MB are returned inline; otherwise a local file path with metadata.", Annotations: ro}, tool(s, "get_media", s.getMedia))
+	mcp.AddTool(ms, &mcp.Tool{Name: "send_message", Description: "Send a text message (optionally as a reply). Rate limited."}, tool(s, "send_message", s.sendMessage))
+	mcp.AddTool(ms, &mcp.Tool{Name: "send_reaction", Description: "React to a message with an emoji (empty emoji removes). Rate limited."}, tool(s, "send_reaction", s.sendReaction))
+	mcp.AddTool(ms, &mcp.Tool{Name: "send_media", Description: "Send an image, video, audio or document from base64 data or a file in the outbox. Rate limited."}, tool(s, "send_media", s.sendMedia))
+	mcp.AddTool(ms, &mcp.Tool{Name: "mark_read", Description: "Send a read receipt for a message. Only when explicitly appropriate."}, tool(s, "mark_read", s.markRead))
+}
+
+// ---------------------------------------------------------------------------
+// Read tools
+
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func (s *Server) hello(c *call, in helloIn) (*mcp.CallToolResult, helloOut, error) {
+	client, purpose := strings.TrimSpace(in.Client), strings.TrimSpace(in.Purpose)
+	switch {
+	case client == "":
+		return nil, helloOut{}, failed("client is required")
+	case utf8.RuneCountInString(client) > maxClient:
+		return nil, helloOut{}, failed("client too long (max 100)")
+	case purpose == "":
+		return nil, helloOut{}, failed("purpose is required")
+	case utf8.RuneCountInString(purpose) > maxPurpose:
+		return nil, helloOut{}, failed("purpose too long (max 300)")
+	}
+	ps, _, err := s.agentProjects(c)
+	if err != nil {
+		return nil, helloOut{}, err
+	}
+	if !s.setHello(c.sid, c.agent.ID) {
+		return nil, helloOut{}, denied(msgNotPermitted)
+	}
+	c.note("client=%s", oneLine(client))
+	c.note("purpose=%s", oneLine(purpose))
+	cfg := s.d.Limits()
+	out := helloOut{Agent: c.agent.Name, CanWrite: c.agent.CanWrite, Projects: []projectRef{},
+		Limits: limitsOut{AgentPerMinute: cfg.AgentPerMin, AgentPerHour: cfg.AgentPerHour, ChatPerHour: cfg.ChatPerHour,
+			AccountPerDay: cfg.AccountPerDay, WaitDefaultS: int(monitor.DefaultWait / time.Second), WaitMaxS: int(monitor.MaxWait / time.Second)}}
+	for _, p := range ps {
+		out.Projects = append(out.Projects, projectRef{ID: p.ID, Name: p.Name})
+	}
+	return nil, out, nil
+}
+
+func (s *Server) listProjects(c *call, _ emptyIn) (*mcp.CallToolResult, listProjectsOut, error) {
+	ps, _, err := s.agentProjects(c)
+	if err != nil {
+		return nil, listProjectsOut{}, err
+	}
+	out := listProjectsOut{Projects: []projectOut{}}
+	for _, p := range ps {
+		ms, err := s.d.Store.ListMembers(c.ctx, p.ID)
+		if err != nil {
+			return nil, listProjectsOut{}, err
+		}
+		po := projectOut{ID: p.ID, Name: p.Name, Members: []memberOut{}}
+		for _, m := range ms {
+			po.Members = append(po.Members, memberOut{JID: m.JID, Kind: m.Kind, DisplayName: m.DisplayName})
+		}
+		out.Projects = append(out.Projects, po)
+	}
+	c.note("projects=%d", len(out.Projects))
+	return nil, out, nil
+}
+
+func (s *Server) ownProject(c *call, projectID string) error {
+	projectID = strings.TrimSpace(projectID)
+	c.target = clip(projectID, maxIDLen)
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return err
+	}
+	if projectID == "" || !slices.Contains(ids, projectID) {
+		return denied(msgNotPermitted)
+	}
+	return nil
+}
+
+func (s *Server) openMonitor(c *call, in projectIn) (*mcp.CallToolResult, monitorOut, error) {
+	if err := s.ownProject(c, in.ProjectID); err != nil {
+		return nil, monitorOut{}, err
+	}
+	id := s.d.Hub.Open(c.agent.ID, in.ProjectID)
+	c.note("monitor=%s", id)
+	return nil, monitorOut{MonitorID: id}, nil
+}
+
+// ownMonitor returns the agent's monitor info; another agent's monitor looks absent.
+func (s *Server) ownMonitor(c *call, id string) (monitor.Info, error) {
+	id = strings.TrimSpace(id)
+	c.target = clip(id, maxIDLen)
+	for _, m := range s.d.Hub.Active() {
+		if m.ID == id && m.AgentID == c.agent.ID {
+			return m, nil
+		}
+	}
+	return monitor.Info{}, denied(msgMonNotFound)
+}
+
+func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, eventsOut, error) {
+	info, err := s.ownMonitor(c, in.MonitorID)
+	if err != nil {
+		return nil, eventsOut{}, err
+	}
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return nil, eventsOut{}, err
+	}
+	if !slices.Contains(ids, info.ProjectID) {
+		s.d.Hub.Close(info.ID) // project archived or ungranted since open
+		return nil, eventsOut{}, denied(msgNotPermitted)
+	}
+	timeout := monitor.DefaultWait
+	if in.TimeoutS > 0 {
+		timeout = time.Duration(in.TimeoutS) * time.Second
+	}
+	timeout = min(timeout, monitor.MaxWait)
+	deadline := time.Now().Add(timeout)
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil, eventsOut{Events: []model.Event{}}, nil
+		}
+		b, err := s.d.Hub.Wait(c.ctx, c.agent.ID, info.ID, min(remaining, s.d.RevokePoll))
+		switch {
+		case errors.Is(err, monitor.ErrNotFound):
+			return nil, eventsOut{}, denied(msgMonNotFound)
+		case errors.Is(err, monitor.ErrClosed):
+			return nil, eventsOut{}, failed("monitor closed")
+		case errors.Is(err, monitor.ErrBusy):
+			return nil, eventsOut{}, failed("monitor already has a pending wait")
+		case err != nil:
+			return nil, eventsOut{}, failed("wait cancelled")
+		}
+		if len(b.Events) > 0 || b.Dropped > 0 {
+			out := eventsOut{Events: []model.Event{}, Dropped: b.Dropped}
+			for _, ev := range b.Events {
+				if s.eventInProject(c.ctx, ev, info.ProjectID) {
+					out.Events = append(out.Events, ev)
+				}
+			}
+			c.note("events=%d", len(out.Events))
+			c.note("dropped=%d", out.Dropped)
+			return nil, out, nil
+		}
+		// Re-validate the token between slices: revocation ends a pending wait promptly.
+		if _, err := s.d.Store.AgentByToken(c.ctx, c.token); errors.Is(err, store.ErrRevoked) || errors.Is(err, store.ErrNotFound) {
+			s.d.Hub.CloseAgent(c.agent.ID)
+			s.forgetAgent(c.agent.ID)
+			return nil, eventsOut{}, denied("agent revoked")
+		}
+	}
+}
+
+// eventInProject is defense in depth: the event's chat must still be in the monitor's project.
+func (s *Server) eventInProject(ctx context.Context, ev model.Event, projectID string) bool {
+	j, err := types.ParseJID(ev.Chat)
+	if err != nil {
+		return false
+	}
+	return slices.Contains(s.d.Gate.Projects(ctx, j), projectID)
+}
+
+func (s *Server) closeMonitor(c *call, in monitorIn) (*mcp.CallToolResult, okOut, error) {
+	info, err := s.ownMonitor(c, in.MonitorID)
+	if err != nil {
+		return nil, okOut{}, err
+	}
+	s.d.Hub.Close(info.ID)
+	return nil, okOut{OK: true}, nil
+}
+
+func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, historyOut, error) {
+	if err := s.ownProject(c, in.ProjectID); err != nil {
+		return nil, historyOut{}, err
+	}
+	chat, err := s.parseChat(c.ctx, in.Chat)
+	if err != nil {
+		return nil, historyOut{}, err
+	}
+	c.target = chat.String()
+	if !slices.Contains(s.d.Gate.Projects(c.ctx, chat), in.ProjectID) {
+		return nil, historyOut{}, denied(msgNotPermitted)
+	}
+	var before time.Time
+	if b := strings.TrimSpace(in.Before); b != "" {
+		before, err = time.Parse(time.RFC3339, b)
+		if err != nil {
+			return nil, historyOut{}, failed("invalid before (want RFC3339)")
+		}
+	}
+	limit := in.Limit
+	if limit <= 0 {
+		limit = historyDefault
+	}
+	limit = min(limit, historyMax)
+	evs, err := s.d.Store.History(c.ctx, chat.String(), before, limit)
+	if err != nil {
+		return nil, historyOut{}, err
+	}
+	if evs == nil {
+		evs = []model.Event{}
+	}
+	c.note("project=%s", in.ProjectID)
+	c.note("count=%d", len(evs))
+	return nil, historyOut{Events: evs}, nil
+}
+
+// insideDir reports whether p is inside dir (symlinks resolved).
+func insideDir(dir, p string) bool {
+	if dir == "" {
+		return false
+	}
+	rd, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	rp, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(rd, rp)
+	return err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel)
+}
+
+func (s *Server) getMedia(c *call, in messageIn) (*mcp.CallToolResult, mediaOut, error) {
+	c.target = clip(strings.TrimSpace(in.MessageID), maxIDLen)
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return nil, mediaOut{}, err
+	}
+	ev, chat, err := s.resolveMessage(c, ids, in.MessageID)
+	if err != nil {
+		return nil, mediaOut{}, err
+	}
+	c.target = chat.String()
+	c.note("message=%s", ev.ID)
+	if ev.Media == nil || ev.Revoked || ev.Media.Kind == "" {
+		return nil, mediaOut{}, failed("message has no media")
+	}
+	path := ev.Media.Path
+	if path == "" {
+		if s.d.Media == nil {
+			return nil, mediaOut{}, failed("media download unavailable")
+		}
+		path, err = s.d.Media.DownloadMedia(c.ctx, ev, s.d.MediaDir)
+		if err != nil {
+			s.d.Log.Warn().Err(err).Str("message", ev.ID).Msg("mcp: media download failed")
+			return nil, mediaOut{}, failed("media download failed")
+		}
+	}
+	if !insideDir(s.d.MediaDir, path) {
+		return nil, mediaOut{}, failed("media unavailable")
+	}
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, mediaOut{}, failed("media unavailable")
+	}
+	out := mediaOut{MessageID: ev.ID, Kind: ev.Media.Kind, Mime: ev.Media.Mime, Size: st.Size(), Path: path}
+	c.note("kind=%s", out.Kind)
+	c.note("size=%d", out.Size)
+	if strings.HasPrefix(out.Mime, "image/") && out.Size <= maxInlineImage {
+		data, err := os.ReadFile(path) // path comes from our own store/downloader, inside MediaDir
+		if err != nil {
+			return nil, mediaOut{}, failed("media unavailable")
+		}
+		meta, _ := json.Marshal(out)
+		res := &mcp.CallToolResult{Content: []mcp.Content{
+			&mcp.ImageContent{Data: data, MIMEType: out.Mime},
+			&mcp.TextContent{Text: string(meta)},
+		}}
+		c.note("inline=true")
+		return res, out, nil
+	}
+	return nil, out, nil
+}
+
+// ---------------------------------------------------------------------------
+// Write tools
+
+func sendErr(err error) error {
+	switch {
+	case errors.Is(err, wa.ErrNotConnected):
+		return failed("whatsapp not connected")
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return failed("cancelled")
+	default:
+		return failedf("send failed")
+	}
+}
+
+func (s *Server) requireWrite(c *call) error {
+	if !c.agent.CanWrite {
+		return denied(msgReadOnly)
+	}
+	return nil
+}
+
+// writeTarget resolves chat and checks the agent may send there.
+func (s *Server) writeTarget(c *call, agentProjects []string, raw string) (types.JID, error) {
+	chat, err := s.parseChat(c.ctx, raw)
+	if err != nil {
+		return types.JID{}, err
+	}
+	c.target = chat.String()
+	if !s.d.Gate.CanSend(agentProjects, chat) {
+		return types.JID{}, denied(msgNotPermitted)
+	}
+	return chat, nil
+}
+
+// replyTarget resolves reply_to: it must be visible to the agent and in the same chat.
+func (s *Server) replyTarget(c *call, agentProjects []string, id string, chat types.JID) (*model.Event, error) {
+	if strings.TrimSpace(id) == "" {
+		return nil, nil
+	}
+	ev, evChat, err := s.resolveMessage(c, agentProjects, id)
+	if err != nil {
+		return nil, err
+	}
+	if evChat != chat {
+		return nil, denied("reply_to must be in the same chat")
+	}
+	c.note("reply_to=%s", ev.ID)
+	return &ev, nil
+}
+
+func (s *Server) allow(c *call, chat types.JID) error {
+	err := s.d.Limiter.Allow(c.agent.ID, chat.String())
+	var rl *limits.ErrRateLimited
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, limits.ErrKillSwitch):
+		return denied(msgKillSwitch)
+	case errors.As(err, &rl):
+		secs := int(math.Ceil(rl.RetryAfter.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		return denied(fmt.Sprintf("rate limited (%s), retry after %ds", rl.Scope, secs))
+	default:
+		return err
+	}
+}
+
+// paced runs send after the limiter admits it, with jitter and (optionally) a typing indicator.
+func (s *Server) paced(c *call, chat types.JID, typing bool, send func() error) error {
+	if err := s.allow(c, chat); err != nil {
+		return err
+	}
+	if typing {
+		if err := s.d.Sender.Typing(c.ctx, chat, true); err != nil {
+			s.d.Log.Debug().Err(err).Msg("mcp: typing on failed")
+		}
+		defer func() {
+			if err := s.d.Sender.Typing(context.WithoutCancel(c.ctx), chat, false); err != nil {
+				s.d.Log.Debug().Err(err).Msg("mcp: typing off failed")
+			}
+		}()
+	}
+	if err := s.d.Sleep(c.ctx, s.d.Limiter.Jitter()); err != nil {
+		return failed("cancelled")
+	}
+	return send()
+}
+
+func (s *Server) sendMessage(c *call, in sendMessageIn) (*mcp.CallToolResult, sentOut, error) {
+	if err := s.requireWrite(c); err != nil {
+		return nil, sentOut{}, err
+	}
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	chat, err := s.writeTarget(c, ids, in.Chat)
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	reply, err := s.replyTarget(c, ids, in.ReplyTo, chat)
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	n := utf8.RuneCountInString(in.Text)
+	c.note("len=%d", n)
+	if strings.TrimSpace(in.Text) == "" {
+		return nil, sentOut{}, failed("text is required")
+	}
+	if n > maxText {
+		return nil, sentOut{}, failed("text too long (max 4096)")
+	}
+	var id string
+	err = s.paced(c, chat, true, func() error {
+		var err error
+		id, err = s.d.Sender.SendText(c.ctx, chat, in.Text, reply)
+		if err != nil {
+			return sendErr(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	c.note("sent=%s", id)
+	return nil, sentOut{MessageID: id}, nil
+}
+
+// validEmoji accepts "" (remove) or a short non-ASCII-letter sequence.
+func validEmoji(e string) bool {
+	if e == "" {
+		return true
+	}
+	if !utf8.ValidString(e) || utf8.RuneCountInString(e) > 10 || len(e) > 40 {
+		return false
+	}
+	for _, r := range e {
+		if r < 0x80 && (unicode.IsLetter(r) || unicode.IsSpace(r) || unicode.IsPunct(r) && r != '#' && r != '*') {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) sendReaction(c *call, in reactionIn) (*mcp.CallToolResult, okOut, error) {
+	c.target = clip(strings.TrimSpace(in.MessageID), maxIDLen)
+	if err := s.requireWrite(c); err != nil {
+		return nil, okOut{}, err
+	}
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return nil, okOut{}, err
+	}
+	ev, chat, err := s.resolveMessage(c, ids, in.MessageID)
+	if err != nil {
+		return nil, okOut{}, err
+	}
+	c.target = chat.String()
+	c.note("message=%s", ev.ID)
+	if !s.d.Gate.CanSend(ids, chat) {
+		return nil, okOut{}, denied(msgNotPermitted)
+	}
+	if !validEmoji(in.Emoji) {
+		return nil, okOut{}, failed("invalid emoji")
+	}
+	c.note("remove=%t", in.Emoji == "")
+	err = s.paced(c, chat, false, func() error {
+		if err := s.d.Sender.SendReaction(c.ctx, ev, in.Emoji); err != nil {
+			return sendErr(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, okOut{}, err
+	}
+	return nil, okOut{OK: true}, nil
+}
+
+func mediaErr(err error) error {
+	switch {
+	case errors.Is(err, media.ErrOutsideOutbox), errors.Is(err, media.ErrHardLink):
+		return denied("path not permitted (must be a file inside the outbox)")
+	case errors.Is(err, media.ErrNotFound):
+		return failed("file not found")
+	case errors.Is(err, media.ErrNotRegular):
+		return failed("not a regular file")
+	case errors.Is(err, media.ErrTooLarge):
+		return failed("file too large (max 16 MB)")
+	default:
+		return failed("invalid media data")
+	}
+}
+
+func (s *Server) loadMedia(in sendMediaIn) ([]byte, string, error) {
+	hasData, hasPath := in.DataBase64 != "", strings.TrimSpace(in.Path) != ""
+	if hasData == hasPath {
+		return nil, "", failed("provide exactly one of data_base64 or path")
+	}
+	if hasData {
+		data, err := media.DecodeInline(in.DataBase64)
+		if err != nil {
+			return nil, "", mediaErr(err)
+		}
+		return data, "inline", nil
+	}
+	if s.d.OutboxDir == "" {
+		return nil, "", denied("path not permitted (must be a file inside the outbox)")
+	}
+	f, size, err := media.Open(s.d.OutboxDir, in.Path)
+	if err != nil {
+		return nil, "", mediaErr(err)
+	}
+	defer f.Close()
+	data, err := media.ReadAll(f, size)
+	if err != nil {
+		return nil, "", mediaErr(err)
+	}
+	return data, "outbox", nil
+}
+
+func (s *Server) sendMedia(c *call, in sendMediaIn) (*mcp.CallToolResult, sentOut, error) {
+	if err := s.requireWrite(c); err != nil {
+		return nil, sentOut{}, err
+	}
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	chat, err := s.writeTarget(c, ids, in.Chat)
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	reply, err := s.replyTarget(c, ids, in.ReplyTo, chat)
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	if utf8.RuneCountInString(in.Caption) > maxCaption {
+		return nil, sentOut{}, failed("caption too long (max 4096)")
+	}
+	if len(in.Filename) > maxFilename {
+		return nil, sentOut{}, failed("filename too long")
+	}
+	data, source, err := s.loadMedia(in)
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	name := in.Filename
+	if name == "" && source == "outbox" {
+		name = filepath.Base(in.Path)
+	}
+	kind, mimeType := media.Detect(data, name)
+	c.note("source=%s", source)
+	c.note("kind=%s", kind)
+	c.note("size=%d", len(data))
+	c.note("caption_len=%d", utf8.RuneCountInString(in.Caption))
+	var id string
+	err = s.paced(c, chat, true, func() error {
+		var err error
+		id, err = s.d.Sender.SendMedia(c.ctx, chat, data, kind, mimeType, in.Caption, reply)
+		if err != nil {
+			return sendErr(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, sentOut{}, err
+	}
+	c.note("sent=%s", id)
+	return nil, sentOut{MessageID: id}, nil
+}
+
+func (s *Server) markRead(c *call, in messageIn) (*mcp.CallToolResult, okOut, error) {
+	c.target = clip(strings.TrimSpace(in.MessageID), maxIDLen)
+	if err := s.requireWrite(c); err != nil {
+		return nil, okOut{}, err
+	}
+	ids, err := s.agentProjectIDs(c)
+	if err != nil {
+		return nil, okOut{}, err
+	}
+	ev, chat, err := s.resolveMessage(c, ids, in.MessageID)
+	if err != nil {
+		return nil, okOut{}, err
+	}
+	c.target = chat.String()
+	c.note("message=%s", ev.ID)
+	if !s.d.Gate.CanSend(ids, chat) {
+		return nil, okOut{}, denied(msgNotPermitted)
+	}
+	// Read receipts are not rate limited, but the kill switch stops every outbound action.
+	if s.d.Limiter.Killed() {
+		return nil, okOut{}, denied(msgKillSwitch)
+	}
+	if err := s.d.Sender.MarkRead(c.ctx, ev); err != nil {
+		return nil, okOut{}, sendErr(err)
+	}
+	return nil, okOut{OK: true}, nil
+}
