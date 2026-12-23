@@ -45,6 +45,9 @@ type WA interface {
 	Logout(ctx context.Context) error
 	Groups(ctx context.Context) ([]wa.GroupInfo, error)
 	CheckNumber(ctx context.Context, e164 string) (types.JID, error)
+	// CheckUsername returns the account of a username (a LID if its number is hidden) and the
+	// username without "@".
+	CheckUsername(ctx context.Context, username, key string) (types.JID, string, error)
 	// OnState callbacks run on whatsmeow's goroutine and must not block.
 	OnState(fn func(wa.State))
 	OwnPhone() string
@@ -56,6 +59,7 @@ type WA interface {
 type GateAPI interface {
 	Reload(ctx context.Context) error
 	HeldCount() int
+	Canonical(ctx context.Context, jid types.JID) (types.JID, bool)
 }
 
 // Connect is the OAuth connect broker (*oauth.Broker): pending agent connection requests that
@@ -380,6 +384,7 @@ func (a *API) routes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/projects/{id}/members/{jid}", a.removeMember)
 	m.HandleFunc("GET /api/groups", a.groups)
 	m.HandleFunc("POST /api/check-number", a.checkNumber)
+	m.HandleFunc("POST /api/check-username", a.checkUsername)
 	m.HandleFunc("GET /api/agents", a.listAgents)
 	m.HandleFunc("POST /api/agents", a.createAgent)
 	m.HandleFunc("POST /api/agents/{id}/revoke", a.revokeAgent)
@@ -522,6 +527,7 @@ type memberJSON struct {
 	JID         string    `json:"jid"`
 	PN          string    `json:"pn"`
 	DisplayName string    `json:"display_name"`
+	Username    string    `json:"username"`
 	AddedAt     time.Time `json:"added_at"`
 }
 
@@ -627,7 +633,8 @@ func (a *API) archive(on bool) http.HandlerFunc {
 
 func waErrStatus(err error) int {
 	switch {
-	case errors.Is(err, wa.ErrNotOnWhatsApp), errors.Is(err, wa.ErrBadNumber):
+	case errors.Is(err, wa.ErrNotOnWhatsApp), errors.Is(err, wa.ErrBadNumber),
+		errors.Is(err, wa.ErrBadUsername), errors.Is(err, wa.ErrUsernameNotFound), errors.Is(err, wa.ErrUsernameKey):
 		return http.StatusBadRequest
 	case errors.Is(err, wa.ErrNotConnected):
 		return http.StatusConflict
@@ -647,7 +654,44 @@ func (a *API) checkNumber(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, waErrStatus(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"jid": j.String(), "pn": "+" + j.User, "name": a.d.WA.ContactName(r.Context(), j)})
+	writeJSON(w, http.StatusOK, map[string]string{"jid": a.memberJID(r.Context(), j), "pn": phoneOf(j), "name": a.d.WA.ContactName(r.Context(), j)})
+}
+
+func (a *API) checkUsername(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username string `json:"username"`
+		Key      string `json:"key"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	j, u, err := a.d.WA.CheckUsername(r.Context(), in.Username, in.Key)
+	if err != nil {
+		writeErr(w, waErrStatus(err), err.Error())
+		return
+	}
+	name := a.d.WA.ContactName(r.Context(), j)
+	if name == "" {
+		name = "@" + u
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"jid": a.memberJID(r.Context(), j), "pn": phoneOf(j), "name": name, "username": u})
+}
+
+// memberJID is the JID a contact is stored under. Someone already added by LID keeps that key
+// when added again by number, or they would become two chats.
+func (a *API) memberJID(ctx context.Context, j types.JID) string {
+	if cj, ok := a.d.Gate.Canonical(ctx, j); ok {
+		j = cj
+	}
+	return j.ToNonAD().String() // a LID that is not on the allow-list yet has no canonical form
+}
+
+// phoneOf is the phone number of a contact, or "" if it is only known by LID.
+func phoneOf(j types.JID) string {
+	if j.Server != types.DefaultUserServer {
+		return ""
+	}
+	return "+" + j.User
 }
 
 func (a *API) addMember(w http.ResponseWriter, r *http.Request) {
@@ -658,6 +702,9 @@ func (a *API) addMember(w http.ResponseWriter, r *http.Request) {
 		Phone string `json:"phone"`
 		JID   string `json:"jid"`
 		Name  string `json:"name"`
+		// Username (with its key, if the account asks for one) instead of Phone.
+		Username string `json:"username"`
+		Key      string `json:"key"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -677,12 +724,19 @@ func (a *API) addMember(w http.ResponseWriter, r *http.Request) {
 	var m store.Member
 	switch in.Kind {
 	case "contact":
-		j, err := a.d.WA.CheckNumber(ctx, in.Phone)
+		var j types.JID
+		var username string
+		var err error
+		if in.Username != "" {
+			j, username, err = a.d.WA.CheckUsername(ctx, in.Username, in.Key)
+		} else {
+			j, err = a.d.WA.CheckNumber(ctx, in.Phone)
+		}
 		if err != nil {
 			writeErr(w, waErrStatus(err), err.Error())
 			return
 		}
-		m = store.Member{Kind: "contact", JID: j.ToNonAD().String(), PN: "+" + j.User, DisplayName: strings.TrimSpace(in.Name)}
+		m = store.Member{Kind: "contact", JID: a.memberJID(ctx, j), PN: phoneOf(j), Username: username, DisplayName: strings.TrimSpace(in.Name)}
 	case "group":
 		gj, err := types.ParseJID(strings.TrimSpace(in.JID))
 		if err != nil || gj.Server != types.GroupServer {
@@ -723,7 +777,7 @@ func (a *API) addMember(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, reloadErr, "gate reload")
 		return
 	}
-	writeJSON(w, http.StatusCreated, memberJSON{Kind: m.Kind, JID: m.JID, PN: m.PN, DisplayName: m.DisplayName, AddedAt: time.Now()})
+	writeJSON(w, http.StatusCreated, memberJSON{Kind: m.Kind, JID: m.JID, PN: m.PN, DisplayName: m.DisplayName, Username: m.Username, AddedAt: time.Now()})
 }
 
 func (a *API) removeMember(w http.ResponseWriter, r *http.Request) {

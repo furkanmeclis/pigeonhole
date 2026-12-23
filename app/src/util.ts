@@ -22,6 +22,9 @@ export function formatTime(ts: string, lang: string): string {
 export function errorText(e: unknown, t: TFunction): string {
   if (e instanceof ApiError) {
     const m = e.message.toLowerCase();
+    if (m.includes("username not found")) return t("errors.usernameNotFound");
+    if (m.includes("invalid username")) return t("errors.badUsername");
+    if (isUsernameKeyError(e)) return t("errors.usernameKey");
     if (m.includes("not on whatsapp")) return t("errors.notOnWhatsApp");
     if (m.includes("invalid phone") || m.includes("bad number") || m.includes("phone number")) return t("errors.badNumber");
     if (e.status === 409 || m.includes("not connected")) return t("errors.notConnected");
@@ -29,6 +32,21 @@ export function errorText(e: unknown, t: TFunction): string {
     return t("errors.server", { message: e.message });
   }
   return t("errors.network");
+}
+
+/** The account has a username key and it was missing or wrong. */
+export function isUsernameKeyError(e: unknown): boolean {
+  return e instanceof ApiError && e.message.toLowerCase().includes("username key");
+}
+
+/** Whether the text typed to find a contact is a username (they have a letter) and not a number. */
+export function looksLikeUsername(s: string): boolean {
+  return /[a-z]/i.test(s) || s.trim().startsWith("@");
+}
+
+/** What identifies a contact in lists: the number, or the username when the number is hidden. */
+export function contactId(m: { pn: string; username: string }): string {
+  return m.pn ? formatPhone(m.pn) : m.username ? `@${m.username}` : "";
 }
 
 /** "+90 555 000 00 11" → "+905550000011" for comparisons. */

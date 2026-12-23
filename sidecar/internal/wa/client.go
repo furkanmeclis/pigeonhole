@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/rs/zerolog"
 	"go.mau.fi/util/dbutil"
@@ -440,7 +441,7 @@ func (c *Client) chatName(ctx context.Context, chat types.JID) string {
 		c.names[chat] = cachedName{name, time.Now()}
 		c.nmu.Unlock()
 		return name
-	case types.DefaultUserServer:
+	case types.DefaultUserServer, types.HiddenUserServer:
 		ci, err := cli.Store.Contacts.GetContact(ctx, chat)
 		if err != nil || !ci.Found {
 			return ""
@@ -472,26 +473,43 @@ func (c *Client) Groups(ctx context.Context) ([]GroupInfo, error) {
 	return out, nil
 }
 
-// CheckNumber looks up an E.164 number ("+90 532 ..." or digits) and returns its phone-number
+// phoneDigits returns the digits of an international number, country code first. Separators and
+// invisible formatting characters (pasted numbers often carry direction marks) are ignored.
+//
+// A number that may lack its country code is ErrBadNumber: read as international it would be
+// someone else's. That is any number starting with 0, and one of 10 digits or fewer without "+"
+// (a Turkish 5xx number would become a Brazilian or Cuban one).
+func phoneDigits(s string) (string, error) {
+	var b strings.Builder
+	plus := false
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '+' && !plus && b.Len() == 0:
+			plus = true
+		case r == '(' || r == ')' || r == '.' || unicode.IsSpace(r) || unicode.In(r, unicode.Cf, unicode.Zs, unicode.Pd):
+		default:
+			return "", ErrBadNumber
+		}
+	}
+	d := b.String()
+	if len(d) < 6 || len(d) > 15 || d[0] == '0' || (!plus && len(d) <= 10) {
+		return "", ErrBadNumber
+	}
+	return d, nil
+}
+
+// CheckNumber looks up an international number (see phoneDigits) and returns its phone-number
 // JID. ErrNotOnWhatsApp if unregistered. A known LID mapping is recorded in lid_map.
 func (c *Client) CheckNumber(ctx context.Context, e164 string) (types.JID, error) {
 	cli := c.current()
 	if cli == nil {
 		return types.JID{}, ErrNotConnected
 	}
-	var b strings.Builder
-	for _, r := range strings.TrimPrefix(strings.TrimSpace(e164), "+") {
-		switch {
-		case r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case r == ' ' || r == '-' || r == '(' || r == ')':
-		default:
-			return types.JID{}, ErrBadNumber
-		}
-	}
-	digits := b.String()
-	if len(digits) < 6 || len(digits) > 15 {
-		return types.JID{}, ErrBadNumber
+	digits, err := phoneDigits(e164)
+	if err != nil {
+		return types.JID{}, err
 	}
 	resp, err := cli.IsOnWhatsApp(ctx, []string{"+" + digits})
 	if err != nil {
@@ -657,10 +675,10 @@ func (c *Client) OwnPhone() string {
 	return c.current().Store.ID.User
 }
 
-// ContactName is the locally known name of a phone-number contact (address book name, push
+// ContactName is the locally known name of a contact (address book name, push
 // name or business name), or "" if unknown. Only for the local UI.
 func (c *Client) ContactName(ctx context.Context, jid types.JID) string {
-	if jid.Server != types.DefaultUserServer {
+	if jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer {
 		return ""
 	}
 	return c.chatName(ctx, jid.ToNonAD())

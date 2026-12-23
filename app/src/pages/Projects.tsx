@@ -19,11 +19,11 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Archive, ArchiveRestore, FolderKanban, Plus, Trash2, UserPlus, UsersRound } from "lucide-react";
 
-import { api, type Agent, type CheckedNumber, type Group, type Member, type Project } from "../api";
+import { api, type Agent, type CheckedContact, type Group, type Member, type Project } from "../api";
 import { PageSkeleton } from "../ui/PageSkeleton";
 import { subscribe } from "../events";
 import { useApp } from "../App";
-import { errorText, formatPhone } from "../util";
+import { contactId, errorText, isUsernameKeyError, looksLikeUsername } from "../util";
 import { ToneIcon } from "../ui/ToneIcon";
 import { AppDialog } from "../ui/AppDialog";
 
@@ -233,7 +233,7 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
                 header: t("projects.memberId"),
                 renderCell: (m: Member) => (
                   <Text type="supporting" hasTabularNumbers maxLines={1}>
-                    {m.kind === "contact" ? formatPhone(m.pn) : m.jid}
+                    {m.kind === "contact" ? contactId(m) : m.jid}
                   </Text>
                 ),
               },
@@ -249,7 +249,7 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
                 width: pixel(56),
                 align: "end",
                 renderCell: (m: Member) => (
-                  <IconButton variant="ghost" size="sm" label={t("projects.removeMember", { name: m.display_name || m.pn || m.jid })} icon={<Icon icon={Trash2} />} onClick={() => setRemoving(m)} />
+                  <IconButton variant="ghost" size="sm" label={t("projects.removeMember", { name: m.display_name || contactId(m) || m.jid })} icon={<Icon icon={Trash2} />} onClick={() => setRemoving(m)} />
                 ),
               },
             ]}
@@ -263,7 +263,7 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
       <AlertDialog
         isOpen={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
-        title={t("projects.removeTitle", { name: removing?.display_name || removing?.pn || "" })}
+        title={t("projects.removeTitle", { name: removing ? removing.display_name || contactId(removing) : "" })}
         description={removing && orphaned(removing) ? t("projects.removeOrphaned") : t("projects.removeShared")}
         actionLabel={t("common.remove")}
         cancelLabel={t("common.cancel")}
@@ -283,13 +283,15 @@ function ProjectDetail({ project, projects, agents, reload }: { project: Project
   );
 }
 
-/** Add a contact by number: check it on WhatsApp first, then confirm the name. */
+/** Add a contact by number or username: check it on WhatsApp first, then confirm the name. */
 function AddContact({ project, onAdded }: { project: Project; onAdded: () => Promise<void> }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { status } = useApp();
-  const [phone, setPhone] = useState("");
-  const [checked, setChecked] = useState<CheckedNumber | null>(null);
+  const [who, setWho] = useState("");
+  const [askKey, setAskKey] = useState(false);
+  const [key, setKey] = useState("");
+  const [checked, setChecked] = useState<CheckedContact | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const connected = status.state === "connected";
@@ -298,10 +300,15 @@ function AddContact({ project, onAdded }: { project: Project; onAdded: () => Pro
     setError(null);
     setChecked(null);
     try {
-      const r = await api.checkNumber(phone.trim());
+      const r = looksLikeUsername(who) ? await api.checkUsername(who.trim(), key.trim()) : await api.checkNumber(who.trim());
       setChecked(r);
       setName(r.name);
     } catch (e) {
+      if (isUsernameKeyError(e)) {
+        setAskKey(true);
+        // The first time, the key field that appears says what is missing.
+        if (!key.trim()) return;
+      }
       setError(errorText(e, t));
     }
   };
@@ -316,20 +323,36 @@ function AddContact({ project, onAdded }: { project: Project; onAdded: () => Pro
             label={t("projects.phone")}
             description={t("projects.phoneHint")}
             placeholder="+90 555 000 00 00"
-            type="tel"
             width={260}
-            value={phone}
+            value={who}
             onChange={(v) => {
-              setPhone(v);
+              setWho(v);
+              setAskKey(false);
+              setKey("");
               setChecked(null);
               setError(null);
             }}
-            onEnter={() => phone.trim() && connected && void check()}
+            onEnter={() => who.trim() && connected && void check()}
             isDisabled={!connected}
             disabledMessage={t("errors.notConnected")}
             status={error ? { type: "error", message: error } : checked ? { type: "success", message: checked.name ? t("projects.onWhatsAppAs", { name: checked.name }) : t("projects.onWhatsApp") } : undefined}
           />
-          <Button label={t("projects.check")} isDisabled={!phone.trim() || !connected} clickAction={check} />
+          {askKey && (
+            <TextInput
+              label={t("projects.usernameKey")}
+              description={t("projects.usernameKeyHint")}
+              width={260}
+              value={key}
+              onChange={(v) => {
+                setKey(v);
+                setChecked(null);
+                setError(null);
+              }}
+              onEnter={() => key.trim() && connected && void check()}
+              hasAutoFocus
+            />
+          )}
+          <Button label={t("projects.check")} isDisabled={!who.trim() || !connected || (askKey && !key.trim())} clickAction={check} />
         </HStack>
         {checked && (
           <HStack gap={2} vAlign="end" wrap="wrap">
@@ -341,8 +364,11 @@ function AddContact({ project, onAdded }: { project: Project; onAdded: () => Pro
               isDisabled={!!already}
               clickAction={async () => {
                 try {
-                  await api.addContact(project.id, checked.pn, name.trim());
-                  setPhone("");
+                  if (checked.username) await api.addContactByUsername(project.id, checked.username, key.trim(), name.trim());
+                  else await api.addContact(project.id, checked.pn, name.trim());
+                  setWho("");
+                  setAskKey(false);
+                  setKey("");
                   setChecked(null);
                   setName("");
                   await onAdded();

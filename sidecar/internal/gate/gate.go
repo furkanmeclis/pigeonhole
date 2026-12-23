@@ -3,7 +3,9 @@
 // allow-list (unknown LID, unloaded index, resolver error, unsupported server) is denied.
 //
 // Canonical chat key = jid.ToNonAD().String(), e.g. "905321234567@s.whatsapp.net" or
-// "120363...@g.us". LID JIDs ("...@lid") are resolved to their phone-number JID first.
+// "120363...@g.us". LID JIDs ("...@lid") are resolved to their phone-number JID
+// first. The exception is a contact who is on the allow-list by LID (added by username, number
+// hidden): their key is the LID, also when the phone number becomes known later.
 package gate
 
 import (
@@ -73,6 +75,8 @@ type Gate struct {
 
 	mu  sync.RWMutex
 	idx map[string][]string // nil until the first successful Reload: deny everything
+	// lids are the LIDs in idx (contacts added by username), sorted. Never modified in place.
+	lids []types.JID
 
 	hmu  sync.Mutex
 	held []held
@@ -112,15 +116,22 @@ func (g *Gate) Reload(ctx context.Context) error {
 	for k, v := range next {
 		next[k] = dedupSorted(v)
 	}
+	var lids []types.JID
+	for k := range next {
+		if j, err := types.ParseJID(k); err == nil && j.Server == types.HiddenUserServer && j.User != "" {
+			lids = append(lids, j)
+		}
+	}
+	sort.Slice(lids, func(a, b int) bool { return lids[a].User < lids[b].User })
 	g.mu.Lock()
-	g.idx = next
+	g.idx, g.lids = next, lids
 	g.mu.Unlock()
 	return nil
 }
 
 func (g *Gate) clear() {
 	g.mu.Lock()
-	g.idx = nil
+	g.idx, g.lids = nil, nil
 	g.mu.Unlock()
 }
 
@@ -145,23 +156,59 @@ func dedupSorted(v []string) []string {
 // Canonical strips device/agent and resolves LID -> PN. It returns false only when the JID is
 // a LID that cannot be resolved (unknown, resolver error or no resolver) or resolves to
 // something that is not a user JID. Other servers pass through (and are denied by Projects).
+//
+// A LID on the allow-list is its own key, and a phone number known to belong to such a LID maps
+// to it, so a person keeps one key (and one history) when the number is learned. A phone number
+// that is itself on the allow-list wins.
 func (g *Gate) Canonical(ctx context.Context, jid types.JID) (types.JID, bool) {
 	j := jid.ToNonAD()
+	if j.Server == types.DefaultUserServer {
+		return g.memberLID(ctx, j), true
+	}
 	if j.Server != types.HiddenUserServer {
 		return j, true
 	}
+	listed := g.listed(j)
 	if g.r == nil {
-		return types.JID{}, false
+		return j, listed
 	}
 	pn, err := g.r.PNForLID(ctx, j)
-	if err != nil {
-		return types.JID{}, false
-	}
 	pn = pn.ToNonAD()
-	if pn.Server != types.DefaultUserServer || pn.User == "" {
-		return types.JID{}, false
+	known := err == nil && pn.Server == types.DefaultUserServer && pn.User != ""
+	switch {
+	case known && (!listed || g.listed(pn)):
+		return pn, true
+	case listed:
+		return j, true
 	}
-	return pn, true
+	return types.JID{}, false
+}
+
+// listed reports whether the canonical JID j is itself on the allow-list.
+func (g *Gate) listed(j types.JID) bool {
+	if j.User == "" {
+		return false
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return len(g.idx[j.String()]) > 0
+}
+
+// memberLID returns the allow-listed LID known to belong to the phone-number JID pn, or pn if
+// there is none or pn is on the allow-list itself.
+func (g *Gate) memberLID(ctx context.Context, pn types.JID) types.JID {
+	g.mu.RLock()
+	lids := g.lids
+	g.mu.RUnlock()
+	if len(lids) == 0 || g.r == nil || g.listed(pn) {
+		return pn
+	}
+	for _, l := range lids {
+		if p, err := g.r.PNForLID(ctx, l); err == nil && p.ToNonAD() == pn {
+			return l
+		}
+	}
+	return pn
 }
 
 // Projects returns the active project ids allowing chat (a copy). Empty = not allowed.
@@ -174,7 +221,7 @@ func (g *Gate) Projects(ctx context.Context, chat types.JID) []string {
 }
 
 func (g *Gate) projectsCanonical(c types.JID) []string {
-	if c.User == "" || (c.Server != types.DefaultUserServer && c.Server != types.GroupServer) {
+	if c.User == "" || (c.Server != types.DefaultUserServer && c.Server != types.GroupServer && c.Server != types.HiddenUserServer) {
 		return nil
 	}
 	g.mu.RLock()
