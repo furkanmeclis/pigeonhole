@@ -14,7 +14,8 @@
     "monitors": "Monitörler",
     "settings": "Ayarlar",
     "extensions": "Eklentiler",
-    "report": "Rapor"
+    "report": "Rapor",
+    "updates": "Güncellemeler"
   },
   "navGroup": {
     "overview": "Genel bakış",
@@ -37,7 +38,8 @@
     "monitors": "Şu anda yeni mesajları dinleyen agent'lar",
     "settings": "Limitler, veri saklama ve tercihler",
     "extensions": "Bu Mac'te çalışan isteğe bağlı özellikler",
-    "report": "Agent'ların yaptıkları, sayılarla: mesaj içeriği asla"
+    "report": "Agent'ların yaptıkları, sayılarla: mesaj içeriği asla",
+    "updates": "Yüklü sürüm, yeni sürümler ve neler değişti"
   },
   "state": {
     "connected": "Bağlı",
@@ -865,5 +867,28 @@
     "saved": "{{name}} kaydedildi.",
     "badPath": ".csv veya .json ile biten bir dosya adı seçin.",
     "dialogTitle": "Dışa aktar"
+  },
+  "updates": {
+    "upToDate": "Pigeonhole güncel",
+    "availableTitle": "Yeni sürüm: {{version}}",
+    "installed": "Yüklü sürüm",
+    "latest": "Son sürüm",
+    "lastChecked": "Son denetim",
+    "checking": "Denetleniyor…",
+    "whatsNew": "Yenilikler",
+    "noNotes": "Bu sürüm için not yok.",
+    "downloading": "İndiriliyor",
+    "installing": "Kuruluyor; Pigeonhole birazdan yeniden başlayacak…",
+    "install": "{{version}} sürümünü kur",
+    "check": "Güncellemeleri denetle",
+    "allReleases": "Tüm sürümler",
+    "hint": "Pigeonhole açılışta ve 6 saatte bir yeni sürüm olup olmadığına bakar. Siz onaylamadan hiçbir şey kurulmaz. Güncellemeler imzalıdır; imza doğrulanmadan kurulmaz.",
+    "confirmTitle": "{{version}} sürümü kurulsun mu?",
+    "confirmBody": "Pigeonhole güncellemeyi indirir, kurar ve yeniden başlar. Agent'ların bağlantısı birkaç saniye kesilir; WhatsApp bağlantınız, projeleriniz ve ayarlarınız korunur.",
+    "confirmAction": "Kur ve yeniden başlat",
+    "errorTitle": "Güncellemeler denetlenemedi",
+    "errorBody": "İnternet bağlantınızı kontrol edip yeniden deneyin. Sorun sürerse yeni sürümü GitHub'dan indirebilirsiniz.",
+    "trayReady": "{{version}} sürümü hazır",
+    "trayView": "Görüntüle"
   }
 }

@@ -21,6 +21,10 @@ First public release.
 ### Added
 
 - macOS menu-bar app (Tauri 2) with a Go sidecar (`pigeonholed`) built on whatsmeow.
+- The main window shows in the Dock and in Cmd-Tab while it is open; closed, the app stays in the menu bar.
+- In-app updates: a check at start and every 6 hours, an Updates page in the sidebar with the installed
+  version, the new version and its notes, and a note in the menu-bar panel. An update installs only
+  when the owner approves it; its signature is checked, and the app restarts on the new version.
 - Pair a personal WhatsApp account as a linked device by QR code, with a risk notice to accept.
 - Projects: group allowed contacts (added by phone number, checked against WhatsApp) and groups
   (picked from the account).
