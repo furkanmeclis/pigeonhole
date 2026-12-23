@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - History syncs are delivered oldest first.
 - A waiting agent whose project was taken away is always told so; at times it was told that the monitor
   had expired and to open it again.
+- macOS: with *Open at login* on, the system notice and Login Items & Extensions show Pigeonhole with
+  its icon instead of the developer's name. An entry made by 0.0.1 is replaced at the first start.
 
 ## [0.0.1] - 2026-12-23
 
