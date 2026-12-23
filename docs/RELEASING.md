@@ -212,6 +212,10 @@ and Dependabot security updates.
    workflow stops before building if they are missing. Preview the notes with
    `bash scripts/release-notes.sh X.Y.Z`.
 
+   Optionally add the Turkish notes for the website in `site/src/data/changelog.tr.md` in the
+   same pull request. Without them the Turkish changelog page shows the English notes for that
+   version.
+
 3. **Open a pull request**, let CI pass and merge it:
 
    ```sh
@@ -239,7 +243,12 @@ and Dependabot security updates.
 
 6. **Publish** the draft. Only a published, non-prerelease release is served by
    `https://github.com/furkanmeclis/pigeonhole/releases/latest/download/latest.json`, so
-   publishing is what ships the update to existing installs.
+   publishing is what ships the update to existing installs: installed apps see it at their
+   next check (at start and every 6 hours) and offer it on their Updates page.
+
+7. **The website follows by itself.** Publishing the release runs the *Pages* workflow, which
+   rebuilds the site with the new version's download links and changelog. Check
+   <https://furkanmeclis.github.io/pigeonhole/> once it is green.
 
 If the workflow fails after the draft was created, delete the draft and the tag, fix the problem
 through a pull request and tag again. Never publish a draft from a failed run.
