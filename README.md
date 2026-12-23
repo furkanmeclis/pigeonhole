@@ -139,8 +139,11 @@ flowchart LR
 
 ## Install
 
-1. Download the latest `Pigeonhole_<version>_universal.dmg` from
-   [Releases](https://github.com/furkanmeclis/pigeonhole/releases/latest).
+1. Download the disk image for your Mac from
+   [Releases](https://github.com/furkanmeclis/pigeonhole/releases/latest):
+   `Pigeonhole_<version>_aarch64.dmg` for Apple Silicon (M1 and later) or
+   `Pigeonhole_<version>_x64.dmg` for Intel. Not sure? *Apple menu → About This Mac* shows
+   "Chip: Apple M…" on Apple Silicon and "Processor: Intel" on Intel.
 2. Open the DMG and drag Pigeonhole into Applications. Release builds are signed with a Developer
    ID certificate and notarized by Apple.
 3. Start Pigeonhole. It lives in the menu bar (no Dock icon). Updates are delivered through the

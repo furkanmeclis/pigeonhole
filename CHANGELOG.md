@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First public release, planned as v0.0.1. No version is tagged until the maintainer decides.
 
+### Highlights
+
+- Connect AI agents to your WhatsApp, limited to the contacts and groups you allow per project.
+- Voice and video messages transcribed on your own machine.
+- Privacy masking of IBANs, ID and card numbers, and keyword alerts.
+- Quiet hours, time-limited agent access and a daily activity report.
+- One-click connect for Claude, Codex, Cursor and OpenCode.
+- Runs on macOS (Apple Silicon and Intel) and Windows 10/11.
+
 ### Added
 
 - macOS menu-bar app (Tauri 2) with a Go sidecar (`pigeonholed`) built on whatsmeow.
@@ -35,7 +44,7 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   event.
 - Retention: messages and media 30 days, audit log 90 days (adjustable).
 - Local control API with a per-launch token and `Host`/`Origin` checks.
-- Signed and notarized universal DMG builds and signed in-app updates, built by GitHub Actions.
+- Signed and notarized DMGs for Apple Silicon and Intel, and signed in-app updates, built by GitHub Actions.
 - Extension system for features that need tools or models on the Mac, off by default, turned on
   from the new Extensions page. With every extension off, tools and events are unchanged.
 - Voice and video transcription extension: local transcription with whisper.cpp and ffmpeg
