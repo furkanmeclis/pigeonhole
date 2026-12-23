@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_history` says when nothing older of a chat is stored (`no_older_stored`) and points to
   `fetch_history` when that may bring more.
 - `open_monitor` returns a `cursor` too.
+- `pigeonholed watch --project <id>` prints new events as JSON lines, so an agent that can run
+  commands is woken by a message instead of repeating `wait_for_messages`.
 
 ### Changed
 

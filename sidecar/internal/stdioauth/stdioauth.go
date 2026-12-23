@@ -38,6 +38,8 @@ import (
 var (
 	ErrDenied  = errors.New("the connection was denied in Pigeonhole")
 	ErrExpired = errors.New("the connection request expired; start the client again")
+	// ErrRefused: the stored connection is missing or no longer valid (e.g. revoked).
+	ErrRefused = errors.New("Pigeonhole no longer accepts this connection")
 )
 
 // refreshBefore is how long before expiry an access token is replaced.
@@ -65,6 +67,8 @@ type Config struct {
 	Poll time.Duration
 	// Clock defaults to time.Now.
 	Clock func() time.Time
+	// NoPrompt makes Start fail with ErrRefused instead of asking the owner for approval.
+	NoPrompt bool
 }
 
 // stored is the Keychain secret of one client.
@@ -130,6 +134,9 @@ func Start(ctx context.Context, c Config) (*Source, error) {
 		}
 	case !errors.Is(err, keychain.ErrNotFound):
 		return nil, fmt.Errorf("keychain: %w", err)
+	}
+	if c.NoPrompt {
+		return nil, ErrRefused
 	}
 	if err := s.deviceFlow(ctx); err != nil {
 		return nil, err
@@ -199,6 +206,8 @@ func (s *Source) dropIfStored(failed string) {
 
 // tokenError is an OAuth error answer from the token endpoint (the grant is invalid).
 type tokenError struct{ code, desc string }
+
+func (e *tokenError) Is(target error) bool { return target == ErrRefused }
 
 func (e *tokenError) Error() string {
 	if e.desc != "" {
