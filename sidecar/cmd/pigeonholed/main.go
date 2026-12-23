@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/keychain"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/paths"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/stdioauth"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/watch"
 )
 
@@ -100,10 +102,31 @@ func serve(ctx context.Context, args []string) int {
 			fmt.Fprintln(os.Stderr, "Pigeonhole is already running")
 			return 3
 		}
+		var newer *store.NewerDataError
+		if errors.As(err, &newer) {
+			log.Error().Err(err).Msg("serve refused")
+			writeNewerData(os.Stdout, newer)
+			return exitNewerData
+		}
 		log.Error().Err(err).Msg("serve failed")
 		return 1
 	}
 	return 0
+}
+
+// exitNewerData is the exit code of `serve` when a newer version upgraded the data. Restarting
+// does not help: the desktop shell stops trying and tells the owner to update.
+const exitNewerData = 4
+
+// writeNewerData prints the line that takes the place of the ready line, for the shell:
+// {"ready":false,"error":"newer_data","app_version":"0.0.9"}.
+func writeNewerData(w io.Writer, e *store.NewerDataError) {
+	b, _ := json.Marshal(struct {
+		Ready      bool   `json:"ready"`
+		Error      string `json:"error"`
+		AppVersion string `json:"app_version"`
+	}{false, "newer_data", e.AppVersion})
+	fmt.Fprintf(w, "%s\n", b)
 }
 
 func mcpStdio(ctx context.Context, args []string) int {

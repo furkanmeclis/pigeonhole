@@ -216,6 +216,9 @@ and Dependabot security updates.
    same pull request. Without them the Turkish changelog page shows the English notes for that
    version.
 
+   Check `release/required-update.json` too: it is `null` unless older installs must update. See
+   [Requiring an update](#requiring-an-update).
+
 3. **Open a pull request**, let CI pass and merge it:
 
    ```sh
@@ -252,6 +255,49 @@ and Dependabot security updates.
 
 If the workflow fails after the draft was created, delete the draft and the tag, fix the problem
 through a pull request and tag again. Never publish a draft from a failed run.
+
+## Requiring an update
+
+Ordinary releases are offered, never forced. When older versions must not go on (a security
+problem, a WhatsApp change, data at risk), set the oldest version that may still run and the reason
+the owner sees, in English and Turkish, in `release/required-update.json`:
+
+```json
+{
+  "minimum_version": "0.0.9",
+  "reason": {
+    "en": "Versions before 0.0.9 can lose messages after a change in WhatsApp.",
+    "tr": "0.0.9 öncesi sürümler WhatsApp'taki bir değişiklikten sonra mesaj kaçırabiliyor."
+  }
+}
+```
+
+- Put it in the pull request of the release. `scripts/update-policy.sh` checks it and the workflow
+  copies it into `latest.json`; preview it with `bash scripts/update-policy.sh X.Y.Z`.
+- **Leave it in place for later releases.** It is a minimum, not a flag on one release: if 0.0.10
+  drops it, somebody still on 0.0.2 is no longer required to update.
+- Installs below the minimum see it at their next check (at start and every 6 hours). They stop
+  the background service, so agents are disconnected, and show only the reason, the update and a
+  link to the releases page. They remember it, also offline, until they are updated or a check
+  finds a release without it.
+- To take it back, publish a release with `"minimum_version": null`, or edit the `latest.json`
+  asset of the current release and remove `required`.
+- 0.0.1 does not know about it and cannot be required to update.
+
+### Releases that cannot be undone
+
+A new migration in `sidecar/internal/store/migrations/` makes a release one-way: older versions
+refuse to open the upgraded database. This needs no setting. `latest.json` carries the database
+version (`schema_version`), and the Updates page warns before installing. If somebody installs an
+older version anyway, it shows which version last used the data and offers the update. An upgrade
+of the WhatsApp session database (`wa.db`, by a newer whatsmeow) is caught the same way, but there is
+no warning before the update: mention it in the highlights.
+
+0.0.1 has neither: on newer data it stays on "Starting Pigeonhole…".
+
+To really go back, quit Pigeonhole, install the old version and replace `app.db` in the data folder
+with the copy from `backups/` made before the update (delete `app.db-wal` and `app.db-shm`). Everything
+stored since then is lost.
 
 ## Test builds
 

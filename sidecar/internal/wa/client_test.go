@@ -2,6 +2,7 @@ package wa
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -139,5 +140,39 @@ func TestRequestHistory_NotConnected(t *testing.T) {
 	c.historyFilled(context.Background(), &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum()}, map[string]int{"x": 1})
 	if !called {
 		t.Fatal("ON_DEMAND not reported")
+	}
+}
+
+// A session database upgraded by a newer whatsmeow is reported like a newer app.db, with the
+// version that last used the data.
+func TestOpen_NewerSessionStore(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := store.Open(ctx, filepath.Join(dir, "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SaveAppVersion(ctx, "0.0.9"); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "wa.db")
+	c, err := Open(ctx, p, db, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	raw, err := sql.Open("sqlite", store.FileURI(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`UPDATE whatsmeow_version SET version=9999, compat=9999`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	_, err = Open(ctx, p, db, zerolog.Nop())
+	var newer *store.NewerDataError
+	if !errors.As(err, &newer) || newer.AppVersion != "0.0.9" {
+		t.Fatalf("got %v", err)
 	}
 }

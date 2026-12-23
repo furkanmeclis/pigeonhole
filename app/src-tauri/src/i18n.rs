@@ -40,6 +40,10 @@ impl Lang {
 pub struct Strings {
     pub already_running: &'static str,
     pub starting: &'static str,
+    /// Tooltip while a required update waits.
+    pub update_required: &'static str,
+    /// Tooltip while the data belongs to a newer version.
+    pub newer_data: &'static str,
     pub whatsapp: &'static str,
     pub connected: &'static str,
     pub connecting: &'static str,
@@ -70,6 +74,8 @@ pub struct Strings {
 pub static EN: Strings = Strings {
     already_running: "Pigeonhole is already running",
     starting: "Starting service…",
+    update_required: "Update required",
+    newer_data: "A newer version is needed",
     whatsapp: "WhatsApp",
     connected: "Connected",
     connecting: "Connecting…",
@@ -92,6 +98,8 @@ pub static EN: Strings = Strings {
 pub static TR: Strings = Strings {
     already_running: "Pigeonhole zaten çalışıyor",
     starting: "Servis başlatılıyor…",
+    update_required: "Güncelleme zorunlu",
+    newer_data: "Daha yeni bir sürüm gerekli",
     whatsapp: "WhatsApp",
     connected: "Bağlı",
     connecting: "Bağlanıyor…",
@@ -134,6 +142,8 @@ mod tests {
             for v in [
                 s.already_running,
                 s.starting,
+                s.update_required,
+                s.newer_data,
                 s.whatsapp,
                 s.connected,
                 s.connecting,

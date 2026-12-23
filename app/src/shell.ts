@@ -1,5 +1,5 @@
 // Commands the Rust shell offers the menu-bar popover (capabilities/tray.json) and, for
-// notification_permission and autostart_*, the main window (capabilities/default.json).
+// notification_permission, autostart_* and quit_app, the main window (capabilities/default.json).
 
 import { invoke } from "@tauri-apps/api/core";
 
@@ -10,6 +10,8 @@ export interface ShellState {
   ready: boolean;
   /** Another Pigeonhole instance holds the data directory. */
   already_running: boolean;
+  /** The app is locked until it is updated; the main window says why. */
+  locked: "update_required" | "newer_data" | null;
 }
 
 /** System notification permission, as the Rust shell reports it (notify.rs). */

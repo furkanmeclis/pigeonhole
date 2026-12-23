@@ -892,6 +892,23 @@
     "errorTitle": "Güncellemeler denetlenemedi",
     "errorBody": "İnternet bağlantınızı kontrol edip yeniden deneyin. Sorun sürerse yeni sürümü GitHub'dan indirebilirsiniz.",
     "trayReady": "{{version}} sürümü hazır",
-    "trayView": "Görüntüle"
+    "trayView": "Görüntüle",
+    "oneWayTitle": "Bu güncellemeden sonra {{current}} sürümüne dönemezsiniz",
+    "oneWayBody": "Bu sürüm verilerinizin saklanma biçimini değiştirir; {{current}} sürümü sonrasında verileri açamaz. Değişiklikten önce yedek alınır.",
+    "oneWayConfirm": "Sonrasında {{current}} sürümüne dönemezsiniz."
+  },
+  "lock": {
+    "requiredTitle": "Güncelleme zorunlu",
+    "requiredBody": "Pigeonhole, {{version}} veya daha yeni bir sürüme güncellenene kadar kullanılamaz. O zamana kadar agent'ların bağlantısı kesiktir.",
+    "reason": "Sebebi",
+    "newerTitle": "Verileriniz daha yeni bir Pigeonhole istiyor",
+    "newerBody": "Daha yeni bir Pigeonhole sürümü verilerinizin saklanma biçimini değiştirmiş; {{current}} sürümü bu verileri açamıyor. Hiçbir şey silinmedi: devam etmek için yeni sürümü kurun.",
+    "lastUsed": "Son kullanan sürüm",
+    "update": "{{version}} sürümüne güncelle",
+    "download": "GitHub'dan indir",
+    "hint": "WhatsApp bağlantınız, projeleriniz ve ayarlarınız olduğu gibi kalır.",
+    "errorTitle": "Güncelleme yapılamadı",
+    "errorBody": "İnternet bağlantınızı kontrol edip yeniden deneyin ya da yeni sürümü GitHub'dan indirip bunun üzerine kurun.",
+    "trayBody": "Pigeonhole güncellenene kadar agent'ların bağlantısı kesiktir."
   }
 }

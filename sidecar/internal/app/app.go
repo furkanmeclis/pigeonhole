@@ -247,6 +247,10 @@ func Run(parent context.Context, cfg Config) (err error) {
 		return fmt.Errorf("wa.db: %w", err)
 	}
 	defer client.Close()
+	// Both databases are open, so this build is the newest that used them.
+	if err := db.SaveAppVersion(ctx, cfg.Version); err != nil {
+		log.Warn().Err(err).Msg("app version not recorded")
+	}
 
 	g := gate.New(db.MembershipIndex, client.Resolver())
 	if err := g.Reload(ctx); err != nil {

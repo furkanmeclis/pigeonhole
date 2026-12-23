@@ -155,6 +155,10 @@ Pigeonhole checks for a new version at start and every 6 hours. When one is out,
 panel says so and the **Updates** page in the sidebar shows what's new; it installs only when you
 approve it, checks the update's signature first and restarts itself.
 
+A release can also be **required**, for example for a security problem. Pigeonhole then stops, tells you
+why and disconnects agents until the update is installed. Some updates change the database: the
+Updates page says so first, because you cannot go back to the older version afterwards.
+
 Requires macOS 13 or later, Apple silicon or Intel.
 
 ### Windows

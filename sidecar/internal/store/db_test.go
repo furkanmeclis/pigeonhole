@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -137,10 +139,47 @@ func TestOpen_DowngradeRejected(t *testing.T) {
 	if _, err := db.W.Exec(`UPDATE schema_version SET version=99`); err != nil {
 		t.Fatal(err)
 	}
+	reject := func(wantVersion string) {
+		t.Helper()
+		d, err := Open(context.Background(), p)
+		if err == nil {
+			d.Close()
+			t.Fatal("Open must reject schema newer than binary")
+		}
+		var newer *NewerDataError
+		if !errors.As(err, &newer) || newer.AppVersion != wantVersion {
+			t.Fatalf("want NewerDataError with version %q, got %v", wantVersion, err)
+		}
+	}
 	db.Close()
-	if d, err := Open(context.Background(), p); err == nil {
-		d.Close()
-		t.Fatal("Open must reject schema newer than binary")
+	reject("") // data from a version that did not record itself
+
+	raw, err := sql.Open("sqlite", dsn(p, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO settings(key,value) VALUES ('app_version','0.0.9')`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	reject("0.0.9")
+	if es, _ := os.ReadDir(filepath.Join(filepath.Dir(p), "backups")); len(es) != 0 {
+		t.Fatal("a rejected database must not be touched or backed up")
+	}
+}
+
+func TestSaveAppVersion(t *testing.T) {
+	db, _ := openTemp(t)
+	for _, v := range []string{"v0.0.2", "0.0.9"} {
+		if err := db.SaveAppVersion(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, ok, err := db.GetSetting(ctx, AppVersionKey); v != "0.0.9" || !ok || err != nil {
+		t.Fatalf("%q %v %v", v, ok, err)
+	}
+	if e := db.NewerData(ctx, "x"); e.AppVersion != "0.0.9" {
+		t.Fatalf("%+v", e)
 	}
 }
 

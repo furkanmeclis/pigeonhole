@@ -63,7 +63,7 @@ export default function TrayPanel() {
   const checkShell = useCallback(async () => {
     try {
       const s = await shell.state();
-      setShellState((prev) => (prev && prev.ready === s.ready && prev.already_running === s.already_running ? prev : s));
+      setShellState((prev) => (prev && prev.ready === s.ready && prev.already_running === s.already_running && prev.locked === s.locked ? prev : s));
     } catch {
       // not allowed or not yet registered: keep waiting
     }
@@ -97,7 +97,15 @@ export default function TrayPanel() {
           <Header status={null} />
           <div className="tray-body">
             <VStack gap={3} hAlign="center" vAlign="center" height="100%">
-              {shellState?.already_running ? (
+              {shellState?.locked ? (
+                <Banner
+                  status="warning"
+                  title={shellState.locked === "update_required" ? t("lock.requiredTitle") : t("lock.newerTitle")}
+                  description={t("lock.trayBody")}
+                  collapsible={false}
+                  endContent={<Button size="sm" label={t("updates.trayView")} clickAction={() => shell.openMain()} />}
+                />
+              ) : shellState?.already_running ? (
                 <Banner
                   status="error"
                   title={t("tray.alreadyRunning")}

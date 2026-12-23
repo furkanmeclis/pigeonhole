@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/util/dbutil"
 	"go.mau.fi/whatsmeow"
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -119,6 +120,9 @@ func Open(ctx context.Context, dbPath string, db *store.DB, log zerolog.Logger) 
 
 	dsn := store.FileURI(dbPath) + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 	container, err := sqlstore.New(ctx, "sqlite", dsn, redactLogger(waLog.Zerolog(log.With().Str("mod", "wa-store").Logger())))
+	if errors.Is(err, dbutil.ErrUnsupportedDatabaseVersion) {
+		return nil, db.NewerData(ctx, "wa.db: "+err.Error())
+	}
 	if err != nil {
 		return nil, fmt.Errorf("wa store: %w", err)
 	}

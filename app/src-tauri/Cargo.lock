@@ -3043,6 +3043,7 @@ dependencies = [
  "objc2-user-notifications",
  "reqwest",
  "rustls",
+ "semver",
  "serde",
  "serde_json",
  "sys-locale",

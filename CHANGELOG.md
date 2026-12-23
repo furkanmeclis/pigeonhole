@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Required updates: a release can set the oldest version that may still run, with a reason. Older
+  installs stop, disconnect agents and show the reason and the update until it is installed.
+- The Updates page and the install dialog say when an update changes the database, so that you cannot go
+  back to the installed version.
+- An older version started on data from a newer one says so and offers the update. It used to stay on
+  "Starting Pigeonhole…".
 - `get_history` says when nothing older of a chat is stored (`no_older_stored`) and points to
   `fetch_history` when that may bring more.
 - `open_monitor` returns a `cursor` too.
@@ -17,11 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The first update check runs right at start, and a failed check is repeated after 5 minutes.
 - Messages brought in by `fetch_history` are no longer delivered to monitors one by one. Monitors get
   `history_filled`; read the messages with `get_history`.
 
 ### Fixed
 
+- Windows: installing an update from inside the app stopped after the download.
 - The monitor `cursor` never moves back: after an edit of an old message, a resumed monitor no longer
   delivers the messages after it a second time.
 - The `cursor` is never empty, also before the first event.
