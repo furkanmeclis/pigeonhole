@@ -62,3 +62,32 @@ func TestMCP_ProjectsEditedMidSession(t *testing.T) {
 		t.Fatal("monitor opened on a lost project")
 	}
 }
+
+// A pending wait re-checks the grant between short slices. A monitor closed between two of them
+// must be reported like one closed during a slice, not as expired (which suggests reopening it).
+func TestMCP_ProjectRemovedBetweenWaitSlices(t *testing.T) {
+	e := newEnv(t)
+	e.srvInt.d.RevokePoll = time.Microsecond // almost all the time is spent between slices
+	cs := e.session(e.tokA, true)
+	for range 10 {
+		if _, err := e.db.SetAgentProjects(context.Background(), e.agentA.ID, []string{e.p1.ID}); err != nil {
+			t.Fatal(err)
+		}
+		o := e.open(cs, map[string]any{"project_id": e.p1.ID})
+		done := make(chan *mcp.CallToolResult, 1)
+		go func() {
+			r, _ := e.callErr(cs, "wait_for_messages", map[string]any{"monitor_id": o.MonitorID, "timeout_s": 10})
+			done <- r
+		}()
+		time.Sleep(30 * time.Millisecond)
+		if _, err := e.db.SetAgentProjects(context.Background(), e.agentA.ID, []string{e.p2.ID}); err != nil {
+			t.Fatal(err)
+		}
+		e.hub.CloseAgentExcept(e.agentA.ID, []string{e.p2.ID})
+		r := <-done
+		if r == nil {
+			t.Fatal("transport error")
+		}
+		wantErr(t, r, "Do not reopen it.")
+	}
+}

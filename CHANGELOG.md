@@ -7,8 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `get_history` says when nothing older of a chat is stored (`no_older_stored`) and points to
+  `fetch_history` when that may bring more.
+- `open_monitor` returns a `cursor` too.
+
+### Changed
+
+- Messages brought in by `fetch_history` are no longer delivered to monitors one by one. Monitors get
+  `history_filled`; read the messages with `get_history`.
+
 ### Fixed
 
+- The monitor `cursor` never moves back: after an edit of an old message, a resumed monitor no longer
+  delivers the messages after it a second time.
+- The `cursor` is never empty, also before the first event.
+- Old messages from `fetch_history` are not replayed as new and no longer push new messages out of a
+  replay.
+- History syncs are delivered oldest first.
+- A waiting agent whose project was taken away is always told so; at times it was told that the monitor
+  had expired and to open it again.
 - macOS: with *Open at login* on, the system notice and Login Items & Extensions show Pigeonhole with
   its icon instead of the developer's name. An entry made by 0.0.1 is replaced at the first start.
 

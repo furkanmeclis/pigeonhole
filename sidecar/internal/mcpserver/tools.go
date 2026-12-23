@@ -41,6 +41,10 @@ const (
 	maxDays        = 30
 )
 
+// cursorStart is the cursor of a monitor on a project without stored messages: as since it
+// replays everything stored after that.
+const cursorStart = "start"
+
 // Error messages shown to agents. They never contain message content.
 const (
 	msgNotPermitted   = "not permitted"
@@ -50,6 +54,7 @@ const (
 	msgNotInChat      = "message_not_in_chat: message_id is not in that chat"
 	msgReplyOtherChat = "reply_to must be in the same chat"
 	msgAmbiguousID    = "message_id_ambiguous: this message_id exists in more than one of your chats; pass chat as well"
+	msgHistoryHint    = "Pigeonhole has no older messages of this chat stored. The chat may have some: fetch_history asks the phone for them."
 	msgUnknownSince   = "unknown_since: since must be a message id from this project or an RFC 3339 time"
 	msgKillSwitch     = "Sending is paused by the owner (kill switch). Do not retry; it stays paused until the owner turns the kill switch off."
 	msgAccessPaused   = "Agent access is paused by the owner. Do not retry; it stays paused until the owner turns the kill switch off."
@@ -382,7 +387,7 @@ type listProjectsOut struct {
 
 type openMonitorIn struct {
 	ProjectID  string `json:"project_id" jsonschema:"project id from list_projects"`
-	Since      string `json:"since,omitempty" jsonschema:"optional: replay stored messages after this point first: a message id you saw (e.g. the cursor of your last wait_for_messages) or an RFC 3339 time"`
+	Since      string `json:"since,omitempty" jsonschema:"optional: replay stored messages after this point first: a message id you saw (e.g. your last cursor) or an RFC 3339 time"`
 	IncludeOwn *bool  `json:"include_own,omitempty" jsonschema:"optional: deliver messages sent from this account (from_me: true); default true"`
 	AlertsOnly bool   `json:"alerts_only,omitempty" jsonschema:"optional: deliver only messages that match one of the owner's keywords (alert.keywords), plus history_filled/history_fill_failed events; default false"`
 }
@@ -395,6 +400,8 @@ type monitorOut struct {
 	// retention period); fetch them with get_history before OldestReplayedID.
 	Truncated        bool   `json:"truncated"`
 	OldestReplayedID string `json:"oldest_replayed_id,omitempty"`
+	// Cursor is where to resume if the monitor closes before a wait delivered anything.
+	Cursor string `json:"cursor"`
 }
 
 type waitIn struct {
@@ -405,8 +412,8 @@ type waitIn struct {
 type eventsOut struct {
 	Events  []model.Event `json:"events"`
 	Dropped int           `json:"dropped"`
-	// Cursor is the id of the last event this monitor delivered; pass it as open_monitor
-	// since to resume after the monitor expired.
+	// Cursor is where to resume: pass it as open_monitor since after the monitor expired. It
+	// is never empty and never moves back.
 	Cursor string `json:"cursor"`
 }
 
@@ -432,6 +439,11 @@ type historyOut struct {
 	// More (since/days only): older messages in the range were left out; call again with
 	// before = the timestamp of the first event.
 	More bool `json:"more,omitempty"`
+	// NoOlderStored: Pigeonhole stores nothing of this chat before Events. The chat itself may
+	// go back further.
+	NoOlderStored bool `json:"no_older_stored,omitempty"`
+	// Hint says how to ask for older messages; only with NoOlderStored, when a fetch can help.
+	Hint string `json:"hint,omitempty"`
 }
 
 type fetchHistoryIn struct {
@@ -520,15 +532,15 @@ func (s *Server) registerTools(ms *mcp.Server) {
 		`{"client":"claude-code","purpose":"answer customer questions in the Acme project"}`, ro), tool(s, "hello", s.hello))
 	mcp.AddTool(ms, add("list_projects", "List your projects and their member chats. Use a member's chat value as is wherever a tool takes chat.",
 		`{}`, ro), tool(s, "list_projects", s.listProjects))
-	mcp.AddTool(ms, add("open_monitor", "Open a monitor on a project; then loop wait_for_messages. alerts_only=true delivers only messages matching the owner's keywords (keyword alerts extension) and history events. since replays stored messages first: those stored after a message id (e.g. your last cursor) or with a timestamp after an RFC 3339 time, capped at 400 (truncated: fill the gap with get_history). Replay covers new messages and reactions only; edits and deletions of messages from before since are not replayed (a replayed message shows its current text). An edit or deletion id used as since resolves to the edited message's own row. include_own=false hides messages sent from this account.",
+	mcp.AddTool(ms, add("open_monitor", "Open a monitor on a project; then loop wait_for_messages. alerts_only=true delivers only messages matching the owner's keywords (keyword alerts extension) and history events. since replays stored messages first: those stored after a message id (e.g. your last cursor) or with a timestamp after an RFC 3339 time, capped at 400 (truncated: fill the gap with get_history). Replay covers new messages and reactions only; edits and deletions of messages from before since are not replayed (a replayed message shows its current text), nor, after an id, are older messages fetched with fetch_history. An edit or deletion id used as since resolves to the edited message's own row. include_own=false hides messages sent from this account. Returns cursor, the point to resume from.",
 		`{"project_id":"prj_…","since":"3EB0…","include_own":false}`, nil), tool(s, "open_monitor", s.openMonitor))
-	mcp.AddTool(ms, add("wait_for_messages", "Long-poll a monitor for new events (default 25 s, max 55 s). Returns cursor, the last delivered event id. Monitors idle for 10 minutes are closed: reopen with open_monitor since=<cursor>.",
+	mcp.AddTool(ms, add("wait_for_messages", "Long-poll a monitor for new events (default 25 s, max 55 s). Returns cursor, the point to resume from; it is set even when no event came, and never moves back. Treat it as opaque. Monitors idle for 10 minutes are closed: reopen with open_monitor since=<cursor>.",
 		`{"monitor_id":"mon_…","timeout_s":25}`, ro), tool(s, "wait_for_messages", s.waitForMessages))
 	mcp.AddTool(ms, add("close_monitor", "Close a monitor.",
 		`{"monitor_id":"mon_…"}`, nil), tool(s, "close_monitor", s.closeMonitor))
-	mcp.AddTool(ms, add("get_history", "Stored message history of a chat in one of your projects, oldest first: the newest limit messages before before, optionally only those since an RFC 3339 time or of the last days (1-30). With since/days, more=true means older messages in the range were left out: call again with before = the first event's timestamp.",
+	mcp.AddTool(ms, add("get_history", "Stored message history of a chat in one of your projects, oldest first: the newest limit messages before before, optionally only those since an RFC 3339 time or of the last days (1-30). With since/days, more=true means older messages in the range were left out: call again with before = the first event's timestamp. no_older_stored=true means Pigeonhole stores nothing older of this chat; hint then says if fetch_history can ask the phone for more.",
 		`{"project_id":"prj_…","chat":"+905321234567","days":7,"limit":100}`, ro), tool(s, "get_history", s.getHistory))
-	mcp.AddTool(ms, add("fetch_history", "Ask the linked phone for older messages of a chat that Pigeonhole has not stored (e.g. from before the chat was added). Returns at once with status requested; the messages are stored as they arrive and your monitors get a history_filled event (history.count) or history_fill_failed (history.reason: no_response, not_connected, send_failed) within about a minute. Then read them with get_history days=N. status already_stored: stored messages already reach that far back. The phone must be online; it decides how much it sends. Max 3 per hour; one request per chat at a time.",
+	mcp.AddTool(ms, add("fetch_history", "Ask the linked phone for older messages of a chat that Pigeonhole has not stored (e.g. from before the chat was added). Returns at once with status requested; the messages are stored as they arrive, not delivered one by one, and your monitors get a history_filled event (history.count) or history_fill_failed (history.reason: no_response, not_connected, send_failed) within about a minute. Then read them with get_history days=N. status already_stored: stored messages already reach that far back. The phone must be online; it decides how much it sends. Max 3 per hour; one request per chat at a time.",
 		`{"chat":"+905321234567","days":7}`, nil), tool(s, "fetch_history", s.fetchHistory))
 	mcp.AddTool(ms, add("get_media", "Download a message's media. Images up to 5 MB are returned inline; otherwise a local file path with metadata. keyframe returns a still image of a transcribed video instead.",
 		`{"message_id":"3EB0…"}`, ro), tool(s, "get_media", s.getMedia))
@@ -649,15 +661,18 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 	}
 	includeOwn := in.IncludeOwn == nil || *in.IncludeOwn
 	since := strings.TrimSpace(in.Since)
-	var chats []string
 	var afterTS time.Time
 	afterRow := int64(-1) // -1: time cursor
 	out := monitorOut{}
-	if since != "" {
-		chats, err = s.projectChats(c.ctx, pid)
-		if err != nil {
-			return nil, monitorOut{}, err
-		}
+	chats, err := s.projectChats(c.ctx, pid)
+	if err != nil {
+		return nil, monitorOut{}, err
+	}
+	switch since {
+	case "":
+	case cursorStart:
+		afterRow = 0
+	default:
 		if t, perr := time.Parse(time.RFC3339Nano, since); perr == nil {
 			afterTS = t
 			if t.Before(s.d.Clock().Add(-s.d.Store.MessageRetention(c.ctx))) {
@@ -677,6 +692,13 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 				return nil, monitorOut{}, err
 			}
 		}
+	}
+	now := monitor.Position{}
+	if now.ID, now.Row, err = s.d.Store.LatestStored(c.ctx, chats); err != nil {
+		return nil, monitorOut{}, err
+	}
+	if now.ID == "" {
+		now.ID = cursorStart
 	}
 	id := s.d.Hub.OpenWith(c.agent.ID, pid, monitor.Options{ExcludeOwn: !includeOwn, AlertsOnly: in.AlertsOnly})
 	out.MonitorID = id
@@ -720,6 +742,12 @@ func (s *Server) openMonitor(c *call, in openMonitorIn) (*mcp.CallToolResult, mo
 		c.note("replayed=%d", out.Replayed)
 		c.note("truncated=%t", out.Truncated)
 	}
+	if out.Replayed > 0 {
+		s.d.Hub.StartCursor(id, since, now)
+	} else {
+		s.d.Hub.StartCursor(id, "", now)
+	}
+	out.Cursor = s.d.Hub.Cursor(id)
 	return nil, out, nil
 }
 
@@ -839,6 +867,10 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 		b, err := s.d.Hub.Wait(c.ctx, c.agent.ID, info.ID, min(remaining, s.d.RevokePoll))
 		switch {
 		case errors.Is(err, monitor.ErrNotFound):
+			// Closed between two slices: report revocation if that is why.
+			if gerr := s.monitorStillGranted(c, info); gerr != nil {
+				return nil, eventsOut{}, gerr
+			}
 			return nil, eventsOut{}, denied(msgMonNotFound)
 		case errors.Is(err, monitor.ErrClosed):
 			// Closed concurrently: report revocation if that is why.
@@ -866,12 +898,15 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 					out.Events = append(out.Events, mk.event(ev))
 				}
 			}
-			// history_filled/history_fill_failed events have no id and are not a cursor
-			for i := len(out.Events) - 1; i >= 0; i-- {
-				if out.Events[i].ID != "" {
-					s.d.Hub.SetCursor(info.ID, out.Events[i].ID)
-					break
-				}
+			// By storage position, not the last event: an edit, a deletion or a transcript has
+			// the id of an earlier message, and history_filled has none.
+			var last monitor.Position
+			if last.ID, last.Row, err = s.d.Store.LatestStoredOf(c.ctx, out.Events); err != nil {
+				// The events are already taken from the monitor: hand them over. The cursor
+				// stays behind, so a resume repeats them rather than losing any.
+				s.d.Log.Error().Err(err).Msg("mcp: cursor position")
+			} else {
+				s.d.Hub.Advance(info.ID, last)
 			}
 			out.Cursor = s.d.Hub.Cursor(info.ID)
 			c.note("events=%d", len(out.Events))
@@ -946,6 +981,11 @@ func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, history
 	if evs == nil {
 		evs = []model.Event{}
 	}
+	if !out.More {
+		if err := s.noteStoredEnd(c, chat.String(), since, evs, &out); err != nil {
+			return nil, historyOut{}, err
+		}
+	}
 	mk := s.newMasker(c)
 	for i := range evs {
 		evs[i] = mk.event(evs[i])
@@ -955,6 +995,30 @@ func (s *Server) getHistory(c *call, in historyIn) (*mcp.CallToolResult, history
 	mk.note(c)
 	out.Events = evs
 	return nil, out, nil
+}
+
+// noteStoredEnd sets NoOlderStored when evs reach the start of what is stored for chat, and
+// Hint when fetch_history can ask the phone for more. A range (since) that the stored messages
+// cover completely is not marked.
+func (s *Server) noteStoredEnd(c *call, chat string, since time.Time, evs []model.Event, out *historyOut) error {
+	oldest, ok, err := s.d.Store.OldestMessage(c.ctx, chat)
+	if err != nil {
+		return err
+	}
+	if ok {
+		if !since.IsZero() && !oldest.TS.After(since) {
+			return nil
+		}
+		if len(evs) > 0 && evs[0].ID != oldest.ID {
+			return nil // more is stored before the first event
+		}
+	}
+	out.NoOlderStored = true
+	reach := min(maxDays*24*time.Hour, s.d.Store.MessageRetention(c.ctx))
+	if s.d.History != nil && (!ok || oldest.TS.After(s.d.Clock().Add(-reach))) {
+		out.Hint = msgHistoryHint
+	}
+	return nil
 }
 
 // historySince turns get_history's since or days into a lower time bound (zero = none).
