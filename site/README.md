@@ -1,7 +1,7 @@
 # Pigeonhole website
 
-The Turkish and English site for Pigeonhole: static pages built with [Astro](https://astro.build),
-no trackers, no cookies, no external requests.
+The Turkish and English site for Pigeonhole, at <https://furkanmeclis.github.io/pigeonhole/>: static
+pages built with [Astro](https://astro.build), no trackers, no cookies, no external requests.
 
 ```bash
 pnpm install
@@ -9,14 +9,16 @@ pnpm dev                    # http://localhost:4321
 pnpm build && pnpm check    # writes dist/ and checks it
 ```
 
-`pnpm check` fails when a text or a changelog entry exists in one language only, a page has no
-counterpart in the other language, a link or file is missing, or a video is without its poster.
+`pnpm check` fails when a text exists in one language only, a page has no counterpart in the other
+language, a link leads nowhere or leaves out the path the site is served at, or a video is without
+its poster. It warns when a version has no complete Turkish notes.
 
 ## Where things are
 
 | Path | What it holds |
 | --- | --- |
 | `src/i18n/tr.mjs`, `src/i18n/en.mjs` | Every text on the site. Both files have the same shape. |
+| `src/data/site.mjs` | The address the site is served at. Links to pages and to files in `public/` start from it. |
 | `src/data/release.mjs` | The version the site offers, and the addresses of its installers. |
 | `../CHANGELOG.md`, `src/data/changelog.tr.md` | The changelog page: the repository’s own file and its Turkish. |
 | `src/pages/[lang]/index.astro` | The home page. |
@@ -28,21 +30,34 @@ counterpart in the other language, a link or file is missing, or a video is with
 
 All people, numbers, groups and messages on the site are invented.
 
+## Publishing
+
+[`pages.yml`](../.github/workflows/pages.yml) builds the site and publishes it on GitHub Pages. It runs
+when something in `site/` or `CHANGELOG.md` changes on `main`, when a release is published, and by hand
+(*Actions → Pages → Run workflow*). The repository needs *Settings → Pages → Source: GitHub Actions*.
+
+The workflow passes two values to the build:
+
+| Variable | What it does | When it is not set |
+| --- | --- | --- |
+| `SITE_URL` | The address of the site, as the Pages settings have it. Its path comes before every link and file. | `http://localhost:4321` |
+| `RELEASE_TAG` | The latest published release. The download buttons and the changelog page follow it. | The site says that nothing is released yet. |
+
+To see the site as GitHub Pages serves it, run this and open <http://localhost:4321/pigeonhole/>:
+
+```bash
+SITE_URL=http://localhost:4321/pigeonhole RELEASE_TAG=v0.0.1 pnpm dev
+```
+
+After giving the site its own domain in the Pages settings, run the workflow once: every link is built
+for the address.
+
 ## When a version is released
 
-Once the release is public on GitHub:
+Nothing has to change here. Publishing the release on GitHub updates the download buttons, and the
+changelog page shows the notes of that version from `CHANGELOG.md`. Notes for a version that is not
+released yet stay hidden.
 
-1. Add the Turkish notes of the version to `src/data/changelog.tr.md`, in the order of
-   `CHANGELOG.md`.
-2. Set `RELEASE` in `src/data/release.mjs` to the version.
-
-The download buttons and the changelog page follow `RELEASE`. Until you change it, the site keeps
-offering the previous version and leaves out the notes for the new one.
-
-## Vercel
-
-Import the repository and set **Root Directory** to `site`. `vercel.json` has the rest: the build
-command, the redirect from `/` to the visitor's language and the response headers. The build also
-reads `../CHANGELOG.md`, so the project must keep Vercel's default of including files outside the
-root directory. No environment variable is needed. Canonical and hreflang addresses use the
-project's production domain; set `SITE_URL` to override it.
+The Turkish notes are written by hand in `src/data/changelog.tr.md`, with the sections and entries in the
+order of `CHANGELOG.md`; the best time is before the release. While a version has none, or entries are
+missing, the Turkish page shows its English notes and says so.

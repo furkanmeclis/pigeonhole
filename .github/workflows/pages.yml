@@ -1,0 +1,117 @@
+name: Pages
+
+# Publishes the website (site/) on GitHub Pages: https://furkanmeclis.github.io/pigeonhole/
+#
+# Runs when the site or the changelog changes on main, when a release is published, and by hand.
+# Every run asks GitHub for the latest published release, so the download links and the changelog
+# page follow a new release without a change in the repository.
+#
+# Needs Settings > Pages > Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - CHANGELOG.md
+      - .github/workflows/pages.yml
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time. A running deploy is never cancelled; of the runs that wait, the newest stays.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # A release event runs on its tag, but only main may deploy to the github-pages environment, and
+  # the site to publish is the one on main. So a release only starts a run there.
+  released:
+    name: start a run on main
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  build:
+    name: build
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+
+      # The address of the site. It follows the settings, so a domain of its own needs only a run.
+      - name: Read the address
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      # Empty before the first release; drafts and pre-releases do not count. If GitHub does not
+      # answer, the run stops here and the published site stays as it is.
+      - name: Read the latest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --json tagName,isLatest --jq 'map(select(.isLatest))[0].tagName // ""')"
+          echo "Latest release: ${tag:-none}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and check
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          pnpm build
+          pnpm check
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/dist
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

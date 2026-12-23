@@ -5,7 +5,7 @@
 <p align="center">
   <strong>Many agents, one guarded door.</strong><br>
   Give AI agents access to the WhatsApp chats you choose, and nothing else.<br>
-  <a href="https://pigeonhole-app.vercel.app">pigeonhole-app.vercel.app</a>
+  <a href="https://furkanmeclis.github.io/pigeonhole/">furkanmeclis.github.io/pigeonhole</a>
 </p>
 
 <p align="center">
