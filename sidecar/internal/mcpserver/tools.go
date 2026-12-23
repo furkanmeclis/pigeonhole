@@ -867,6 +867,10 @@ func (s *Server) waitForMessages(c *call, in waitIn) (*mcp.CallToolResult, event
 		b, err := s.d.Hub.Wait(c.ctx, c.agent.ID, info.ID, min(remaining, s.d.RevokePoll))
 		switch {
 		case errors.Is(err, monitor.ErrNotFound):
+			// Closed between two slices: report revocation if that is why.
+			if gerr := s.monitorStillGranted(c, info); gerr != nil {
+				return nil, eventsOut{}, gerr
+			}
 			return nil, eventsOut{}, denied(msgMonNotFound)
 		case errors.Is(err, monitor.ErrClosed):
 			// Closed concurrently: report revocation if that is why.

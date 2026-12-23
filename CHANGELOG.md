@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Old messages from `fetch_history` are not replayed as new and no longer push new messages out of a
   replay.
 - History syncs are delivered oldest first.
+- A waiting agent whose project was taken away is always told so; at times it was told that the monitor
+  had expired and to open it again.
 
 ## [0.0.1] - 2026-12-23
 
