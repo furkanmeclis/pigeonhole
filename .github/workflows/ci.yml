@@ -14,8 +14,84 @@ concurrency:
 
 # Job ids are used as required status checks on main. Do not rename them.
 jobs:
+  # Changes gate: decides which parts of the repo a push or pull request touched, so a
+  # website-only change does not run the macOS and Windows builds. A job skipped by its `if`
+  # still satisfies a required status check.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      site: ${{ steps.diff.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Changed paths
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # No usable base (first push of a branch, or a force-push): run everything.
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "site=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(git diff --name-only "$BASE...$HEAD")"
+          echo "$files"
+          # Code: anything outside site/ and the docs that no build reads.
+          code=false
+          if echo "$files" | grep -Ev '^(site/|docs/|README\.md$|CHANGELOG\.md$|LICENSE$|\.github/ISSUE_TEMPLATE/)' | grep -q .; then
+            code=true
+          fi
+          site=false
+          if echo "$files" | grep -Eq '^(site/|CHANGELOG\.md$|\.github/workflows/ci\.yml$)'; then
+            site=true
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+
+  site:
+    name: site
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Check
+        run: pnpm check
+
   sidecar:
     name: sidecar
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
     defaults:
       run:
@@ -60,6 +136,8 @@ jobs:
 
   app:
     name: app
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -166,6 +244,8 @@ jobs:
   # check yet.
   windows:
     name: windows
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     defaults:
       run:
