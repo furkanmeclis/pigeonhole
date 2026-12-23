@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-23
+
+### Highlights
+
+- Agents that resume a monitor no longer get old messages again or miss new ones.
+- `pigeonholed watch` prints new events as JSON lines, for agents that can run commands.
+- macOS: *Open at login* is listed as Pigeonhole, with its icon, instead of the developer's name.
+- A later release can require an update, and an older version opened on newer data says so.
+- This update changes the database: you cannot go back to 0.0.1 afterwards.
+- Windows: 0.0.1 cannot install this update itself. Download the installer below and run it.
+
 ### Added
 
 - Required updates: a release can set the oldest version that may still run, with a reason. Older
@@ -150,4 +161,5 @@ First public release.
   hours until 09:00 (Europe/Istanbul) … Do not retry before then.").
 - Released under the GNU General Public License v3.0 only (GPL-3.0-only).
 
+[0.0.2]: https://github.com/furkanmeclis/pigeonhole/releases/tag/v0.0.2
 [0.0.1]: https://github.com/furkanmeclis/pigeonhole/releases/tag/v0.0.1

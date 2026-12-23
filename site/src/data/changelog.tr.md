@@ -3,6 +3,52 @@
 `CHANGELOG.md` dosyasının Türkçesi. Sürümler, başlıklar ve maddeler o dosyadaki sırayla yazılır.
 Maddesi eksik kalan bir sürüm Türkçe sayfada İngilizce notlarıyla görünür; `pnpm check` bunu söyler.
 
+## [0.0.2] - 2026-12-23
+
+### Öne çıkanlar
+
+- Bir monitörü sürdüren agent’lar eski mesajları yeniden almaz, yeni mesajları kaçırmaz.
+- `pigeonholed watch` yeni olayları JSON satırları olarak yazar; komut çalıştırabilen agent’lar içindir.
+- macOS: *Oturum açılışında başlat* kaydı geliştiricinin adıyla değil, simgesiyle birlikte Pigeonhole olarak görünür.
+- Sonraki bir sürüm güncellemeyi zorunlu kılabilir; daha yeni verilerle açılan eski sürüm de bunu söyler.
+- Bu güncelleme veritabanını değiştirir: sonrasında 0.0.1’e dönemezsiniz.
+- Windows: 0.0.1 bu güncellemeyi kendisi kuramaz. Aşağıdaki kurulum dosyasını indirip çalıştırın.
+
+### Eklenenler
+
+- Zorunlu güncellemeler: bir sürüm, çalışmasına izin verilen en eski sürümü ve nedenini belirtebilir.
+  Daha eski kurulumlar durur, agent’ların bağlantısını keser ve güncelleme kurulana kadar nedeni ve
+  güncellemeyi gösterir.
+- Güncellemeler sayfası ve kurulum penceresi, bir güncelleme veritabanını değiştiriyorsa yüklü sürüme
+  geri dönülemeyeceğini söyler.
+- Daha yeni bir sürümün verileriyle açılan eski sürüm bunu söyler ve güncellemeyi önerir. Eskiden
+  “Pigeonhole başlatılıyor…” ekranında kalırdı.
+- `get_history`, bir sohbette daha eski mesaj saklanmıyorsa bunu söyler (`no_older_stored`) ve daha
+  fazlası gelebilecekse `fetch_history` aracına yönlendirir.
+- `open_monitor` da bir `cursor` döndürür.
+- `pigeonholed watch --project <id>` yeni olayları JSON satırları olarak yazar. Komut çalıştırabilen
+  bir agent, `wait_for_messages` çağrısını yinelemek yerine mesaj gelince uyanır.
+
+### Değişenler
+
+- İlk güncelleme denetimi hemen açılışta yapılır, başarısız olan denetim 5 dakika sonra yinelenir.
+- `fetch_history` ile gelen mesajlar monitörlere artık tek tek iletilmez. Monitörler `history_filled`
+  alır; mesajları `get_history` ile okuyun.
+
+### Düzeltilenler
+
+- Windows: uygulama içinden güncelleme kurmak, indirmeden sonra duruyordu.
+- Monitörün `cursor` değeri hiç geri gitmez: eski bir mesaj düzenlendiğinde, sürdürülen monitör ondan
+  sonraki mesajları ikinci kez iletmez.
+- `cursor`, ilk olaydan önce bile boş olmaz.
+- `fetch_history` ile gelen eski mesajlar yeni mesaj gibi yeniden iletilmez ve yeni mesajları
+  yeniden iletimin dışına itmez.
+- Geçmiş eşitlemeleri en eskiden başlayarak iletilir.
+- Beklerken projesi elinden alınan agent’a bu her zaman söylenir; bazen monitörün süresinin dolduğu ve
+  yeniden açması gerektiği söyleniyordu.
+- macOS: *Oturum açılışında başlat* açıkken sistem bildirimi ile Giriş Öğeleri ve Uzantılar, geliştiricinin adı
+  yerine simgesiyle Pigeonhole’ü gösterir. 0.0.1’in kaydı ilk açılışta değiştirilir.
+
 ## [0.0.1] - 2026-12-23
 
 Herkese açık ilk sürüm.
