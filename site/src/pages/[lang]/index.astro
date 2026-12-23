@@ -1,0 +1,224 @@
+---
+import Copy from "../../components/Copy.astro";
+import Film from "../../components/Film.astro";
+import Hole from "../../components/Hole.astro";
+import Shot from "../../components/Shot.astro";
+import { NEXT_VERSION, RELEASE, RELEASES_URL, REPO } from "../../data/release.mjs";
+import { ACCENT, AUDIENCES, LANGS, PAGES, T, audiencePath, fill, homePath, rich } from "../../i18n/index.mjs";
+import Page from "../../layouts/Page.astro";
+
+export const getStaticPaths = () => LANGS.map((lang) => ({ params: { lang } }));
+
+const { lang } = Astro.params;
+const t = T[lang];
+const page = PAGES[0];
+const { rack, rules, install } = t;
+const isOpen = (id) => rack.open.includes(id);
+const status = install[RELEASE ? "released" : "pending"];
+const version = RELEASE ?? NEXT_VERSION;
+const build = [
+  `git clone ${REPO}.git`,
+  "cd pigeonhole",
+  "bash scripts/build-sidecar.sh",
+  "cd app",
+  "pnpm install",
+  "pnpm tauri dev",
+].join("\n");
+
+const data = [
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "Pigeonhole",
+    url: new URL(homePath(lang), Astro.site).href,
+    description: t.home.description,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "macOS 13 or later",
+    softwareVersion: version,
+    license: `${REPO}/blob/main/LICENSE`,
+    isAccessibleForFree: true,
+    inLanguage: LANGS,
+  },
+];
+---
+<Page lang={lang} page={page} title={t.home.title} description={t.home.description} image={`/og-${lang}.jpg`} data={data}>
+  <section class="hero">
+    <div class="container hero-head">
+      <h1>{t.home.h1.map((clause) => <><span class="clause">{clause}</span>{" "}</>)}</h1>
+      <div class="hero-side">
+        <p class="lead">{t.home.lead}</p>
+        <div class="actions">
+          <a class="btn" href={`#${t.ids.audiences}`}>{t.home.watch}</a>
+          <a class="btn quiet" href={`#${t.ids.install}`}>{t.home.install}</a>
+        </div>
+      </div>
+    </div>
+    <div class="wall">
+      <div class="container rack-grid" data-rack data-some={rack.status.some} data-none={rack.status.none} data-all={rack.status.all}>
+        <p class="hint" id="rack-hint">{rack.hint}</p>
+        <div class="rack" role="group" aria-label={rack.label} aria-describedby="rack-hint">
+          {rack.chats.map((c) => (
+            <button class="hole" type="button" aria-pressed={String(isOpen(c.id))} data-chat={c.id} data-first={isOpen(c.id) ? "" : undefined}>
+              <span class="cube"><Hole /></span>
+              <span class="plate">{c.name}</span>
+            </button>
+          ))}
+        </div>
+        <div class="seen">
+          <h2 class="seen-head">
+            <svg width="30" height="28" aria-hidden="true"><use href="#robot"></use></svg>
+            {rack.seen}
+          </h2>
+          <ul>
+            {rack.chats.map((c) => (
+              <li data-row={c.id} data-open={isOpen(c.id) ? "" : undefined} data-first={isOpen(c.id) ? "" : undefined}>
+                <span class="yes"><b>{c.name}</b> <span>{c.text}</span></span>
+                <code class="no">not permitted</code>
+              </li>
+            ))}
+          </ul>
+          <p class="seen-foot" role="status">{fill(rack.status.some, { open: rack.open.length, shut: rack.chats.length - rack.open.length })}</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="requests container" id={t.ids.audiences} data-tabs>
+    <h2>{t.requests.h2}</h2>
+    <ul class="tabs" aria-label={t.requests.tabs}>
+      {AUDIENCES.map((id, i) => (
+        <li role="presentation">
+          <a class={`tab accent-${ACCENT[id]}`} href={`#${t.audiences[id].slug}`} id={`tab-${id}`} data-tab={i === 0 ? "on" : ""}>
+            <span class="tab-msg">{t.audiences[id].tab}</span>
+            <span class="tab-who">{t.audiences[id].name}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+    {AUDIENCES.map((id, i) => (
+      <article class="panel" id={t.audiences[id].slug} data-panel={i === 0 ? "on" : ""} aria-labelledby={`tab-${id}`}>
+        <Film id={id} lang={lang}>
+          <h3>{t.audiences[id].name}</h3>
+          <p class="film-lead">{t.audiences[id].lead}</p>
+          <a slot="after" class="more" href={audiencePath(lang, id)}>{t.audiences[id].more}</a>
+        </Film>
+      </article>
+    ))}
+    <p class="aside">{t.requests.note}</p>
+  </section>
+
+  <section class="others container">
+    <div class="others-head">
+      <h2>{t.others.h2}</h2>
+      <p>{t.others.note}</p>
+    </div>
+    <dl class="pairs">
+      {t.others.rows.map(([who, msg, does]) => (
+        <div>
+          <dt class="msg in">{msg}</dt>
+          <dd><b>{who}</b> {does}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+
+  <section class="approval" id={t.ids.approval}>
+    <div class="container approval-grid">
+      <div class="approval-head">
+        <h2>{t.approval.h2}</h2>
+        <p class="lead">{t.approval.lead}</p>
+      </div>
+      <div class="approval-fig">
+        <Shot name="flow-developers-approve" lang={lang} alt={t.approval.alt} />
+        <dl class="notes">
+          {t.approval.notes.map(([q, a]) => (
+            <div><dt>{q}</dt><dd>{a}</dd></div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="rules wall" id={t.ids.rules}>
+    <div class="container rules-grid" data-rules data-results={JSON.stringify(rules.results)}>
+      <h2>{rules.h2}</h2>
+      <div class="switches" role="group" aria-label={rules.label}>
+        {rules.switches.map((s) => (
+          <button class="switch" type="button" role="switch" aria-checked={String(s.on)} data-rule={s.id} aria-describedby={`rule-${s.id}`}>
+            <span class="knob" aria-hidden="true"></span>
+            <span class="switch-name">{s.name}</span>
+            <span class="switch-hint" id={`rule-${s.id}`}>{s.hint}</span>
+          </button>
+        ))}
+      </div>
+      <div class="wire">
+        <div class="wire-step">
+          <h3>{rules.customer}</h3>
+          <p class="msg in">{rules.message} <span class="iban">{rules.iban}</span></p>
+        </div>
+        <div class="wire-step">
+          <h3>{rules.reads}</h3>
+          <p class="msg in" aria-live="polite">{rules.message} <span class="iban" data-iban={rules.iban}><mark>[IBAN]</mark></span></p>
+        </div>
+        <div class="wire-step">
+          <h3>{rules.replies}</h3>
+          <p class="msg out">{rules.answer}</p>
+          <p class="verdict" role="status" data-verdict="sent"><code hidden></code> <span>{rules.results.sent.text}</span></p>
+        </div>
+      </div>
+      <dl class="facts">
+        {rules.facts.map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+    </div>
+  </section>
+
+  <section class="data container" id={t.ids.safety}>
+    <h2>{t.data.h2}</h2>
+    <div class="room stays">
+      <h3>{t.data.stays.h3}</h3>
+      <dl>{t.data.stays.rows.map(([k, v]) => <div><dt>{k}</dt><dd set:html={rich(v)} /></div>)}</dl>
+    </div>
+    <div class="room leaves">
+      <h3>{t.data.leaves.h3}</h3>
+      <p>{t.data.leaves.body}</p>
+    </div>
+    <div class="room dropped">
+      <div>
+        <h3>{t.data.dropped.h3}</h3>
+        <p>{t.data.dropped.body}</p>
+      </div>
+      <Hole />
+    </div>
+  </section>
+
+  <section class="risk">
+    <div class="container risk-grid">
+      <h2>{t.risk.h2}</h2>
+      {t.risk.body.map((p) => <p>{p}</p>)}
+    </div>
+  </section>
+
+  <section class="install" id={t.ids.install}>
+    <div class="container install-grid">
+      <div class="install-head">
+        <h2>{install.h2}</h2>
+        <p class="state">{fill(status.title, { version })}</p>
+        <p>{status.body}</p>
+        <a class="btn" href={RELEASES_URL}>{status.button}</a>
+        <p class="small">{install.windows}</p>
+      </div>
+      <div class="install-build">
+        <h3>{install.build}</h3>
+        <Copy text={build} label={install.copy} done={install.copied} code />
+        <p class="small">{install.needs}</p>
+      </div>
+      <div class="install-apps">
+        <h3 id="apps-title">{install.clients.caption}</h3>
+        <dl class="apps" aria-labelledby="apps-title">
+          {install.clients.rows.map(([app, how]) => <div><dt>{app}</dt><dd set:html={rich(how)} /></div>)}
+        </dl>
+        <p class="small" set:html={rich(install.clients.other)} />
+      </div>
+    </div>
+  </section>
+</Page>

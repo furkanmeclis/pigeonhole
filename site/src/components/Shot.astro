@@ -1,0 +1,18 @@
+---
+// A real screen of the app (video/screens.mjs), in the visitor's theme and the page's language.
+// It is shown at the app's own size, half the pixels of the file.
+const { name, lang, alt, eager = false } = Astro.props;
+const files = import.meta.glob("../assets/screens/*.webp", { eager: true, import: "default" });
+const pick = (theme) => {
+  const file = files[`../assets/screens/${name}.${lang}.${theme}.webp`];
+  if (!file) throw new Error(`missing screen ${name}.${lang}.${theme}: run video/screens.mjs`);
+  return file;
+};
+const size = pick("light");
+---
+<span class="shot" style={`--shot: ${size.width / 2}px`}>
+  {["light", "dark"].map((theme) => {
+    const f = pick(theme);
+    return <img class={`on-${theme}`} src={f.src} width={f.width / 2} height={f.height / 2} alt={alt} loading={eager ? "eager" : "lazy"} decoding="async" />;
+  })}
+</span>

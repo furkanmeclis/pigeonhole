@@ -1,0 +1,62 @@
+---
+import "@fontsource-variable/figtree/wght.css";
+import "../styles/global.css";
+import latin from "@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url";
+import latinExt from "@fontsource-variable/figtree/files/figtree-latin-ext-wght-normal.woff2?url";
+import Defs from "../components/Defs.astro";
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import { LANGS, T } from "../i18n/index.mjs";
+
+const { lang, page, title, description, image, data = [] } = Astro.props;
+const t = T[lang];
+const abs = (p) => new URL(p, Astro.site).href;
+---
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={abs(page.path(lang))} />
+    {LANGS.map((l) => <link rel="alternate" hreflang={l} href={abs(page.path(l))} />)}
+    <link rel="alternate" hreflang="x-default" href={abs(page.id === "home" ? "/" : page.path("en"))} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Pigeonhole" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={abs(page.path(lang))} />
+    <meta property="og:image" content={abs(image)} />
+    <meta property="og:locale" content={t.og} />
+    <meta property="og:locale:alternate" content={T[LANGS.find((l) => l !== lang)].og} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/icon-256.png" type="image/png" sizes="256x256" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href={latin} as="font" type="font/woff2" crossorigin />
+    {lang === "tr" && <link rel="preload" href={latinExt} as="font" type="font/woff2" crossorigin />}
+    <meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151c38" media="(prefers-color-scheme: dark)" />
+    <script is:inline>
+      document.documentElement.classList.add("js");
+      try {
+        const saved = localStorage.getItem("theme");
+        if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+      } catch {}
+    </script>
+    {data.map((d) => <script is:inline type="application/ld+json" set:html={JSON.stringify(d).replace(/</g, "\\u003c")} />)}
+  </head>
+  <body>
+    <a class="skip" href="#main">{t.nav.skip}</a>
+    <Defs />
+    <Header lang={lang} page={page} />
+    <main id="main">
+      <slot />
+    </main>
+    <Footer lang={lang} page={page} />
+    <script>
+      import "../scripts/site.js";
+    </script>
+  </body>
+</html>

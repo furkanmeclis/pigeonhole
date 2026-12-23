@@ -1,0 +1,27 @@
+---
+import { LANGS, T, homePath } from "../i18n/index.mjs";
+const { lang, page } = Astro.props;
+const t = T[lang];
+const home = homePath(lang);
+const other = LANGS.find((l) => l !== lang);
+---
+<header class="top container">
+  <a class="brand" href={home} aria-label={t.nav.home}>
+    <img src="/icon-256.png" width="44" height="44" alt="" />
+    <span>Pigeonhole</span>
+  </a>
+  <nav aria-label={t.nav.label}>
+    <a href={`${home}#${t.ids.audiences}`}>{t.nav.audiences}</a>
+    <a href={`${home}#${t.ids.safety}`}>{t.nav.safety}</a>
+    <a href={`${home}#${t.ids.install}`}>{t.nav.install}</a>
+  </nav>
+  <div class="tools">
+    <a class="lang" href={page.path(other)} hreflang={other} lang={other}>{T[other].self}</a>
+    <button class="theme" type="button" data-theme-toggle aria-pressed="false" aria-label={t.nav.theme} title={t.nav.theme} hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"></circle>
+        <path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"></path>
+      </svg>
+    </button>
+  </div>
+</header>

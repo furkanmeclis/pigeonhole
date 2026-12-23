@@ -1,0 +1,116 @@
+---
+import { SCENARIOS } from "../../../video/scenarios.mjs";
+import Copy from "../../components/Copy.astro";
+import Film from "../../components/Film.astro";
+import Shot from "../../components/Shot.astro";
+import Talk from "../../components/Talk.astro";
+import { ACCENT, AUDIENCES, LANGS, PAGES, T, audiencePath, fill, homePath, rich } from "../../i18n/index.mjs";
+import Page from "../../layouts/Page.astro";
+
+export const getStaticPaths = () =>
+  LANGS.flatMap((lang) => AUDIENCES.map((id) => ({ params: { lang, audience: T[lang].audiences[id].slug }, props: { id } })));
+
+const { lang } = Astro.params;
+const { id } = Astro.props;
+const t = T[lang];
+const a = t.audiences[id];
+const page = PAGES.find((p) => p.id === id);
+const client = SCENARIOS[id].clientName;
+const setup = ["project", "chats", "connect", "approve"];
+const meta = import.meta.glob("../../data/videos/*.json", { eager: true, import: "default" })[`../../data/videos/${id}-${lang}.json`];
+const abs = (p) => new URL(p, Astro.site).href;
+
+const data = [
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoObject",
+    name: fill(t.requests.video, { more: a.more }),
+    description: a.description,
+    thumbnailUrl: abs(`/videos/${id}-${lang}.jpg`),
+    contentUrl: abs(`/videos/${id}-${lang}.mp4`),
+    uploadDate: "2026-12-23T00:00:00Z",
+    duration: `PT${Math.round(meta.duration)}S`,
+    inLanguage: lang,
+  },
+];
+---
+<Page lang={lang} page={page} title={a.title} description={a.description} image={`/videos/${id}-${lang}.jpg`} data={data}>
+  <section class={`hero hero-film accent-${ACCENT[id]}`}>
+    <div class="container hero-head">
+      <h1>{a.h1}</h1>
+      <div class="hero-side">
+        <p class="lead">{a.lead}</p>
+      </div>
+    </div>
+    <div class="wall">
+      <div class="container"><Film id={id} lang={lang} /></div>
+    </div>
+  </section>
+
+  <section class={`flow container accent-${ACCENT[id]}`}>
+    <h2>{t.audience.flow}</h2>
+    <ol class="cells">
+      {setup.map((step, i) => (
+        <li class={`cell cell-${step}`}>
+          <div class="cell-text">
+            <h3><span class="door" aria-hidden="true">{i + 1}</span>{t.steps[i]}</h3>
+            <p set:html={rich(a.steps[i])} />
+          </div>
+          <Shot name={`flow-${id}-${step}`} lang={lang} alt={fill(t.audience.alt[step], { client })} />
+        </li>
+      ))}
+      <li class="cell cell-work">
+        <div class="cell-text">
+          <h3><span class="door" aria-hidden="true">5</span>{t.steps[4]}</h3>
+          <p set:html={rich(a.steps[4])} />
+        </div>
+        <Talk id={id} lang={lang} />
+      </li>
+    </ol>
+  </section>
+
+  <section class="setting">
+    <div class="container setting-grid">
+      <div class="setting-text">
+        <h2>{a.setting.title}</h2>
+        <p>{a.setting.body}</p>
+        <ul class="tips">{a.setting.tips.map((tip) => <li>{tip}</li>)}</ul>
+      </div>
+      <Shot name={a.setting.shot} lang={lang} alt={t.audience.shots[a.setting.shot]} />
+    </div>
+  </section>
+
+  <section class={`prompt container accent-${ACCENT[id]}`}>
+    <h2>{t.audience.prompt}</h2>
+    <Copy text={a.prompt} label={t.audience.copy} done={t.audience.copied} />
+  </section>
+
+  <section class="uses container">
+    <h2>{t.audience.more}</h2>
+    <dl class="pairs">
+      {a.uses.map(([msg, does]) => <div><dt class="msg in">{msg}</dt><dd>{does}</dd></div>)}
+    </dl>
+  </section>
+
+  <section class="limits">
+    <div class="container limits-grid">
+      <h2>{t.audience.limits}</h2>
+      <ul>{a.limits.map((l) => <li>{l}</li>)}</ul>
+    </div>
+  </section>
+
+  <nav class="next container" aria-labelledby="next-title">
+    <h2 id="next-title">{t.audience.next}</h2>
+    <ul class="tabs">
+      {AUDIENCES.filter((x) => x !== id).map((x) => (
+        <li>
+          <a class={`tab accent-${ACCENT[x]}`} href={audiencePath(lang, x)}>
+            <span class="tab-msg">{t.audiences[x].tab}</span>
+            <span class="tab-who">{t.audiences[x].name}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+    <a class="btn" href={`${homePath(lang)}#${t.ids.install}`}>{t.audience.install}</a>
+  </nav>
+</Page>

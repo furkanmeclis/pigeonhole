@@ -1,0 +1,29 @@
+---
+import { AUDIENCES, LANGS, T, audiencePath } from "../i18n/index.mjs";
+import { RELEASES_URL, REPO } from "../data/release.mjs";
+import Hole from "./Hole.astro";
+const { lang, page } = Astro.props;
+const t = T[lang];
+const other = LANGS.find((l) => l !== lang);
+---
+<footer class="end">
+  <div class="container end-grid">
+    <p class="tagline">{t.footer.tagline}</p>
+    <div class="hole is-open" aria-hidden="true"><Hole /></div>
+    <nav class="end-links" aria-label={t.footer.pages}>
+      <ul>
+        {AUDIENCES.map((id) => <li><a href={audiencePath(lang, id)}>{t.audiences[id].name}</a></li>)}
+      </ul>
+    </nav>
+    <nav class="end-links" aria-label={t.footer.project}>
+      <ul>
+        <li><a href={REPO}>{t.footer.source}</a></li>
+        <li><a href={RELEASES_URL}>{t.footer.releases}</a></li>
+        <li><a href={`${REPO}/blob/main/SECURITY.md`}>{t.footer.security}</a></li>
+        <li><a href={`${REPO}/blob/main/LICENSE`}>{t.footer.license}</a></li>
+        <li><a href={page.path(other)} hreflang={other} lang={other}>{T[other].self}</a></li>
+      </ul>
+    </nav>
+    <p class="legal">{t.footer.legal} {t.footer.privacy}</p>
+  </div>
+</footer>

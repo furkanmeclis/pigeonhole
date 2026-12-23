@@ -1,0 +1,42 @@
+---
+// The end of each video as text: what the customer wrote, what the agent did, what it answered.
+// It reads the same scenarios the videos are made from.
+import { SCENARIOS } from "../../video/scenarios.mjs";
+import { T, fill } from "../i18n/index.mjs";
+const { id, lang } = Astro.props;
+const t = T[lang];
+const { script } = SCENARIOS[id][lang].work;
+const curl = (s) => s.replace(/'/g, "’");
+---
+<ol class="talk">
+  {script.map((s) => {
+    if (s.phone === "in")
+      return (
+        <li class="msg in">
+          <b>{s.who}</b>
+          {s.voice && <span class="voice">{fill(t.requests.voice, { length: s.voice })}</span>}
+          <p>{curl(s.text)}</p>
+        </li>
+      );
+    if (s.phone === "out") return <li class="msg out"><p>{curl(s.text)}</p></li>;
+    if (s.log)
+      return (
+        <li class="did">
+          <span>{curl(s.log)}</span>
+          <span class="detail">{curl(s.detail)}</span>
+        </li>
+      );
+    const [label, detail] = s.deny
+      ? [t.audience.did.tried, s.deny]
+      : s.tool === "send_message"
+        ? [t.audience.did.sent, ""]
+        : [t.audience.did.read, s.mask ? `IBAN: ${s.mask}` : ""];
+    return (
+      <li class:list={["did", s.deny && "no"]}>
+        <span>{label}</span>
+        <code>{s.tool}</code>
+        {detail && <span class="detail">{s.deny ? <code>{detail}</code> : detail}</span>}
+      </li>
+    );
+  })}
+</ol>

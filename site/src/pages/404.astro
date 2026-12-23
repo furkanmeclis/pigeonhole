@@ -1,0 +1,31 @@
+---
+import "@fontsource-variable/figtree/wght.css";
+import "../styles/global.css";
+import Defs from "../components/Defs.astro";
+import Hole from "../components/Hole.astro";
+import { LANGS, T, homePath } from "../i18n/index.mjs";
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>404, Pigeonhole</title>
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+  </head>
+  <body>
+    <Defs />
+    <main class="missing container">
+      <h1 class="visually-hidden">404</h1>
+      <div class="hole" aria-hidden="true"><Hole /></div>
+      {LANGS.map((l) => (
+        <section lang={l}>
+          <h2>{T[l].missing.title}</h2>
+          <p>{T[l].missing.body}</p>
+          <a class="btn" href={homePath(l)} hreflang={l}>{T[l].missing.home}</a>
+        </section>
+      ))}
+    </main>
+  </body>
+</html>

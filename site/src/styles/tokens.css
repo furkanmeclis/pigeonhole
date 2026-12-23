@@ -1,0 +1,71 @@
+/* The brand palette of assets/brand/README.md, the app's own light and dark surfaces, and one scale. */
+:root {
+  color-scheme: light;
+
+  /* the rack: the same in both themes. Navy is shut, cream is open. */
+  --navy: #151c38; --night: #0e1430; --hole: #0a1026;
+  --cube: #202b52; --cube-hover: #29366a; --slat-a: #34416f; --slat-b: #3f4d80;
+  --cream: #f4eedf; --cream-deep: #e6dcc8; --perch: #c9bca2; --on-cream-muted: #5a5f78;
+  --mist: #b9c3e2; --white: #fdfdfb;
+  --blue: #5ab8ff; --mint: #3dd6a3; --amber: #ffc94a; --coral: #ff7a59;
+  --blue-soft: #7cc7ff;
+
+  /* roles, light */
+  --color-paper: #eef1f7; --color-paper-2: #fbfcfe; --color-paper-3: #dfe5f1;
+  --color-ink: #151c38; --color-ink-2: #333d63; --color-muted: #4d5878;
+  --color-rule: #cbd3e5; --color-rule-strong: #8e9ab9;
+  --color-link: #00639c; --color-focus: #00639c;
+  --color-accent: var(--blue); --color-accent-hover: var(--blue-soft); --color-accent-ink: var(--navy);
+  --color-wall: #151c38; --color-band: #f4eedf; --color-room: #fbfcfe;
+  --color-error: var(--coral); --color-success: var(--mint);
+
+  /* type */
+  --font-body: "Figtree Variable", "Figtree Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-body); --font-outlier: var(--font-body);
+  --font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-sm: 0.9375rem; --text-md: 1.0625rem; --text-lg: 1.25rem; --text-xl: 1.625rem;
+  --text-lead: clamp(1.1875rem, 0.4vw + 1.0625rem, 1.4375rem);
+  --text-section: clamp(2rem, 2.7vw + 1rem, 3.5rem);
+  --text-statement: clamp(2.25rem, 3.6vw + 1rem, 4.25rem);
+  --text-display: clamp(2.5rem, 4.7vw + 1rem, 5.25rem);
+  --text-tagline: clamp(2.75rem, 7vw + 1rem, 7.5rem);
+  --tracking-display: -0.032em; --tracking-section: -0.026em;
+
+  /* space */
+  --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px;
+  --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px;
+  --container: 1440px; --gutter: 64px; --gap-columns: 64px;
+  --section-gap-s: 120px; --section-gap: 144px;
+
+  /* shape and motion */
+  --radius-s: 12px; --radius-m: 20px; --radius-l: 28px; --radius-shot: 14px;
+  --shadow-shot: 0 1px 2px rgb(14 20 48 / 0.14), 0 28px 60px -18px rgb(14 20 48 / 0.34);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 240ms; --dur-long: 520ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-paper: #151c38; --color-paper-2: #1e2644; --color-paper-3: #28325a;
+    --color-ink: #f4eedf; --color-ink-2: #dfe3f0; --color-muted: #b0b8d0;
+    --color-rule: #333d63; --color-rule-strong: #6d79a3;
+    --color-link: #76c1fc; --color-focus: #76c1fc;
+    --color-wall: #0e1430; --color-band: #1b2444; --color-room: #1e2644;
+    --shadow-shot: 0 0 0 1px rgb(255 255 255 / 0.07), 0 28px 60px -18px rgb(3 6 20 / 0.7);
+  }
+}
+
+/* The visitor's own choice; the same values as above. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #151c38; --color-paper-2: #1e2644; --color-paper-3: #28325a;
+  --color-ink: #f4eedf; --color-ink-2: #dfe3f0; --color-muted: #b0b8d0;
+  --color-rule: #333d63; --color-rule-strong: #6d79a3;
+  --color-link: #76c1fc; --color-focus: #76c1fc;
+  --color-wall: #0e1430; --color-band: #1b2444; --color-room: #1e2644;
+  --shadow-shot: 0 0 0 1px rgb(255 255 255 / 0.07), 0 28px 60px -18px rgb(3 6 20 / 0.7);
+}
+
+@media (max-width: 64rem) { :root { --gutter: 32px; --gap-columns: 40px; --section-gap-s: 88px; --section-gap: 104px; } }
+@media (max-width: 40rem) { :root { --gutter: 20px; --gap-columns: 20px; --section-gap-s: 64px; --section-gap: 76px; --radius-l: 22px; } }
