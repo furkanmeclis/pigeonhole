@@ -16,6 +16,7 @@ mod sidecar;
 #[cfg(any(target_os = "macos", test))]
 mod titlebar;
 mod tray;
+mod updater;
 
 use std::sync::Arc;
 
@@ -93,13 +94,14 @@ fn retry_sidecar(shared: tauri::State<'_, Arc<Shared>>) {
 }
 
 /// Main window pages the popover may open (App.tsx `Page`).
-const PAGES: [&str; 6] = [
+const PAGES: [&str; 7] = [
     "connection",
     "projects",
     "agents",
     "audit",
     "monitors",
     "settings",
+    "updates",
 ];
 
 /// Closes the popover and shows the main window, optionally on `page`.
@@ -233,11 +235,16 @@ pub fn run() {
             hide_tray,
             quit_app,
             export::save_export,
-            notify::notification_permission
+            notify::notification_permission,
+            updater::update_state,
+            updater::update_check,
+            updater::update_install
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            updater::init(app.handle());
 
             let token = sidecar::load_or_create_token();
             let shared = Arc::new(Shared::new(token));

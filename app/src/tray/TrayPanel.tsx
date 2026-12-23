@@ -25,6 +25,7 @@ import { shell, type ShellState } from "../shell";
 import { ConnectionDot } from "../components/common";
 import { ConnectRequestCards } from "../components/ConnectRequests";
 import { useConnectRequests } from "../connect";
+import { useUpdateState } from "../updates";
 import { resultVariant } from "../pages/Audit.actions";
 import { activeAgents, prependRecent } from "./quota";
 import { UsageBar } from "../ui/charts";
@@ -163,6 +164,8 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
   const [jobs, setJobs] = useState<Jobs>({ running: 0, queued: 0 });
   const [queued, setQueued] = useState(0);
   const [today, setToday] = useState<ReportTotals | null>(null);
+  // The popover reads the update state each time it opens (no event permission here).
+  const update = useUpdateState(false);
   const todayTimer = useRef<number | undefined>(undefined);
   const requests = useConnectRequests();
 
@@ -353,6 +356,14 @@ function Live({ focused, onApiError }: { focused: boolean; onApiError: () => voi
                 description={t("tray.offlineBody")}
                 collapsible={false}
                 endContent={<Button size="sm" label={t("tray.openConnection")} clickAction={() => shell.openMain("connection")} />}
+              />
+            )}
+            {update?.available && (
+              <Banner
+                status="info"
+                title={t("updates.trayReady", { version: update.available.version })}
+                collapsible={false}
+                endContent={<Button size="sm" label={t("updates.trayView")} clickAction={() => shell.openMain("updates")} />}
               />
             )}
 

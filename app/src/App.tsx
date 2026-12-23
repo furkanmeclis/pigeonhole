@@ -12,6 +12,7 @@ import { payload, subscribe } from "./events";
 import { Sidebar, NAV } from "./components/Sidebar";
 import { ConnectRequestCards } from "./components/ConnectRequests";
 import { useConnectRequests } from "./connect";
+import { useUpdateState } from "./updates";
 import Onboarding, { onboardingDone } from "./pages/Onboarding";
 import { ToneIcon } from "./ui/ToneIcon";
 import { PageSkeleton } from "./ui/PageSkeleton";
@@ -25,8 +26,9 @@ const Report = lazy(() => import("./pages/Report"));
 const Monitors = lazy(() => import("./pages/Monitors"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Extensions = lazy(() => import("./pages/Extensions"));
+const Updates = lazy(() => import("./pages/Updates"));
 
-export type Page = "connection" | "projects" | "agents" | "audit" | "report" | "monitors" | "settings" | "extensions";
+export type Page = "connection" | "projects" | "agents" | "audit" | "report" | "monitors" | "settings" | "extensions" | "updates";
 
 interface AppValue {
   status: Status;
@@ -55,6 +57,7 @@ const PAGES: Record<Page, ComponentType> = {
   monitors: Monitors,
   settings: Settings,
   extensions: Extensions,
+  updates: Updates,
 };
 
 /** Below this window width the sidebar shows icons only, so the page keeps most of the room. */
@@ -85,6 +88,7 @@ export default function App() {
   const [onboarding, setOnboarding] = useState<boolean>(() => !onboardingDone() || location.hash === "#onboarding");
   const requests = useConnectRequests();
   const compact = useMedia(COMPACT_NAV);
+  const update = useUpdateState();
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -161,7 +165,7 @@ export default function App() {
         height="fill"
         start={
           <LayoutPanel width={compact ? 64 : 224} padding={0} className="ph-sb-panel">
-            <Sidebar page={page} go={go} status={status} pending={requests.length} compact={compact} onStatusChange={refreshStatus} />
+            <Sidebar page={page} go={go} status={status} pending={requests.length} updateReady={!!update?.available} compact={compact} onStatusChange={refreshStatus} />
           </LayoutPanel>
         }
         content={
