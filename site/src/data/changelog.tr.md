@@ -21,6 +21,11 @@ Herkese açık ilk sürüm.
 
 - macOS menü çubuğu uygulaması (Tauri 2) ve whatsmeow üzerine kurulu, Go ile yazılmış arka plan
   servisi (`pigeonholed`).
+- Ana pencere açıkken uygulama Dock’ta ve Cmd-Tab geçişinde görünür; pencere kapanınca yalnızca menü
+  çubuğunda kalır.
+- Uygulama içi güncellemeler: açılışta ve 6 saatte bir denetim, kenar çubuğunda yüklü sürümü, yeni
+  sürümü ve notlarını gösteren Güncellemeler sayfası, menü çubuğu panelinde bir satır. Güncelleme
+  yalnızca siz onaylayınca kurulur; imzası denetlenir, uygulama yeni sürümle yeniden başlar.
 - Kişisel WhatsApp hesabı QR kodla bağlı cihaz olarak eşleştirilir. Önce risk uyarısını kabul
   etmeniz gerekir.
 - Projeler: izin verdiğiniz kişileri (telefon numarasıyla eklenir, WhatsApp’ta kontrol edilir) ve

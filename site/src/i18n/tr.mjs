@@ -111,7 +111,7 @@ export default {
     },
     leaves: {
       h3: "Dışarı çıkar",
-      body: "Agent’ın okuduğu mesajlar yapay zekâ sağlayıcınıza gider, orada onun koşulları geçerlidir.",
+      body: "Agent’ın okuduğu mesajlar yapay zekâ sağlayıcınıza gider, orada onun koşulları geçerlidir. Uygulama yeni sürüm için 6 saatte bir GitHub’a bakar, sohbetlerinizden bir şey göndermez.",
     },
     dropped: {
       h3: "Hiç saklanmaz",

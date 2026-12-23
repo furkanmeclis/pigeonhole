@@ -111,7 +111,7 @@ export default {
     },
     leaves: {
       h3: "Leaves it",
-      body: "The messages an agent reads go to its AI provider, under that provider’s terms.",
+      body: "The messages an agent reads go to its AI provider, under that provider’s terms. The app looks for a new version on GitHub every 6 hours and sends nothing from your chats.",
     },
     dropped: {
       h3: "Never stored",
