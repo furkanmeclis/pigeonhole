@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Pigeonhole</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2E3F73"/><stop offset="1" stop-color="#151C38"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/><stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+    <linearGradient id="hub" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBF6EC"/><stop offset="1" stop-color="#E6DCC8"/></linearGradient>
+    <linearGradient id="slot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0E1430"/><stop offset="1" stop-color="#1E2A55"/></linearGradient>
+    <filter id="drop" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity="0.35"/></filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#060A1C" flood-opacity="0.45"/></filter>
+    <clipPath id="cub"><rect x="377" y="392" width="270" height="290" rx="62"/></clipPath>
+    <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <g filter="url(#drop)"><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/></g>
+  <g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sheen)"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="none" stroke="#000" stroke-opacity="0.18" stroke-width="16"/>
+  </g>
+  <g>
+  <path d="M512.0 190.0 L517.9 214.1 L542.0 220.0 L517.9 225.9 L512.0 250.0 L506.1 225.9 L482.0 220.0 L506.1 214.1 Z M523.7 208.3 L516.6 220.0 L523.7 231.7 L512.0 224.6 L500.3 231.7 L507.4 220.0 L500.3 208.3 L512.0 215.4 Z" fill="#FFFFFF" fill-opacity="0.9"/>
+  <path d="M860.0 500.0 L864.0 516.0 L880.0 520.0 L864.0 524.0 L860.0 540.0 L856.0 524.0 L840.0 520.0 L856.0 516.0 Z M867.8 512.2 L863.1 520.0 L867.8 527.8 L860.0 523.1 L852.2 527.8 L856.9 520.0 L852.2 512.2 L860.0 516.9 Z" fill="#FFFFFF" fill-opacity="0.7"/>
+  <path d="M165.0 500.0 L169.0 516.0 L185.0 520.0 L169.0 524.0 L165.0 540.0 L161.0 524.0 L145.0 520.0 L161.0 516.0 Z M172.8 512.2 L168.1 520.0 L172.8 527.8 L165.0 523.1 L157.2 527.8 L161.9 520.0 L157.2 512.2 L165.0 516.9 Z" fill="#FFFFFF" fill-opacity="0.7"/>
+  <path d="M512.0 822.0 L515.2 834.8 L528.0 838.0 L515.2 841.2 L512.0 854.0 L508.8 841.2 L496.0 838.0 L508.8 834.8 Z M518.2 831.8 L514.5 838.0 L518.2 844.2 L512.0 840.5 L505.8 844.2 L509.5 838.0 L505.8 831.8 L512.0 835.5 Z" fill="#FFFFFF" fill-opacity="0.5"/>
+  </g>
+  <path d="M285 285 L512 600" stroke="#FF7A59" stroke-width="14" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M739 285 L512 600" stroke="#3DD6A3" stroke-width="14" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M285 752 L512 600" stroke="#5AB8FF" stroke-width="14" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M739 752 L512 600" stroke="#B79CFF" stroke-width="14" stroke-linecap="round" stroke-opacity="0.9"/>
+  <g filter="url(#soft)"><rect x="377" y="392" width="270" height="290" rx="62" fill="url(#hub)"/></g>
+  <g clip-path="url(#cub)">
+  <path d="M285 285 L512 600" stroke="#FF7A59" stroke-width="12" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M739 285 L512 600" stroke="#3DD6A3" stroke-width="12" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M285 752 L512 600" stroke="#5AB8FF" stroke-width="12" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M739 752 L512 600" stroke="#B79CFF" stroke-width="12" stroke-linecap="round" stroke-opacity="0.9"/>
+  </g>
+  <path d="M450 650 L450 540 A62 62 0 0 1 574 540 L574 650 Z" fill="url(#slot)"/>
+  <!-- pigeon sitting in the slot -->
+  <g fill="#F4EDE1">
+    <path d="M470 640 C470 598 494 584 516 586 C540 588 556 604 556 628 L556 640 Z"/>
+    <circle cx="500" cy="572" r="22"/>
+    <path d="M480 568 L462 576 L480 582 Z" fill="#FFC94A"/>
+  </g>
+  <circle cx="496" cy="568" r="5" fill="#151C38"/>
+  <rect x="424" y="646" width="176" height="20" rx="10" fill="#C9BCA2"/>
+  <g filter="url(#soft)"><path d="M352.5 355.5 L370.5 402.0 L307.5 355.5 Z" fill="#FF7A59"/><rect x="186.0" y="208.5" width="198.00000000000003" height="153.0" rx="49.50000000000001" fill="#FF7A59"/></g>
+  <circle cx="247.2" cy="285" r="18.0" fill="#151C38"/><circle cx="322.8" cy="285" r="18.0" fill="#151C38"/>
+  <g filter="url(#soft)"><path d="M671.5 355.5 L653.5 402.0 L716.5 355.5 Z" fill="#3DD6A3"/><rect x="640.0" y="208.5" width="198.00000000000003" height="153.0" rx="49.50000000000001" fill="#3DD6A3"/></g>
+  <rect x="671.5" y="262.5" width="135.0" height="45.0" rx="22.5" fill="#151C38"/><circle cx="707.5" cy="285" r="11.700000000000001" fill="#fff"/><circle cx="770.5" cy="285" r="11.700000000000001" fill="#fff"/>
+  <g filter="url(#soft)"><path d="M352.5 822.5 L370.5 869.0 L307.5 822.5 Z" fill="#5AB8FF"/><rect x="186.0" y="675.5" width="198.00000000000003" height="153.0" rx="49.50000000000001" fill="#5AB8FF"/></g>
+  <path d="M285.0 696.2 L296.0 741.0 L340.8 752.0 L296.0 763.0 L285.0 807.8 L274.0 763.0 L229.2 752.0 L274.0 741.0 Z M306.7 730.3 L293.6 752.0 L306.7 773.7 L285.0 760.6 L263.3 773.7 L276.4 752.0 L263.3 730.3 L285.0 743.4 Z" fill="#151C38" fill-opacity="1"/>
+  <g filter="url(#soft)"><path d="M671.5 822.5 L653.5 869.0 L716.5 822.5 Z" fill="#B79CFF"/><rect x="640.0" y="675.5" width="198.00000000000003" height="153.0" rx="49.50000000000001" fill="#B79CFF"/></g>
+  <circle cx="685.0" cy="752" r="15.3" fill="#151C38"/>
+  <circle cx="739" cy="752" r="15.3" fill="#151C38"/>
+  <circle cx="793.0" cy="752" r="15.3" fill="#151C38"/>
+</svg>

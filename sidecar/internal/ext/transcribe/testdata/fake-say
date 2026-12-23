@@ -1,0 +1,8 @@
+#!/bin/sh
+# Test double for macOS say: writes one byte to the path after -o.
+prev=""
+for a in "$@"; do
+	if [ "$prev" = "-o" ]; then printf 'x' > "$a"; exit 0; fi
+	prev="$a"
+done
+exit 1

@@ -1,0 +1,113 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.0.1] - 2026-12-23
+
+First public release.
+
+### Highlights
+
+- Connect AI agents to your WhatsApp, limited to the contacts and groups you allow per project.
+- Voice and video messages transcribed on your own machine.
+- Privacy masking of IBANs, ID and card numbers, and keyword alerts.
+- Quiet hours, time-limited agent access and a daily activity report.
+- One-click connect for Claude, Codex, Cursor and OpenCode.
+- Runs on macOS (Apple Silicon and Intel) and Windows 10/11.
+
+### Added
+
+- macOS menu-bar app (Tauri 2) with a Go sidecar (`pigeonholed`) built on whatsmeow.
+- Pair a personal WhatsApp account as a linked device by QR code, with a risk notice to accept.
+- Projects: group allowed contacts (added by phone number, checked against WhatsApp) and groups
+  (picked from the account).
+- Fail-closed permission gate for every incoming event and outgoing action, with phone number to
+  LID resolution. Unknown LIDs are held in memory for up to 10 minutes and dropped if they do not
+  resolve to an allowed member.
+- Agents with their own tokens (stored as hashes), project scope and read or read+write
+  permission. Tokens can be revoked.
+- MCP server over Streamable HTTP on `127.0.0.1` and a `pigeonholed mcp-stdio` bridge for stdio-only
+  clients.
+- MCP tools: `hello` (required first call), `list_projects`, `open_monitor`,
+  `wait_for_messages`, `close_monitor`, `get_history`, `fetch_history`, `get_media`, `send_message`,
+  `send_reaction`, `send_media`, `mark_read`. Every tool that targets a chat takes `chat`, the
+  same value `list_projects` returns; send and message actions report the `chat` and `message_id`
+  they acted on.
+- `open_monitor` can replay stored messages after a message id or time (`since`) and hide the
+  account's own messages (`include_own: false`); `wait_for_messages` returns a resume `cursor`.
+- Mandatory rate limits (defaults: 6/min and 60/h per agent, 20/h per chat, 200/24 h per
+  account), 1–3 s random delay with typing indicator, and a persisted kill switch.
+- Append-only audit log of every MCP call, send, monitor, project, member, agent and connection
+  event.
+- Retention: messages and media 30 days, audit log 90 days (adjustable).
+- Local control API with a per-launch token and `Host`/`Origin` checks.
+- Signed and notarized DMGs for Apple Silicon and Intel, and signed in-app updates, built by GitHub Actions.
+- Extension system for features that need tools or models on the Mac, off by default, turned on
+  from the new Extensions page. With every extension off, tools and events are unchanged.
+- Voice and video transcription extension: local transcription with whisper.cpp and ffmpeg
+  (detected, or chosen by file; nothing is installed automatically), pinned and hash-checked
+  model downloads, per-project selection, video segments with a language per segment, optional
+  keyframes, and a self-test with a spoken sample.
+- MCP: `get_transcript` and `transcribe` tools, a `keyframe` option on `get_media`, and
+  `processing`, `transcript` and `transcript_failed` monitor events.
+- Sensitive data masking (Settings → Privacy): masks IBANs, Turkish national ID numbers and card
+  numbers (checksums required), and optionally phone numbers and e-mail addresses, in what agents
+  read (monitor events, history, transcripts). Digits of any script and numbers split by spaces,
+  dots, dashes or slashes are recognised. Stored data is never changed; audit rows record only how
+  many values were masked.
+- Keyword alerts (Settings → Alerts): owner-defined words or phrases, case- and
+  diacritic-insensitive (Turkish-aware), whole word or anywhere, optionally per project. Matching
+  events carry `alert.keywords`; `open_monitor` takes `alerts_only`; an optional notification shows
+  the chat name and keyword only; matches are audited by keyword id.
+- `get_history` takes `since` or `days` (1–30). New `fetch_history` tool asks the linked phone for
+  older messages of an allowed chat (on-demand history sync), with `history_filled` and
+  `history_fill_failed` monitor events. Max 3 per hour per agent.
+- Activity marks transcript rows with a badge; the menu-bar panel shows how many messages are
+  being transcribed.
+- Activity report (Report page and a tray popover line): today, yesterday, the last 7 days or a
+  custom range, with summary counts, an hourly or daily chart, per-agent and per-chat rows that
+  open the Activity log filtered, CSV copy and an optional end-of-day summary notification. Built
+  from the activity log only (counts, never content); the log gets an index on time.
+- Time-limited agent access: when approving a connection or creating a token, choose 1 hour,
+  8 hours, until the end of today, 7 days, a date and time, or no limit. The Agents page shows
+  the time left and can extend, shorten or remove the limit. Expired agents are refused at once,
+  then revoked (tokens deleted, monitors closed, audited), also at startup.
+- Quiet hours (Settings → Quiet hours): a weekly schedule (local time, ranges may cross
+  midnight) of when agents may send, or may not. Closed sends are refused with the reopening time
+  or, as an option, queued and sent when sending opens (re-checked then, kept across restarts,
+  expire after 72 hours, cancellable, audited without content). `hello` reports the state; the
+  tray popover shows "Quiet hours until …".
+- Design pass: a Pigeonhole theme from the logo colors (light and dark, contrast checked), one
+  Lucide icon and color per activity type and status, sparklines, an activity mix bar and
+  send-limit usage bars, and Export on the Activity log and Report (CSV with a UTF-8 BOM, or
+  JSON, saved to a file you pick; counts and metadata only, never message content).
+- Windows 10/11 (x64) support: a system-tray app with the panel placed next to the tray icon on
+  any taskbar edge and an icon that follows the light or dark taskbar, a per-user NSIS installer
+  with signed in-app updates (`windows-x86_64` in `latest.json`), data under
+  `%LOCALAPPDATA%\Pigeonhole`, tokens in Windows Credential Manager, the peer process of a
+  connection named from the TCP table and its Authenticode signature (`verified_publisher`,
+  `os_system`), transcription with `whisper-cli.exe` and winget's ffmpeg in a Job Object, and UI
+  text that names Windows things on Windows. The installer is not code-signed, so SmartScreen may
+  warn on first run.
+- Edit an agent's projects after approval (Agents page, `PUT /api/agents/{id}/projects`): the
+  agent sees the new set on its next call, its monitors on removed projects close at once, and the
+  change is audited (`agent.projects`, project ids only).
+- Sidebar redesign: grouped navigation (Overview, Access, Setup), a sky pill for the current page,
+  count badges, and a status card with the WhatsApp link and a kill-switch shortcut.
+- Dialogs keep their title and actions in view and scroll their body in a short window.
+- `POST /api/shutdown` on the control API, used by the shell to stop the sidecar gracefully.
+- System notifications are opt-in: Settings → Notifications → Show system notifications (off by
+  default, setting `system_notifications`) asks macOS for permission and shows whether
+  notifications are allowed; connection requests, keyword alerts and the end-of-day summary
+  notify only while it is on. The menu-bar dot shows only while something needs the owner
+  (pending request, kill switch on, WhatsApp not connected).
+- The macOS menu-bar panel is a non-activating panel that opens over full-screen apps on the
+  current space instead of switching to the Desktop.
+- Quiet-hours and kill-switch refusals tell agents not to retry ("Sending is paused by quiet
+  hours until 09:00 (Europe/Istanbul) … Do not retry before then.").
+- Released under the GNU General Public License v3.0 only (GPL-3.0-only).
+
+[0.0.1]: https://github.com/furkanmeclis/pigeonhole/releases/tag/v0.0.1

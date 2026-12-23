@@ -1,0 +1,8 @@
+minimumReleaseAgeExclude:
+  - '@astryxdesign/core@0.7.32'
+  - '@astryxdesign/theme-neutral@0.7.32'
+  - '@astryxdesign/cli@0.7.32'
+# Astryx postinstall scripts only print an `astryx init` nudge; don't run them.
+allowBuilds:
+  '@astryxdesign/core': false
+  '@astryxdesign/cli': false

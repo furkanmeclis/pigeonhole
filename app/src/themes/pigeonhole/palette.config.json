@@ -1,0 +1,103 @@
+{
+  "recipe": "astryx-oklch-v2",
+  "vibrancy": 60,
+  "modeStrategy": "light-and-dark",
+  "stops": [
+    0,
+    5,
+    10,
+    15,
+    20,
+    25,
+    30,
+    35,
+    40,
+    45,
+    50,
+    55,
+    60,
+    65,
+    70,
+    75,
+    80,
+    85,
+    90,
+    95,
+    100
+  ],
+  "families": [
+    {
+      "id": "navy",
+      "name": "Navy",
+      "seed": "#5a6282",
+      "kind": "neutral",
+      "anchors": [
+        {
+          "mode": "dark",
+          "stop": 10,
+          "color": "#151C38",
+          "policy": "exact"
+        },
+        {
+          "mode": "light",
+          "stop": 10,
+          "color": "#151C38",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "sky",
+      "name": "Sky",
+      "seed": "#5AB8FF",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 70,
+          "color": "#5AB8FF",
+          "policy": "flexible"
+        }
+      ]
+    },
+    {
+      "id": "amber",
+      "name": "Amber",
+      "seed": "#FFC94A",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 80,
+          "color": "#FFC94A",
+          "policy": "flexible"
+        }
+      ]
+    },
+    {
+      "id": "coral",
+      "name": "Coral",
+      "seed": "#FF7A59",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 65,
+          "color": "#FF7A59",
+          "policy": "flexible"
+        }
+      ]
+    },
+    {
+      "id": "mint",
+      "name": "Mint",
+      "seed": "#3DD6A3",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 75,
+          "color": "#3DD6A3",
+          "policy": "flexible"
+        }
+      ]
+    }
+  ],
+  "neutralProfile": "custom"
+}

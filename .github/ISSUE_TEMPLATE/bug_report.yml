@@ -1,0 +1,75 @@
+name: Bug report
+description: Something does not work as described.
+title: "bug: "
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Privacy first:** never paste real phone numbers, names, message
+        content, group names, agent tokens or QR codes. Replace them with placeholders such as
+        `+15550100` or `<group>`.
+
+        Security problems (for example an agent seeing a chat it should not) must be reported
+        privately: https://github.com/furkanmeclis/pigeonhole/security/advisories/new
+  - type: input
+    id: version
+    attributes:
+      label: Pigeonhole version
+      description: Shown in the app's Settings tab, or run `pigeonholed version`.
+      placeholder: "0.0.1"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and chip
+      placeholder: "macOS 15.2, Apple M2"
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client (if relevant)
+      placeholder: "Claude Code 2.x over HTTP"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a project with one contact
+        2. Open a monitor from the agent
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (redacted)
+      description: |
+        Relevant log lines or audit entries. **Redact before pasting:** remove phone numbers,
+        JIDs, names, message text and tokens.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed all phone numbers, names, message content and tokens from this report.
+          required: true
+        - label: This is not a security vulnerability (those go to the private advisory form).
+          required: true

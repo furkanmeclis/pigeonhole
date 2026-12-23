@@ -1,0 +1,32 @@
+#!/bin/sh
+# Test double for whisper-cli. Settings come from "$HOME/fake-whisper-cli.env"
+# (FAKE_EXIT, FAKE_SLEEP, FAKE_FLOOD, FAKE_LANG, FAKE_LANGS, FAKE_WHISPER_JSON).
+[ -f "$HOME/fake-whisper-cli.env" ] && . "$HOME/fake-whisper-cli.env"
+if [ "$1" = "-h" ]; then
+	echo "usage: whisper-cli [options] file0 file1 ..."
+	echo "  -m FNAME, --model FNAME [models/ggml-base.en.bin] model path"
+	exit 0
+fi
+[ -n "$HOME" ] && echo "$*" >> "$HOME/whisper-ran"
+if [ -n "$FAKE_SLEEP" ]; then sleep "$FAKE_SLEEP"; fi
+if [ -n "$FAKE_FLOOD" ]; then yes | head -c 5000000; fi
+if [ -n "$FAKE_EXIT" ]; then echo "fake whisper failure" >&2; exit "$FAKE_EXIT"; fi
+of=""
+prev=""
+for a in "$@"; do
+	if [ "$prev" = "-of" ]; then of="$a"; fi
+	prev="$a"
+done
+[ -n "$of" ] || { echo "no -of" >&2; exit 2; }
+lang=${FAKE_LANG:-tr}
+if [ -n "$FAKE_LANGS" ]; then
+	n=$(wc -l < "$HOME/whisper-ran" | tr -d ' ')
+	lang=$(echo "$FAKE_LANGS" | tr ' ' '\n' | sed -n "${n}p")
+	[ -n "$lang" ] || lang=${FAKE_LANG:-tr}
+fi
+if [ -n "$FAKE_WHISPER_JSON" ]; then
+	cat "$FAKE_WHISPER_JSON" > "$of.json"
+else
+	printf '{"result":{"language":"%s"},"transcription":[{"offsets":{"from":0,"to":2000},"text":" Merhaba dünya"}]}\n' "$lang" > "$of.json"
+fi
+exit 0

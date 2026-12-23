@@ -1,0 +1,43 @@
+#!/bin/sh
+# Test double for ffmpeg. The runner gives children a minimal environment, so settings
+# come from "$HOME/fake-ffmpeg.env" (FAKE_EXIT, FAKE_SLEEP, FAKE_SILENCE, FAKE_FRAMES,
+# FAKE_WAV_SECONDS).
+[ -f "$HOME/fake-ffmpeg.env" ] && . "$HOME/fake-ffmpeg.env"
+[ -n "$HOME" ] && echo "$*" >> "$HOME/ffmpeg-calls"
+if [ -n "$FAKE_SLEEP" ]; then sleep "$FAKE_SLEEP"; fi
+if [ -n "$FAKE_EXIT" ]; then echo "fake ffmpeg failure" >&2; exit "$FAKE_EXIT"; fi
+if [ "$1" = "-version" ]; then
+	echo "ffmpeg version 7.1-fake Copyright (c) 2000-2026 the FFmpeg developers"
+	echo "built with fake"
+	exit 0
+fi
+last=""
+for a in "$@"; do last="$a"; done
+case "$*" in
+*silencedetect*)
+	if [ -n "$FAKE_SILENCE" ]; then
+		printf '%b\n' "$FAKE_SILENCE" >&2
+	else
+		printf '[silencedetect @ 0x0] silence_start: 12.0\n[silencedetect @ 0x0] silence_end: 12.6 | silence_duration: 0.6\n' >&2
+	fi
+	exit 0
+	;;
+*showinfo*)
+	dir=$(dirname "$last")
+	n=${FAKE_FRAMES:-3}
+	i=1
+	while [ "$i" -le "$n" ]; do
+		f=$(printf '%s/%02d.jpg' "$dir" "$i")
+		printf 'jpg' > "$f"
+		printf '[Parsed_showinfo_1 @ 0x0] n:%d pts:%d pts_time:%d.5 duration:1\n' "$((i - 1))" "$i" "$((i * 10))" >&2
+		i=$((i + 1))
+	done
+	exit 0
+	;;
+esac
+case "$last" in
+*.wav)
+	head -c $((44 + 32000 * ${FAKE_WAV_SECONDS:-5})) /dev/zero > "$last"
+	;;
+esac
+exit 0

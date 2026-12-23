@@ -1,0 +1,84 @@
+Pigeonhole
+Copyright 2026 Furkan Meclis (https://github.com/furkanmeclis)
+
+Pigeonhole is free software, licensed under the GNU General Public License,
+version 3 only (SPDX: GPL-3.0-only). See LICENSE.
+
+The third-party components listed below keep their own licenses. All of them
+are compatible with distributing Pigeonhole under GPL-3.0-only.
+
+Pigeonhole is not affiliated with, endorsed by or sponsored by WhatsApp or
+Meta Platforms, Inc. "WhatsApp" is a trademark of its owner and is used only
+to describe compatibility.
+
+------------------------------------------------------------------------------
+Go sidecar (pigeonholed) - components linked into the binary
+------------------------------------------------------------------------------
+
+whatsmeow (go.mau.fi/whatsmeow)
+  License: Mozilla Public License 2.0
+  Source:  https://github.com/tulir/whatsmeow
+  Used unmodified. Its source code is available at the address above.
+
+mautrix-go util (go.mau.fi/util)
+  License: Mozilla Public License 2.0
+  Source:  https://github.com/mautrix/go-util
+  Used unmodified.
+
+libsignal-protocol-go (go.mau.fi/libsignal)
+  License: GNU General Public License v3.0
+  Source:  https://github.com/tulir/libsignal-protocol-go
+  Used unmodified. Pulled in by whatsmeow. Its license matches the project's
+  license (GPL-3.0), so the combined pigeonholed binary is distributed under
+  GPL-3.0-only.
+
+MCP Go SDK (github.com/modelcontextprotocol/go-sdk)
+  License: MIT / Apache License 2.0 (the project is moving from MIT to Apache-2.0)
+  Source:  https://github.com/modelcontextprotocol/go-sdk
+
+modernc.org/sqlite, modernc.org/libc, modernc.org/mathutil, modernc.org/memory
+  License: BSD-3-Clause
+  Source:  https://gitlab.com/cznic/sqlite
+
+zerolog (github.com/rs/zerolog)
+  License: MIT
+  Source:  https://github.com/rs/zerolog
+
+go-toml (github.com/pelletier/go-toml/v2)
+  License: MIT
+  Source:  https://github.com/pelletier/go-toml
+
+Go Protocol Buffers (google.golang.org/protobuf)
+  License: BSD-3-Clause
+  Source:  https://github.com/protocolbuffers/protobuf-go
+
+Go extended libraries (golang.org/x/crypto, exp, net, oauth2, sync, sys, text, time)
+  License: BSD-3-Clause
+  Source:  https://go.googlesource.com/
+
+Other indirect Go dependencies:
+  filippo.io/edwards25519 (BSD-3-Clause), github.com/beeper/argo-go (MIT),
+  github.com/coder/websocket (ISC), github.com/dustin/go-humanize (MIT),
+  github.com/elliotchance/orderedmap/v3 (MIT), github.com/google/jsonschema-go (MIT),
+  github.com/google/uuid (BSD-3-Clause), github.com/mattn/go-colorable (MIT),
+  github.com/mattn/go-isatty (MIT), github.com/ncruces/go-strftime (MIT),
+  github.com/petermattis/goid (Apache-2.0), github.com/remyoudompheng/bigfft (BSD-3-Clause),
+  github.com/segmentio/asm (MIT), github.com/segmentio/encoding (MIT),
+  github.com/vektah/gqlparser/v2 (MIT), github.com/yosida95/uritemplate/v3 (BSD-3-Clause)
+
+The authoritative list is sidecar/go.mod and sidecar/go.sum.
+
+------------------------------------------------------------------------------
+Desktop shell
+------------------------------------------------------------------------------
+
+Tauri (tauri, tauri-build, tauri plugins, @tauri-apps/api, @tauri-apps/cli)
+  License: MIT or Apache License 2.0
+  Source:  https://github.com/tauri-apps/tauri
+
+React, React DOM
+  License: MIT
+  Source:  https://github.com/facebook/react
+
+Other Rust crates and npm packages are listed in app/src-tauri/Cargo.lock and
+app/pnpm-lock.yaml, each under its own license.

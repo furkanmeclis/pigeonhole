@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Pigeonhole",
+  "version": "0.0.1",
+  "identifier": "app.pigeonhole.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Pigeonhole",
+        "width": 960,
+        "height": 680,
+        "minWidth": 560,
+        "minHeight": 420,
+        "visible": false,
+        "resizable": true
+      },
+      {
+        "label": "tray",
+        "title": "Pigeonhole",
+        "url": "tray.html",
+        "width": 360,
+        "height": 600,
+        "visible": false,
+        "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "transparent": true,
+        "shadow": true,
+        "acceptFirstMouse": true,
+        "visibleOnAllWorkspaces": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    },
+    "macOSPrivateApi": true
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "category": "Utility",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "externalBin": [
+      "binaries/pigeonholed"
+    ],
+    "createUpdaterArtifacts": true,
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY1OTUwMDI4N0I1REM3MTQKUldRVXgxMTdLQUNWWmJRUzI3UUlPYmlMQU05bERQM2p0cFliMXF1a081TG1sdUxvVWFRdkN4a0wK",
+      "endpoints": [
+        "https://github.com/furkanmeclis/pigeonhole/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}
