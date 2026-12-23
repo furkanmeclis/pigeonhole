@@ -423,6 +423,9 @@
     "startupHint": "Pigeonhole menü çubuğunda yaşar; bu pencereyi kapatmak onu durdurmaz.",
     "autostart": "Oturum açılışında başlat",
     "autostartHint": "Bu Mac'te oturum açtığınızda Pigeonhole'u başlat.",
+    "autostartFailed": "Oturum açılışında başlatma ayarı değiştirilemedi.",
+    "autostartBlocked": "Pigeonhole, Giriş Öğeleri'nde kapalı.",
+    "autostartBlockedHint": "Sistem Ayarları → Genel → Giriş Öğeleri ve Uzantılar bölümünden izin verin.",
     "rerunSetup": "Kurulumu yeniden çalıştır",
     "saved": "Kaydedildi",
     "privacy": {
