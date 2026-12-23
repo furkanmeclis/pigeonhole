@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Adding a contact accepts numbers pasted with invisible characters or unusual spaces, with or without
+  `+`. They used to be refused although they looked right.
+- A number typed without its country code (`0555…` or `555…`) is refused with a hint instead of being
+  looked up as another country's number. Numbers of 10 digits or fewer need the `+`.
+
 ## [0.0.2] - 2026-12-23
 
 ### Highlights
