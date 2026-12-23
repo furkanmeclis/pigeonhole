@@ -165,7 +165,10 @@ func migrate(ctx context.Context, w *sql.DB, path string) error {
 		return err
 	}
 	if len(ms) > 0 && cur > ms[len(ms)-1].version {
-		return fmt.Errorf("database schema version %d is newer than this build supports (%d); refusing to open", cur, ms[len(ms)-1].version)
+		return &NewerDataError{
+			AppVersion: readAppVersion(ctx, w),
+			Reason:     fmt.Sprintf("database schema version %d, this build supports %d", cur, ms[len(ms)-1].version),
+		}
 	}
 	var pending []migration
 	for _, m := range ms {
