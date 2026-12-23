@@ -27,7 +27,9 @@ use std::sync::OnceLock;
 
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::{sel, ClassType, MainThreadMarker};
-use objc2_app_kit::{NSPanel, NSWindowCollectionBehavior, NSWindowStyleMask};
+use objc2_app_kit::{
+    NSPanel, NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowStyleMask,
+};
 
 /// NSStatusWindowLevel (kCGStatusWindowLevel): the level of menu-bar extras.
 const STATUS_WINDOW_LEVEL: isize = 25;
@@ -99,6 +101,12 @@ pub fn install(ns_window: *mut c_void) {
     panel.setFloatingPanel(true);
     panel.setBecomesKeyOnlyIfNeeded(false);
     panel.setHidesOnDeactivate(false);
+    join_all_spaces(panel);
+    log::info!("popover: non-activating panel installed");
+}
+
+/// Puts the panel at the menu-bar level on every space, full-screen ones included.
+fn join_all_spaces(panel: &NSPanel) {
     panel.setLevel(STATUS_WINDOW_LEVEL);
     panel.setCollectionBehavior(
         NSWindowCollectionBehavior::CanJoinAllSpaces
@@ -106,17 +114,68 @@ pub fn install(ns_window: *mut c_void) {
             | NSWindowCollectionBehavior::Stationary
             | NSWindowCollectionBehavior::IgnoresCycle,
     );
-    log::info!("popover: non-activating panel installed");
+}
+
+/// The popover's window as our panel; None off the main thread.
+fn panel<'a>(ns_window: *mut c_void) -> Option<&'a NSPanel> {
+    if MainThreadMarker::new().is_none() || ns_window.is_null() {
+        return None;
+    }
+    // SAFETY: the popover's live NSWindow (now our NSPanel subclass), which lives as long as
+    // the app; we are on the main thread.
+    Some(unsafe { &*ns_window.cast::<NSPanel>() })
 }
 
 /// Brings the panel to the front on the current space and makes it key, without activating
 /// the app. Main thread only.
 pub fn show(ns_window: *mut c_void) {
-    if MainThreadMarker::new().is_none() || ns_window.is_null() {
+    let Some(panel) = panel(ns_window) else {
         return;
-    }
-    // SAFETY: the popover's live NSWindow (now our NSPanel subclass), on the main thread.
-    let panel = unsafe { &*ns_window.cast::<NSPanel>() };
+    };
+    join_all_spaces(panel);
     panel.orderFrontRegardless();
     panel.makeKeyWindow();
+}
+
+/// Whether macOS draws any part of the panel. `isVisible` only says that it was ordered in: it
+/// stays true for a panel that is on no visible space or off screen. Updated shortly after
+/// the panel is shown, not at once.
+pub fn is_drawn(ns_window: *mut c_void) -> bool {
+    panel(ns_window).is_some_and(|p| p.occlusionState().contains(NSWindowOcclusionState::Visible))
+}
+
+/// Whether the panel has keyboard focus.
+pub fn is_key(ns_window: *mut c_void) -> bool {
+    panel(ns_window).is_some_and(|p| p.isKeyWindow())
+}
+
+/// Takes the panel out, drops its space membership and shows it again on the current space.
+pub fn reshow(ns_window: *mut c_void) {
+    let Some(panel) = panel(ns_window) else {
+        return;
+    };
+    panel.orderOut(None);
+    panel.setCollectionBehavior(
+        NSWindowCollectionBehavior::MoveToActiveSpace
+            | NSWindowCollectionBehavior::FullScreenAuxiliary,
+    );
+    show(ns_window);
+}
+
+/// Where the panel is, for the log.
+pub fn describe(ns_window: *mut c_void) -> String {
+    let Some(p) = panel(ns_window) else {
+        return "no panel".into();
+    };
+    let f = p.frame();
+    format!(
+        "frame {:.0},{:.0} {:.0}x{:.0}, on active space {}, on a screen {}, drawn {}",
+        f.origin.x,
+        f.origin.y,
+        f.size.width,
+        f.size.height,
+        p.isOnActiveSpace(),
+        p.screen().is_some(),
+        is_drawn(ns_window),
+    )
 }

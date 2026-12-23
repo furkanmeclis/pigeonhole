@@ -27,6 +27,9 @@ const MENU_BAR: f64 = 30.0;
 /// A click on the icon while the panel is open first blurs the panel (which hides it), then
 /// arrives as a click; within this window that click must not reopen it.
 const REOPEN_GUARD: Duration = Duration::from_millis(350);
+/// How long after showing the panel macOS must have drawn it (it normally takes about 30 ms).
+#[cfg(target_os = "macos")]
+const DRAWN_WITHIN: Duration = Duration::from_millis(300);
 static HIDDEN_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// A physical-pixel rectangle.
@@ -86,7 +89,8 @@ pub fn place(
     let (x, y) = match (anchor, edge) {
         (Some(a), Edge::Top) => (
             (a.x + a.w / 2.0 - win_w / 2.0).clamp(min_x, max_x),
-            a.y + a.h + gap,
+            // Below the icon, but never off screen, whatever position the system reports.
+            (a.y + a.h + gap).clamp(screen.y, max_y),
         ),
         (Some(a), Edge::Bottom) => (
             (a.x + a.w / 2.0 - win_w / 2.0).clamp(min_x, max_x),
@@ -120,6 +124,36 @@ pub fn hide(app: &AppHandle) {
     *HIDDEN_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 
+/// The panel lost keyboard focus: hides it, unless it has focus again by now (showing it
+/// again in `check_drawn` blurs it for a moment, and that event arrives late).
+pub fn blurred(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if app
+        .get_webview_window(LABEL)
+        .and_then(|w| w.ns_window().ok())
+        .is_some_and(crate::panel::is_key)
+    {
+        return;
+    }
+    hide(app);
+}
+
+/// Whether the panel is open and the user can see it. On macOS a window can be "visible" and
+/// still not be drawn anywhere; a click must then show it, not hide it.
+fn is_open(w: &tauri::WebviewWindow) -> bool {
+    w.is_visible().unwrap_or(false) && drawn(w)
+}
+
+#[cfg(target_os = "macos")]
+fn drawn(w: &tauri::WebviewWindow) -> bool {
+    w.ns_window().map_or(true, crate::panel::is_drawn)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn drawn(_: &tauri::WebviewWindow) -> bool {
+    true
+}
+
 /// Shows the panel (at its default place under the menu bar) and focuses it; never hides it.
 /// Used when a notification is clicked.
 pub fn show(app: &AppHandle) {
@@ -136,7 +170,7 @@ pub fn toggle(app: &AppHandle, anchor: Option<Rect>) {
         log::warn!("popover window missing");
         return;
     };
-    if w.is_visible().unwrap_or(false) {
+    if is_open(&w) {
         hide(app);
         return;
     }
@@ -200,7 +234,10 @@ pub fn toggle(app: &AppHandle, anchor: Option<Rect>) {
 fn front(w: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     match w.ns_window() {
-        Ok(p) => crate::panel::show(p),
+        Ok(p) => {
+            crate::panel::show(p);
+            check_drawn(w.clone());
+        }
         Err(e) => {
             log::warn!("popover: no NSWindow: {e}");
             let _ = w.show();
@@ -211,6 +248,54 @@ fn front(w: &tauri::WebviewWindow) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+}
+
+/// macOS sometimes orders the panel in and gives it focus without drawing it, and keeps doing
+/// so until the app restarts. Checks that a panel just shown is drawn; if not, logs where it
+/// is and shows it once more from scratch.
+#[cfg(target_os = "macos")]
+fn check_drawn(w: tauri::WebviewWindow) {
+    tauri::async_runtime::spawn(async move {
+        for retry in [true, false] {
+            tokio::time::sleep(DRAWN_WITHIN).await;
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let w2 = w.clone();
+            let _ = w.run_on_main_thread(move || {
+                let _ = tx.send(redraw(&w2, retry));
+            });
+            if !rx.await.unwrap_or(false) {
+                return;
+            }
+        }
+    });
+}
+
+/// One check of `check_drawn`, on the main thread. True if the panel was shown again.
+#[cfg(target_os = "macos")]
+fn redraw(w: &tauri::WebviewWindow, retry: bool) -> bool {
+    let Ok(p) = w.ns_window() else {
+        return false;
+    };
+    // Closed in the meantime.
+    if !w.is_visible().unwrap_or(false) {
+        return false;
+    }
+    if crate::panel::is_drawn(p) {
+        if !retry {
+            log::info!("popover: drawn after showing it again");
+        }
+        return false;
+    }
+    let state = crate::panel::describe(p);
+    if retry {
+        log::warn!("popover: shown but not drawn ({state}); showing it again");
+        crate::panel::reshow(p);
+    } else {
+        log::error!("popover: still not drawn ({state})");
+        // Do not keep the keyboard focus in a panel nobody can see.
+        hide(w.app_handle());
+    }
+    retry
 }
 
 #[cfg(test)]
@@ -278,6 +363,20 @@ mod tests {
             place(Some(icon), Edge::Top, WIDTH, HEIGHT, second, 1.0),
             (-368, 30)
         );
+    }
+
+    #[test]
+    fn kept_on_screen_vertically() {
+        // Icon positions far below or above the screen, as for a hidden menu bar.
+        let icon = |y| Area {
+            x: 2000.0,
+            y,
+            w: 44.0,
+            h: 48.0,
+        };
+        let y = |a| place(Some(a), Edge::Top, WIDTH, HEIGHT, SCREEN, 2.0).1;
+        assert_eq!(y(icon(5000.0)), 1800 - 1200 - 16);
+        assert_eq!(y(icon(-5000.0)), 0);
     }
 
     #[test]

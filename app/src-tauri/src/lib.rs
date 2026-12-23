@@ -333,7 +333,7 @@ pub fn run() {
             WindowEvent::Focused(false)
                 if window.label() == popover::LABEL && !popover::pinned() =>
             {
-                popover::hide(window.app_handle());
+                popover::blurred(window.app_handle());
             }
             _ => {}
         })
