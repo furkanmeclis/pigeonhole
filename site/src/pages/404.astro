@@ -1,6 +1,7 @@
 ---
 import "@fontsource-variable/figtree/wght.css";
 import "../styles/global.css";
+import Credit from "../components/Credit.astro";
 import Defs from "../components/Defs.astro";
 import Hole from "../components/Hole.astro";
 import { LANGS, T, homePath } from "../i18n/index.mjs";
@@ -14,7 +15,7 @@ import { LANGS, T, homePath } from "../i18n/index.mjs";
     <title>404, Pigeonhole</title>
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
   </head>
-  <body>
+  <body class="bare">
     <Defs />
     <main class="missing container">
       <h1 class="visually-hidden">404</h1>
@@ -27,5 +28,6 @@ import { LANGS, T, homePath } from "../i18n/index.mjs";
         </section>
       ))}
     </main>
+    <footer class="container"><Credit /></footer>
   </body>
 </html>

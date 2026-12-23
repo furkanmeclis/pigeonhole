@@ -10,11 +10,13 @@ export const ACCENT = { developers: "blue", sales: "amber", support: "mint", sho
 
 export const homePath = (lang) => `/${lang}/`;
 export const audiencePath = (lang, id) => `/${lang}/${T[lang].audiences[id].slug}/`;
+export const changelogPath = (lang) => `/${lang}/${T[lang].changelog.slug}/`;
 
 /** Every page of the site, with its address in each language. */
 export const PAGES = [
   { id: "home", path: homePath },
   ...AUDIENCES.map((id) => ({ id, path: (lang) => audiencePath(lang, id) })),
+  { id: "changelog", path: changelogPath },
 ];
 
 export const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k]));

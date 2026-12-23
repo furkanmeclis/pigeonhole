@@ -1,0 +1,48 @@
+---
+import en from "../../../../CHANGELOG.md?raw";
+import { entry, released } from "../../data/changelog.mjs";
+import tr from "../../data/changelog.tr.md?raw";
+import { REPO } from "../../data/release.mjs";
+import { LANGS, PAGES, T, homePath } from "../../i18n/index.mjs";
+import Page from "../../layouts/Page.astro";
+
+export const getStaticPaths = () => LANGS.map((lang) => ({ params: { lang, changelog: T[lang].changelog.slug } }));
+
+const { lang } = Astro.params;
+const t = T[lang];
+const page = PAGES.find((p) => p.id === "changelog");
+const versions = released({ en, tr }[lang]);
+const day = (date) => new Date(date).toLocaleDateString(t.og.replace("_", "-"), { dateStyle: "long", timeZone: "UTC" });
+---
+<Page lang={lang} page={page} title={t.changelog.title} description={t.changelog.description} image={`/og-${lang}.jpg`}>
+  <section class="hero">
+    <div class="container hero-head">
+      <h1>{t.changelog.name}</h1>
+      <p class="lead">{t.changelog.lead}</p>
+    </div>
+  </section>
+  {versions.map(({ version, date, intro, sections: [highlights, ...sections] }, i) => (
+    <article id={`v${version}`} aria-labelledby={`title-${version}`}>
+      <div class="wall">
+        <div class="container version-grid">
+          <div class="version-head">
+            <h2 id={`title-${version}`}>{version}</h2>
+            <p class="version-about"><time datetime={date}>{day(date)}</time> {intro}</p>
+            {i === 0 && <a class="btn" href={`${homePath(lang)}#${t.ids.install}`}>{t.install.h2}</a>}
+            <a class="more" href={`${REPO}/releases/tag/v${version}`}>{t.changelog.release}</a>
+          </div>
+          <div>
+            <h3>{highlights.title}</h3>
+            <ul class="highlights">{highlights.entries.map((e) => <li><span set:html={entry(e)} /></li>)}</ul>
+          </div>
+        </div>
+      </div>
+      {sections.map(({ title, entries }) => (
+        <section class="container version-grid">
+          <h3 class="entries-title">{title}</h3>
+          <ul class="entries">{entries.map((e) => <li><span set:html={entry(e)} /></li>)}</ul>
+        </section>
+      ))}
+    </article>
+  ))}
+</Page>

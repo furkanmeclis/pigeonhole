@@ -20,7 +20,6 @@ export default {
     h1: ["Customers write on WhatsApp,", "your agent gets it done."],
     lead: "It sees only the chats you open. Everything else stays shut.",
     watch: "Watch how it works",
-    install: "Install on your Mac",
   },
 
   rack: {
@@ -141,22 +140,19 @@ export default {
   },
 
   install: {
-    h2: "Install on your Mac",
-    pending: {
-      title: "Version {version} is not released yet.",
-      body: "The download will be on GitHub Releases. Until then, you can build it from source.",
-      button: "Open GitHub Releases",
-    },
-    released: {
-      title: "Version {version} is out.",
-      body: "There is a separate DMG for Apple Silicon and Intel. Download it, open it and drag Pigeonhole into Applications.",
-      button: "Download from GitHub Releases",
-    },
-    build: "Build from source",
+    h2: "Download Pigeonhole",
+    state: "Version {version} is out.",
+    changes: "What’s in this version",
+    files: { silicon: "macOS, Apple Silicon", intel: "macOS, Intel", windows: "Windows 10 and 11" },
+    hints: [
+      ["Which Mac?", "Open About This Mac in the Apple menu. If it says Chip, choose Apple Silicon. If it says Processor, choose Intel."],
+      ["On a Mac", "Open the DMG and drag Pigeonhole into Applications. It needs macOS 13 or later."],
+      ["On Windows", "The installer isn’t code-signed, so SmartScreen may warn you. If you downloaded it here, choose More info, then Run anyway."],
+    ],
+    build: "Or build it from source",
     needs: "Needs macOS 13 or later, Xcode Command Line Tools, Go 1.26, Rust, Node.js 22 and pnpm.",
     copy: "Copy",
     copied: "Copied",
-    windows: "0.0.1 also comes with an installer for Windows 10 and 11. It isn’t code-signed, so SmartScreen may warn you.",
     clients: {
       caption: "After you press Connect",
       rows: [
@@ -170,11 +166,19 @@ export default {
     },
   },
 
+  changelog: {
+    slug: "changelog",
+    name: "Changelog",
+    title: "Pigeonhole changelog: what changed in each version",
+    description: "What was added, changed and fixed in every version of Pigeonhole: the highlights and the full list.",
+    lead: "What was added, changed and fixed in each version.",
+    release: "This release on GitHub",
+  },
+
   footer: {
     tagline: "Many agents, one guarded door.",
     pages: "Who it’s for",
     project: "Project",
-    source: "Source code",
     releases: "Releases",
     security: "Report a vulnerability",
     license: "GPL-3.0 licence",
@@ -192,7 +196,6 @@ export default {
     more: "What else the same setup handles",
     limits: "Know this first",
     next: "Other work",
-    install: "Install on your Mac",
     alt: {
       project: "New project dialog with the project name typed in",
       chats: "Add a group dialog: one group added, the other chats still shut",

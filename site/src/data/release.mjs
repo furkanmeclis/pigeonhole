@@ -1,9 +1,14 @@
-// The one place that knows whether Pigeonhole can be downloaded.
-//
-// null: nothing is published yet, so the site says so and offers the build steps.
-// Once a release is on GitHub, set this to its version, for example "0.0.1".
-export const RELEASE = null;
+// The version the site offers. Change it once that release is public on GitHub: the download
+// buttons and the changelog page follow it.
+export const RELEASE = "0.0.1";
 
-export const NEXT_VERSION = "0.0.1";
 export const REPO = "https://github.com/furkanmeclis/pigeonhole";
 export const RELEASES_URL = `${REPO}/releases/latest`;
+
+/** The installers, named as .github/workflows/release.yml names them. */
+const installer = (name) => `${RELEASES_URL}/download/Pigeonhole_${RELEASE}_${name}`;
+export const DOWNLOADS = {
+  silicon: installer("aarch64.dmg"),
+  intel: installer("x64.dmg"),
+  windows: installer("x64-setup.exe"),
+};

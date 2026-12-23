@@ -3,6 +3,7 @@
 // wherever those rules don't run, and offers both languages when scripts are off.
 import "@fontsource-variable/figtree/wght.css";
 import "../styles/global.css";
+import Credit from "../components/Credit.astro";
 import { LANGS, PAGES, T, homePath } from "../i18n/index.mjs";
 const abs = (p) => new URL(p, Astro.site).href;
 ---
@@ -22,12 +23,13 @@ const abs = (p) => new URL(p, Astro.site).href;
       location.replace((tr ? "/tr/" : "/en/") + location.hash);
     </script>
   </head>
-  <body>
+  <body class="bare">
     <main class="choose container">
       <h1><img src="/icon-256.png" width="96" height="96" alt="" />Pigeonhole</h1>
       <ul>
         {LANGS.map((l) => <li><a class="btn" href={homePath(l)} hreflang={l} lang={l}>{T[l].self}</a></li>)}
       </ul>
     </main>
+    <footer class="container"><Credit /></footer>
   </body>
 </html>

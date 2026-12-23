@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { released } from "../src/data/changelog.mjs";
 import { AUDIENCES, LANGS, PAGES, T } from "../src/i18n/index.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,6 +18,14 @@ const copy = Object.fromEntries(LANGS.map((l) => [l, new Map(leaves(T[l]))]));
 for (const a of LANGS)
   for (const b of LANGS) for (const key of copy[a].keys()) expect(copy[b].has(key), `copy: ${key} is in ${a} but not in ${b}`);
 for (const l of LANGS) for (const [key, value] of copy[l]) expect(value !== "" || key.endsWith(".code"), `copy: ${l}${key} is empty`);
+
+// ---------------------------------------------------------------- the changelog
+const notes = (file) =>
+  released(readFileSync(path.join(root, file), "utf8"))
+    .map((v) => `${v.version} of ${v.date} with ${v.sections.map((s) => s.entries.length).join(" + ")} entries`)
+    .join(", ");
+const [english, turkish] = [notes("../CHANGELOG.md"), notes("src/data/changelog.tr.md")];
+expect(english === turkish, `changelog: CHANGELOG.md has ${english}, changelog.tr.md has ${turkish}`);
 
 // ---------------------------------------------------------------- the pages
 const file = (url) => path.join(dist, decodeURIComponent(url), url.endsWith("/") ? "index.html" : "");

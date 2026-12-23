@@ -1,6 +1,7 @@
 ---
-import { AUDIENCES, LANGS, T, audiencePath } from "../i18n/index.mjs";
+import { AUDIENCES, LANGS, T, audiencePath, changelogPath } from "../i18n/index.mjs";
 import { RELEASES_URL, REPO } from "../data/release.mjs";
+import Credit from "./Credit.astro";
 import Hole from "./Hole.astro";
 const { lang, page } = Astro.props;
 const t = T[lang];
@@ -17,7 +18,7 @@ const other = LANGS.find((l) => l !== lang);
     </nav>
     <nav class="end-links" aria-label={t.footer.project}>
       <ul>
-        <li><a href={REPO}>{t.footer.source}</a></li>
+        <li><a href={changelogPath(lang)}>{t.changelog.name}</a></li>
         <li><a href={RELEASES_URL}>{t.footer.releases}</a></li>
         <li><a href={`${REPO}/blob/main/SECURITY.md`}>{t.footer.security}</a></li>
         <li><a href={`${REPO}/blob/main/LICENSE`}>{t.footer.license}</a></li>
@@ -25,5 +26,6 @@ const other = LANGS.find((l) => l !== lang);
       </ul>
     </nav>
     <p class="legal">{t.footer.legal} {t.footer.privacy}</p>
+    <Credit />
   </div>
 </footer>
