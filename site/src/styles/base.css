@@ -1,0 +1,27 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+html { scroll-padding-top: var(--space-xl); scrollbar-color: var(--color-rule-strong) transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body { margin: 0; background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.55; -webkit-font-smoothing: antialiased; }
+::selection { background: color-mix(in oklab, var(--blue) 40%, transparent); }
+:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+h1, h2, h3 { margin: 0; font-family: var(--font-display); font-weight: 700; font-synthesis: none; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
+h1 { font-size: var(--text-display); line-height: 1.03; letter-spacing: var(--tracking-display); }
+h2 { font-size: var(--text-section); line-height: 1.07; letter-spacing: var(--tracking-section); }
+h3 { font-size: var(--text-lg); line-height: 1.25; letter-spacing: -0.012em; }
+p { margin: 0; text-wrap: pretty; max-width: 65ch; }
+ul, ol, dl, dd { margin: 0; padding: 0; }
+ul[class], ol[class], nav ul { list-style: none; }
+b { font-weight: 700; }
+code { font-family: var(--font-code); font-size: 0.9em; }
+img, video { max-width: 100%; height: auto; display: block; }
+svg { display: block; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; }
+.container { width: 100%; max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter); }
+.num { font-variant-numeric: tabular-nums; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0ms !important; scroll-behavior: auto !important; }
+}

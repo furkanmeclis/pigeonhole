@@ -1,0 +1,297 @@
+// The five walkthroughs. Everything here is invented: names, numbers, messages, prices.
+// `ui` drives the real app for the screenshots, `work` is what happens once the agent is connected.
+// The all-zero IBAN has a valid checksum, so the app's masking would replace it, and nobody owns it.
+
+const personal = {
+  tr: [
+    { name: "Aile", participants: 6 },
+    { name: "Halı saha salı", participants: 14 },
+    { name: "Site yönetimi", participants: 38 },
+    { name: "3-B velileri", participants: 27 },
+  ],
+  en: [
+    { name: "Family", participants: 6 },
+    { name: "Tuesday football", participants: 14 },
+    { name: "Building residents", participants: 38 },
+    { name: "Class 3B parents", participants: 27 },
+  ],
+};
+
+export const STEPS = {
+  tr: [
+    ["Proje kurun", "Her müşteri ya da iş için bir proje."],
+    ["Sohbetleri seçin", "Eklemediğiniz sohbeti agent hiç görmez."],
+    ["Agent'ı bağlayın", "Tek tık. Ayar dosyasını Pigeonhole yazar."],
+    ["Siz onaylayın", "Agent izin ister. Projeyi ve yetkiyi siz seçersiniz."],
+    ["Agent çalışsın", ""],
+  ],
+  en: [
+    ["Create a project", "One for each client or job."],
+    ["Choose the chats", "Chats you don't add stay invisible to the agent."],
+    ["Connect the agent", "One click. Pigeonhole writes the settings file."],
+    ["You approve it", "The agent asks. You pick the project and what it may do."],
+    ["The agent gets to work", ""],
+  ],
+};
+
+export const SCENARIOS = {
+  developers: {
+    accent: "#5AB8FF",
+    client: "claude-code",
+    clientName: "Claude Code",
+    agent: "claude-code",
+    add: "group",
+    write: true,
+    expiry: null,
+    tr: {
+      audience: "Yazılımcılar",
+      poster: "Hata WhatsApp'tan gelir, düzeltme oraya döner.",
+      hook: ["Müşteriniz hatayı WhatsApp'a yazıyor.", "Agent'ınız o grubu göremiyor."],
+      project: "Acme Mobil",
+      group: { name: "Acme Mobil hata bildirimi", participants: 9 },
+      work: {
+        sub: "Hatayı okur, kodda düzeltir, gruba yazar.",
+        prompt: "Acme Mobil grubunu dinle. Hata gelirse düzelt, sonra gruba yaz.",
+        chat: "Acme Mobil hata bildirimi",
+        script: [
+          { phone: "in", who: "Mert Kaya", text: "Ödeme ekranında Devam butonu çalışmıyor. Android 14, uygulama 2.4.0" },
+          { tool: "wait_for_messages", out: "Mert Kaya: Ödeme ekranında Devam butonu çalışmıyor…" },
+          { log: "CheckoutScreen.kt düzeltildi", detail: "+3 −1, testler geçti" },
+          { tool: "send_message", out: "gönderildi" },
+          { phone: "out", text: "Buldum: klavye açılınca buton altta kalıyordu. 2.4.1'de düzelttim, test sürümü bugün sizde." },
+          { phone: "in", who: "Mert Kaya", text: "Süper, teşekkürler!" },
+        ],
+      },
+    },
+    en: {
+      audience: "Developers",
+      poster: "The bug arrives on WhatsApp. So does the fix.",
+      hook: ["Your client reports bugs on WhatsApp.", "Your agent can't see that group."],
+      project: "Acme Mobile",
+      group: { name: "Acme Mobile bug reports", participants: 9 },
+      work: {
+        sub: "It reads the bug, fixes the code and replies in the group.",
+        prompt: "Watch the Acme Mobile group. When a bug comes in, fix it, then reply there.",
+        chat: "Acme Mobile bug reports",
+        script: [
+          { phone: "in", who: "Mert Kaya", text: "The Continue button on the payment screen does nothing. Android 14, app 2.4.0" },
+          { tool: "wait_for_messages", out: "Mert Kaya: The Continue button on the payment…" },
+          { log: "Fixed CheckoutScreen.kt", detail: "+3 −1, tests pass" },
+          { tool: "send_message", out: "sent" },
+          { phone: "out", text: "Found it: the keyboard covered the button. Fixed in 2.4.1, you'll have a test build today." },
+          { phone: "in", who: "Mert Kaya", text: "Great, thank you!" },
+        ],
+      },
+    },
+  },
+
+  sales: {
+    accent: "#FFC94A",
+    client: "claude-desktop",
+    clientName: "Claude Desktop",
+    agent: "claude-desktop",
+    add: "contact",
+    write: true,
+    expiry: null,
+    contact: { name: "Elif Şahin", phone: "+90 555 000 00 13" },
+    tr: {
+      audience: "Satış ekipleri",
+      poster: "Fiyat soran müşteri yanıtsız kalmasın.",
+      hook: ["Müşteri fiyatı WhatsApp'tan soruyor.", "Siz toplantıdasınız."],
+      project: "Toptan Satış",
+      group: { name: "Bayi siparişleri", participants: 21 },
+      work: {
+        sub: "Fiyat listenizle yanıtlar, siparişi yazar.",
+        prompt: "Toptan Satış mesajlarını fiyat listemle yanıtla, siparişleri tabloya ekle.",
+        chat: "Elif Şahin",
+        script: [
+          { phone: "in", who: "Elif Şahin", text: "Merhaba, 40 koli A4 kâğıt için fiyat alabilir miyim?" },
+          { tool: "wait_for_messages", out: "Elif Şahin: Merhaba, 40 koli A4 kâğıt için…" },
+          { log: "fiyat-listesi.xlsx okundu", detail: "A4 kâğıt, koli: 620 TL" },
+          { tool: "send_message", out: "gönderildi" },
+          { phone: "out", text: "Merhaba Elif Hanım. 40 koli 24.800 TL + KDV. Teklif cuma 18.00'e kadar geçerli." },
+          { phone: "in", who: "Elif Şahin", text: "Tamam, onaylıyorum." },
+          { log: "siparisler.xlsx güncellendi", detail: "Elif Şahin, 40 koli, 24.800 TL" },
+        ],
+      },
+    },
+    en: {
+      audience: "Sales teams",
+      poster: "A customer asking for a price gets one.",
+      hook: ["A customer asks for a price on WhatsApp.", "You are in a meeting."],
+      project: "Wholesale",
+      group: { name: "Dealer orders", participants: 21 },
+      work: {
+        sub: "It answers from your price list and records the order.",
+        prompt: "Answer Wholesale messages from my price list and add orders to the sheet.",
+        chat: "Elif Şahin",
+        script: [
+          { phone: "in", who: "Elif Şahin", text: "Hi, could I get a price for 40 boxes of A4 paper?" },
+          { tool: "wait_for_messages", out: "Elif Şahin: Hi, could I get a price for 40…" },
+          { log: "Read price-list.xlsx", detail: "A4 paper, box: $18" },
+          { tool: "send_message", out: "sent" },
+          { phone: "out", text: "Hi Elif. 40 boxes come to $720 plus VAT. The quote is good until Friday, 6 pm." },
+          { phone: "in", who: "Elif Şahin", text: "Great, go ahead." },
+          { log: "Updated orders.xlsx", detail: "Elif Şahin, 40 boxes, $720" },
+        ],
+      },
+    },
+  },
+
+  shops: {
+    accent: "#FF7A59",
+    client: "claude-desktop",
+    clientName: "Claude Desktop",
+    agent: "claude-desktop",
+    add: "contact",
+    write: true,
+    expiry: null,
+    contact: { name: "Ayşe Demir", phone: "+90 555 000 00 10" },
+    tr: {
+      audience: "Küçük işletmeler",
+      poster: "Eliniz hamurdayken siparişler yazılsın.",
+      hook: ["Siparişler sesli mesajla geliyor.", "Eliniz hamurda."],
+      project: "Acme Fırın",
+      group: { name: "Fırın siparişleri", participants: 12 },
+      work: {
+        sub: "Sesli mesajı yazıdan okur, siparişi onaylar.",
+        prompt: "Fırın siparişlerini al, müşteriye onay yaz, yarının listesini hazırla.",
+        chat: "Ayşe Demir",
+        script: [
+          { phone: "in", who: "Ayşe Demir", voice: "0:07", text: "Yarın sabah ona iki tepsi su böreği alabilir miyim?" },
+          { tool: "wait_for_messages", out: "Ayşe Demir, sesli mesaj", detail: "“Yarın sabah ona iki tepsi su böreği…”" },
+          { tool: "send_message", out: "gönderildi" },
+          { phone: "out", text: "Tabii Ayşe Hanım, yarın 10.00 için 2 tepsi su böreği yazdım." },
+          { phone: "in", who: "Ayşe Demir", text: "Harika, görüşürüz." },
+          { log: "Yarının listesi", detail: "10.00, Ayşe Demir, 2 tepsi su böreği" },
+        ],
+      },
+    },
+    en: {
+      audience: "Small businesses",
+      poster: "Orders get written down while you bake.",
+      hook: ["Orders come in as voice messages.", "Your hands are in the dough."],
+      project: "Acme Bakery",
+      group: { name: "Bakery orders", participants: 12 },
+      work: {
+        sub: "It reads the voice message as text and confirms the order.",
+        prompt: "Take the bakery orders, confirm each one and prepare tomorrow's list.",
+        chat: "Ayşe Demir",
+        script: [
+          { phone: "in", who: "Ayşe Demir", voice: "0:07", text: "Could I pick up two trays of börek at ten tomorrow?" },
+          { tool: "wait_for_messages", out: "Ayşe Demir, voice message", detail: "“Could I pick up two trays of börek at ten…”" },
+          { tool: "send_message", out: "sent" },
+          { phone: "out", text: "Of course, Ayşe. Two trays of börek for tomorrow at 10:00." },
+          { phone: "in", who: "Ayşe Demir", text: "Perfect, see you then." },
+          { log: "Tomorrow's list", detail: "10:00, Ayşe Demir, 2 trays of börek" },
+        ],
+      },
+    },
+  },
+
+  support: {
+    accent: "#3DD6A3",
+    client: "codex",
+    clientName: "Codex",
+    agent: "codex",
+    add: "group",
+    write: true,
+    expiry: null,
+    masking: true,
+    tr: {
+      audience: "Müşteri destek",
+      poster: "Destek talebi yanıt bulsun, IBAN gizli kalsın.",
+      hook: ["Müşteri iade istiyor, IBAN'ını da yazmış.", "Bunu agent'a olduğu gibi veremezsiniz."],
+      project: "Müşteri Destek",
+      group: { name: "Acme destek hattı", participants: 46 },
+      work: {
+        sub: "Talebi yanıtlar. Maskeleme açıkken IBAN'ı görmez.",
+        prompt: "Destek mesajlarını yanıtla, her iade için kayıt aç.",
+        chat: "Acme destek hattı",
+        script: [
+          { phone: "in", who: "Mert Kaya", text: "Kargom kırık geldi, iade istiyorum. IBAN: TR47 0000 0000 0000 0000 0000 00" },
+          { tool: "wait_for_messages", out: "Mert Kaya: Kargom kırık geldi, iade istiyorum. IBAN: ", mask: "[IBAN]" },
+          { log: "İade kaydı açıldı", detail: "D-1042, kırık ürün" },
+          { tool: "send_message", out: "gönderildi" },
+          { phone: "out", text: "Geçmiş olsun Mert Bey. İade kaydınız açıldı: D-1042. Ekibimiz bugün sizi arayacak." },
+          { phone: "in", who: "Mert Kaya", text: "Teşekkür ederim." },
+        ],
+      },
+    },
+    en: {
+      audience: "Support teams",
+      poster: "The request gets an answer. The IBAN stays hidden.",
+      hook: ["A customer wants a refund and typed their IBAN.", "You can't hand that to an agent as it is."],
+      project: "Customer Support",
+      group: { name: "Acme support line", participants: 46 },
+      work: {
+        sub: "It answers the request. With masking on, it never sees the IBAN.",
+        prompt: "Answer support messages and open a ticket for every return.",
+        chat: "Acme support line",
+        script: [
+          { phone: "in", who: "Mert Kaya", text: "My parcel arrived broken, I want a refund. IBAN: TR47 0000 0000 0000 0000 0000 00" },
+          { tool: "wait_for_messages", out: "Mert Kaya: My parcel arrived broken, I want a refund. IBAN: ", mask: "[IBAN]" },
+          { log: "Opened a return", detail: "D-1042, damaged item" },
+          { tool: "send_message", out: "sent" },
+          { phone: "out", text: "Sorry about that, Mert. Your return is open: D-1042. Our team will call you today." },
+          { phone: "in", who: "Mert Kaya", text: "Thank you." },
+        ],
+      },
+    },
+  },
+
+  agencies: {
+    accent: "#5AB8FF",
+    client: "cursor",
+    clientName: "Cursor",
+    agent: "cursor",
+    add: "group",
+    write: true,
+    expiry: "7d",
+    tr: {
+      audience: "Ajanslar ve serbest çalışanlar",
+      poster: "Her müşteriye ayrı proje, ayrı agent.",
+      hook: ["Üç müşteri, üç grup, tek telefon.", "Agent'lar birbirine karışmamalı."],
+      project: "Acme Turizm",
+      others: ["Acme Fırın", "Acme Mobil"],
+      group: { name: "Acme Turizm tasarım", participants: 7 },
+      work: {
+        sub: "Kendi müşterisine çalışır, diğerlerini göremez.",
+        prompt: "Acme Turizm isteklerini yap, bitince gruba yaz.",
+        chat: "Acme Turizm tasarım",
+        script: [
+          { phone: "in", who: "Elif Şahin", text: "Ana sayfadaki fotoğrafı kış sezonuna çevirebilir miyiz?" },
+          { tool: "wait_for_messages", out: "Elif Şahin: Ana sayfadaki fotoğrafı kış…" },
+          { log: "hero.jpg değişti", detail: "önizleme hazır" },
+          { tool: "send_message", out: "gönderildi" },
+          { phone: "out", text: "Kış fotoğrafını koydum, önizlemede görebilirsiniz. Onaylarsanız yayına alıyorum." },
+          { tool: "get_history", arg: "Acme Fırın", deny: "not permitted" },
+        ],
+      },
+    },
+    en: {
+      audience: "Agencies and freelancers",
+      poster: "One project and one agent per client.",
+      hook: ["Three clients, three groups, one phone.", "Their agents must not mix."],
+      project: "Acme Travel",
+      others: ["Acme Bakery", "Acme Mobile"],
+      group: { name: "Acme Travel design", participants: 7 },
+      work: {
+        sub: "It works for its own client and can't see the others.",
+        prompt: "Do what Acme Travel asks for, then reply in the group.",
+        chat: "Acme Travel design",
+        script: [
+          { phone: "in", who: "Elif Şahin", text: "Can we switch the homepage photo to the winter season?" },
+          { tool: "wait_for_messages", out: "Elif Şahin: Can we switch the homepage photo…" },
+          { log: "Replaced hero.jpg", detail: "preview is ready" },
+          { tool: "send_message", out: "sent" },
+          { phone: "out", text: "The winter photo is in, you can see it in the preview. Say the word and I'll publish it." },
+          { tool: "get_history", arg: "Acme Bakery", deny: "not permitted" },
+        ],
+      },
+    },
+  },
+};
+
+export const IDS = Object.keys(SCENARIOS);
+export { personal };

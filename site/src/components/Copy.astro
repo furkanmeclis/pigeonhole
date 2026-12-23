@@ -1,0 +1,8 @@
+---
+// A block of text with a copy button. The button appears only when scripts can run it.
+const { text, label, done, code = false } = Astro.props;
+---
+<div class:list={["copy", code && "is-code"]} data-copy>
+  {code ? <pre tabindex="0"><code>{text}</code></pre> : <p>{text}</p>}
+  <button class="btn quiet" type="button" data-done={done} hidden>{label}</button>
+</div>
