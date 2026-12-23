@@ -3,6 +3,7 @@
 //! panel (popover.rs), the control API client and event stream (control.rs) and the main window
 //! (title-bar double-click: titlebar.rs).
 
+mod autostart;
 mod control;
 mod export;
 mod i18n;
@@ -202,7 +203,11 @@ fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // macOS registers a login item instead (autostart.rs).
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_autostart::Builder::new().build());
+    let app = builder
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -216,10 +221,6 @@ pub fn run() {
         )
         .plugin(navigation_guard())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
@@ -238,6 +239,8 @@ pub fn run() {
             open_main,
             hide_tray,
             quit_app,
+            autostart::autostart_state,
+            autostart::autostart_set,
             export::save_export,
             notify::notification_permission,
             updater::update_state,
@@ -247,6 +250,13 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            // Off the main thread: it talks to the system's login item service.
+            #[cfg(target_os = "macos")]
+            {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || autostart::migrate(&h));
+            }
 
             let token = sidecar::load_or_create_token();
             let shared = Arc::new(Shared::new(token));

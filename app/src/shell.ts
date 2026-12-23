@@ -1,5 +1,5 @@
 // Commands the Rust shell offers the menu-bar popover (capabilities/tray.json) and, for
-// notification_permission and quit_app, the main window (capabilities/default.json).
+// notification_permission, autostart_* and quit_app, the main window (capabilities/default.json).
 
 import { invoke } from "@tauri-apps/api/core";
 
@@ -18,6 +18,9 @@ export interface ShellState {
 /** "unavailable": this process cannot post notifications at all (macOS build without a bundle identifier). */
 export type NotificationPermission = "granted" | "denied" | "unknown" | "unavailable";
 
+/** Open at login (autostart.rs). "blocked": turned off in macOS System Settings, where only the owner can allow it. */
+export type Autostart = "on" | "off" | "blocked";
+
 export const shell = {
   state: () => invoke<ShellState>("shell_state"),
   retry: () => invoke<void>("retry_sidecar"),
@@ -27,4 +30,8 @@ export const shell = {
   quit: () => invoke<void>("quit_app"),
   /** Main window only: whether notifications are allowed; `request` asks the system (macOS). */
   notificationPermission: (request: boolean) => invoke<NotificationPermission>("notification_permission", { request }),
+  /** Main window only: whether the app opens at login. */
+  autostart: () => invoke<Autostart>("autostart_state"),
+  /** Main window only: turns open at login on or off; the answer is the state afterwards. */
+  setAutostart: (on: boolean) => invoke<Autostart>("autostart_set", { on }),
 };

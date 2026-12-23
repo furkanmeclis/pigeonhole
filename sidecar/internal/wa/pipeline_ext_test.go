@@ -157,3 +157,51 @@ func TestPipeline_HistoryUsesHistoryPublisherAndCounts(t *testing.T) {
 }
 
 var _ = waE2E.Message{}
+
+func timedMsg(id string, sec uint64) *waHistorySync.HistorySyncMsg {
+	m := webMsg(id, id)
+	m.Message.MessageTimestamp = proto.Uint64(sec)
+	return m
+}
+
+func syncOf(typ waHistorySync.HistorySync_HistorySyncType, msgs ...*waHistorySync.HistorySyncMsg) *waHistorySync.HistorySync {
+	return &waHistorySync.HistorySync{SyncType: typ.Enum(), Conversations: []*waHistorySync.Conversation{{ID: proto.String(allowedPN), Messages: msgs}}}
+}
+
+func TestPipeline_HistoryOldestFirst(t *testing.T) {
+	for name, msgs := range map[string][]*waHistorySync.HistorySyncMsg{
+		"newest first": {timedMsg("D", 30), timedMsg("C", 20), timedMsg("B", 20), timedMsg("A", 10)},
+		"oldest first": {timedMsg("A", 10), timedMsg("B", 20), timedMsg("C", 20), timedMsg("D", 30)},
+	} {
+		var calls []string
+		p, _, _, _ := newPipe()
+		h := &histHub{}
+		p.Hub = h
+		p.IngestHistory(ctx(), syncOf(waHistorySync.HistorySync_RECENT, msgs...), parseFake(&calls))
+		got := ""
+		for _, x := range h.hist {
+			got += x.ev.ID
+			if x.ev.Backfill {
+				t.Fatalf("%s: %s marked as backfill", name, x.ev.ID)
+			}
+		}
+		if got != "ABCD" {
+			t.Fatalf("%s: published %s", name, got)
+		}
+	}
+}
+
+// The answer to fetch_history is stored, counted and marked, but monitors only get history_filled.
+func TestPipeline_OnDemandStoredNotPublished(t *testing.T) {
+	var calls []string
+	p, _, s, _ := newPipe()
+	h := &histHub{}
+	p.Hub = h
+	n := p.IngestHistory(ctx(), syncOf(waHistorySync.HistorySync_ON_DEMAND, timedMsg("B", 20), timedMsg("A", 10)), parseFake(&calls))
+	if n[allowedPN] != 2 || len(h.hist) != 0 || len(h.pubs) != 0 {
+		t.Fatalf("counts %v, published %d+%d", n, len(h.hist), len(h.pubs))
+	}
+	if len(s.saved) != 2 || s.saved[0].ID != "A" || s.saved[1].ID != "B" || !s.saved[0].Backfill || !s.saved[1].Backfill {
+		t.Fatalf("saved %+v", s.saved)
+	}
+}

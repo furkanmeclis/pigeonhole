@@ -284,10 +284,10 @@ MCP server configuration lives.
 |---------------------|---------------------------------------------------------------------------------|
 | `hello`             | Introduce the session (required first call). Returns projects, write permission, limits and the quiet hours state (`quiet_hours`: `open`, `until`). |
 | `list_projects`     | List the agent's projects and their member chats. Each member has a `chat` value that every other tool accepts as is. |
-| `open_monitor`      | Open a monitor on a project and return a `monitor_id`. Optional `since` first replays stored messages: those stored after a message id (such as the last `cursor`) or timestamped after an RFC 3339 time, up to 400; optional `include_own: false` hides messages sent from the linked account; optional `alerts_only: true` delivers only messages that matched a keyword alert (and history events). |
-| `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s). Returns a `cursor` (the last delivered event id). |
+| `open_monitor`      | Open a monitor on a project and return a `monitor_id`. Optional `since` first replays stored messages: those stored after a message id (such as the last `cursor`) or timestamped after an RFC 3339 time, up to 400; optional `include_own: false` hides messages sent from the linked account; optional `alerts_only: true` delivers only messages that matched a keyword alert (and history events). Also returns a `cursor`. |
+| `wait_for_messages` | Long-poll a monitor for new events (default 25 s, max 55 s). Returns a `cursor`: the point to resume from, set even when no event came. |
 | `close_monitor`     | Close a monitor. Monitors idle for 10 minutes close on their own; reopen with `since` set to the last `cursor` to miss nothing. |
-| `get_history`       | Stored message history of a chat in one of the agent's projects, oldest first. Optional `since` (RFC 3339) or `days` (1–30) limits it to a period; `more: true` then means older messages of the period were left out (page with `before`). |
+| `get_history`       | Stored message history of a chat in one of the agent's projects, oldest first. Optional `since` (RFC 3339) or `days` (1–30) limits it to a period; `more: true` then means older messages of the period were left out (page with `before`). `no_older_stored: true` means nothing older of the chat is stored; `hint` is added when `fetch_history` may bring more. |
 | `fetch_history`     | Ask the linked phone for older messages of an allowed chat, `days` back (1–30, default 7). Returns `status: requested` at once; monitors get `history_filled` (`history.count`) or `history_fill_failed` (`history.reason`) within about a minute. Max 3 per hour per agent, one request per chat at a time. |
 | `get_media`         | Download a message's media. Images up to 5 MB inline, otherwise a local path. With `keyframe` (1-based), returns a still of a transcribed video instead. |
 | `get_transcript`    | Read the stored transcript of a voice, audio or video message (transcription extension). |
@@ -300,8 +300,12 @@ MCP server configuration lives.
 A chat can be written as `+905321234567`, `905321234567`, `…@s.whatsapp.net`, `…@g.us` or `…@lid`.
 Replay with `since` covers new messages and reactions only. Edits and deletions of messages from
 before `since` are not replayed; a replayed message shows its current text. An edit or deletion id
-used as `since` resolves to the edited message's own row. If more than 400 messages qualify, the
+used as `since` resolves to the edited message's own row. After a message id, older messages that
+`fetch_history` brought in are left out as well; a time includes them. If more than 400 messages qualify, the
 newest 400 are replayed and `truncated` is set: fetch the rest with `get_history`.
+
+Treat `cursor` as opaque and keep the latest one. It never moves back, so an edit of an old
+message does not make a resumed monitor repeat what came after it.
 
 ### Reading a period, and older messages
 
@@ -309,7 +313,8 @@ newest 400 are replayed and `truncated` is set: fetch the rest with `get_history
 chat was added to a project later, older messages were never stored: `fetch_history` asks your
 phone for them (WhatsApp's on-demand history sync, up to 6 requests of 50 messages, anchored on
 the oldest stored message). The answer takes the same path as every other message: only chats in
-an active project are stored. Then call `get_history` again.
+an active project are stored. Monitors get one `history_filled` event, not the messages
+themselves; call `get_history` again to read them.
 
 - The phone must be online and decides how much it sends. If it does not answer within 60
   seconds, monitors get `history_fill_failed` with `reason: no_response`; `not_connected` and

@@ -423,6 +423,9 @@
     "startupHint": "Pigeonhole lives in the menu bar; closing this window keeps it running.",
     "autostart": "Open at login",
     "autostartHint": "Start Pigeonhole when you log in to this Mac.",
+    "autostartFailed": "Could not change whether Pigeonhole opens at login.",
+    "autostartBlocked": "Pigeonhole is turned off in Login Items.",
+    "autostartBlockedHint": "Allow it in System Settings → General → Login Items & Extensions.",
     "rerunSetup": "Run setup again",
     "saved": "Saved",
     "privacy": {

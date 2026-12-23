@@ -109,3 +109,69 @@ func TestReplay_UpsertKeepsRowID(t *testing.T) {
 		t.Fatalf("rowid changed %d -> %d", r1, r2)
 	}
 }
+
+// Messages fetched from the phone on request are older than any cursor, wherever they are
+// stored. They must neither be replayed from an id nor push new messages out of the limit.
+func TestReplay_SkipsBackfillAfterRow(t *testing.T) {
+	db, _ := openTemp(t)
+	now := time.Now().Truncate(time.Millisecond)
+	save := func(id string, ts time.Time, backfill bool) {
+		t.Helper()
+		ev := text(id, ts, id)
+		ev.Backfill = backfill
+		if err := db.SaveMessage(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("cur", now, false)
+	save("new", now.Add(time.Second), false)
+	for _, id := range []string{"b1", "b2", "b3"} {
+		save(id, now.Add(-time.Hour), true)
+	}
+	row, err := db.MessageRowID(ctx, "cur", []string{chat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs, more, err := db.MessagesAfterRow(ctx, []string{chat}, row, 2)
+	if err != nil || more || ids(evs) != "new" {
+		t.Fatalf("got %s more=%v %v", ids(evs), more, err)
+	}
+	// A replay from a time and the history include them.
+	if evs, _, _ = db.MessagesAfterTime(ctx, []string{chat}, now.Add(-2*time.Hour), 10); ids(evs) != "b1,b2,b3,cur,new" {
+		t.Fatalf("after time: %s", ids(evs))
+	}
+	if evs, _ = db.History(ctx, chat, time.Time{}, 10); ids(evs) != "b1,b2,b3,cur,new" {
+		t.Fatalf("history: %s", ids(evs))
+	}
+	// Fetching a message again does not turn a new one into a backfilled one.
+	save("new", now.Add(time.Second), true)
+	if evs, _, _ = db.MessagesAfterRow(ctx, []string{chat}, row, 10); ids(evs) != "new" {
+		t.Fatalf("after refetch: %s", ids(evs))
+	}
+}
+
+func TestLatestStored(t *testing.T) {
+	db, _ := openTemp(t)
+	now := time.Now().Truncate(time.Millisecond)
+	if id, row, err := db.LatestStored(ctx, []string{chat}); id != "" || row != 0 || err != nil {
+		t.Fatalf("empty: %q %d %v", id, row, err)
+	}
+	for i, id := range []string{"a", "b", "c"} {
+		if err := db.SaveMessage(ctx, text(id, now.Add(-time.Duration(i)*time.Hour), id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id, _, err := db.LatestStored(ctx, []string{chat}); id != "c" || err != nil {
+		t.Fatalf("latest: %q %v", id, err)
+	}
+	if id, _, _ := db.LatestStored(ctx, []string{"other@s.whatsapp.net"}); id != "" {
+		t.Fatalf("other chat: %q", id)
+	}
+	id, _, err := db.LatestStoredOf(ctx, []model.Event{{Chat: chat, ID: "b"}, {Chat: chat, ID: "a", Type: "edit"}, {Chat: "other@s.whatsapp.net", ID: "c"}, {Chat: chat}})
+	if id != "b" || err != nil {
+		t.Fatalf("of: %q %v", id, err)
+	}
+	if id, _, err := db.LatestStoredOf(ctx, []model.Event{{Chat: chat}}); id != "" || err != nil {
+		t.Fatalf("of none: %q %v", id, err)
+	}
+}
