@@ -10,8 +10,9 @@ pnpm build && pnpm check    # writes dist/ and checks it
 ```
 
 `pnpm check` fails when a text exists in one language only, a page has no counterpart in the other
-language, a link leads nowhere or leaves out the path the site is served at, or a video is without
-its poster. It warns when a version has no complete Turkish notes.
+language, a link leads nowhere or leaves out the path the site is served at, a page has no
+title, text or picture for link previews, or a video is without its poster. It warns when a version has
+no complete Turkish notes.
 
 ## Where things are
 

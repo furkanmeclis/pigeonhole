@@ -66,6 +66,16 @@ for (const extra of [rootPath, `${BASE}/404.html`]) {
   pages++;
 }
 
+// ---------------------------------------------------------------- the link previews
+// That the picture exists is checked with the links below.
+for (const url of [rootPath, ...PAGES.flatMap((page) => LANGS.map((l) => page.path(l)))].filter((u) => existsSync(file(u)))) {
+  const html = readFileSync(file(url), "utf8");
+  const og = (name) => new RegExp(`<meta property="og:${name}" content="([^"]+)"`).exec(html)?.[1];
+  for (const name of ["title", "description"]) expect(og(name), `${url}: no og:${name}`);
+  expect(og("url") === ORIGIN + url, `${url}: og:url is ${og("url")}`);
+  expect(og("image")?.startsWith(ORIGIN + rootPath), `${url}: og:image is ${og("image")}`);
+}
+
 // ---------------------------------------------------------------- the links
 // Every address on this site must start with the path the site is served at and lead to a file. One
 // without that path works at the root of a local server and breaks on GitHub Pages. Only addresses

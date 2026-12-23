@@ -3,6 +3,7 @@
 import "@fontsource-variable/figtree/wght.css";
 import "../styles/global.css";
 import Credit from "../components/Credit.astro";
+import Social from "../components/Social.astro";
 import { asset } from "../data/site.mjs";
 import { LANGS, PAGES, T, homePath, rootPath } from "../i18n/index.mjs";
 const abs = (p) => new URL(p, Astro.site).href;
@@ -17,6 +18,7 @@ const abs = (p) => new URL(p, Astro.site).href;
     <link rel="canonical" href={abs(rootPath)} />
     {LANGS.map((l) => <link rel="alternate" hreflang={l} href={abs(PAGES[0].path(l))} />)}
     <link rel="alternate" hreflang="x-default" href={abs(rootPath)} />
+    <Social lang="en" path={rootPath} title={T.en.home.title} description={T.en.home.description} image={asset("og-en.jpg")} />
     <link rel="icon" href={asset("favicon-32.png")} type="image/png" sizes="32x32" />
     <script is:inline define:vars={{ tr: homePath("tr"), en: homePath("en") }}>
       const turkish = (navigator.languages?.[0] ?? navigator.language ?? "").toLowerCase().startsWith("tr");
