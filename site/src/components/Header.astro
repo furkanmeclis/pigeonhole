@@ -1,5 +1,6 @@
 ---
-import { LANGS, T, homePath } from "../i18n/index.mjs";
+import { asset } from "../data/site.mjs";
+import { LANGS, T, changelogPath, homePath } from "../i18n/index.mjs";
 const { lang, page } = Astro.props;
 const t = T[lang];
 const home = homePath(lang);
@@ -7,13 +8,14 @@ const other = LANGS.find((l) => l !== lang);
 ---
 <header class="top container">
   <a class="brand" href={home} aria-label={t.nav.home}>
-    <img src="/icon-256.png" width="44" height="44" alt="" />
+    <img src={asset("icon-256.png")} width="44" height="44" alt="" />
     <span>Pigeonhole</span>
   </a>
   <nav aria-label={t.nav.label}>
     <a href={`${home}#${t.ids.audiences}`}>{t.nav.audiences}</a>
     <a href={`${home}#${t.ids.safety}`}>{t.nav.safety}</a>
     <a href={`${home}#${t.ids.install}`}>{t.nav.install}</a>
+    <a href={changelogPath(lang)} aria-current={page.id === "changelog" ? "page" : undefined}>{t.changelog.name}</a>
   </nav>
   <div class="tools">
     <a class="lang" href={page.path(other)} hreflang={other} lang={other}>{T[other].self}</a>

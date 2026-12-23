@@ -3,8 +3,9 @@ import Copy from "../../components/Copy.astro";
 import Film from "../../components/Film.astro";
 import Hole from "../../components/Hole.astro";
 import Shot from "../../components/Shot.astro";
-import { NEXT_VERSION, RELEASE, RELEASES_URL, REPO } from "../../data/release.mjs";
-import { ACCENT, AUDIENCES, LANGS, PAGES, T, audiencePath, fill, homePath, rich } from "../../i18n/index.mjs";
+import { DOWNLOADS, RELEASE, RELEASES_URL, REPO, STATE } from "../../data/release.mjs";
+import { asset } from "../../data/site.mjs";
+import { ACCENT, AUDIENCES, LANGS, PAGES, T, audiencePath, changelogPath, fill, homePath, rich } from "../../i18n/index.mjs";
 import Page from "../../layouts/Page.astro";
 
 export const getStaticPaths = () => LANGS.map((lang) => ({ params: { lang } }));
@@ -13,9 +14,8 @@ const { lang } = Astro.params;
 const t = T[lang];
 const page = PAGES[0];
 const { rack, rules, install } = t;
+const status = install[STATE];
 const isOpen = (id) => rack.open.includes(id);
-const status = install[RELEASE ? "released" : "pending"];
-const version = RELEASE ?? NEXT_VERSION;
 const build = [
   `git clone ${REPO}.git`,
   "cd pigeonhole",
@@ -34,14 +34,14 @@ const data = [
     description: t.home.description,
     applicationCategory: "BusinessApplication",
     operatingSystem: "macOS 13 or later, Windows 10 or 11",
-    softwareVersion: version,
+    softwareVersion: RELEASE ?? undefined,
     license: `${REPO}/blob/main/LICENSE`,
     isAccessibleForFree: true,
     inLanguage: LANGS,
   },
 ];
 ---
-<Page lang={lang} page={page} title={t.home.title} description={t.home.description} image={`/og-${lang}.jpg`} data={data}>
+<Page lang={lang} page={page} title={t.home.title} description={t.home.description} image={asset(`og-${lang}.jpg`)} data={data}>
   <section class="hero">
     <div class="container hero-head">
       <h1>{t.home.h1.map((clause) => <><span class="clause">{clause}</span>{" "}</>)}</h1>
@@ -49,7 +49,7 @@ const data = [
         <p class="lead">{t.home.lead}</p>
         <div class="actions">
           <a class="btn" href={`#${t.ids.audiences}`}>{t.home.watch}</a>
-          <a class="btn quiet" href={`#${t.ids.install}`}>{t.home.install}</a>
+          <a class="btn quiet" href={`#${t.ids.install}`}>{status.h2}</a>
         </div>
       </div>
     </div>
@@ -201,16 +201,28 @@ const data = [
   <section class="install" id={t.ids.install}>
     <div class="container install-grid">
       <div class="install-head">
-        <h2>{install.h2}</h2>
-        <p class="state">{fill(status.title, { version })}</p>
-        <p>{status.body}</p>
-        <a class="btn" href={RELEASES_URL}>{status.button}</a>
-        <p class="small">{install.windows}</p>
-      </div>
-      <div class="install-build">
-        <h3>{install.build}</h3>
-        <Copy text={build} label={install.copy} done={install.copied} code />
-        <p class="small">{install.needs}</p>
+        <h2>{status.h2}</h2>
+        <p class="state">{fill(status.state, { version: RELEASE })}</p>
+        {RELEASE ? (
+          <>
+            <ul class="downloads">
+              {Object.entries(DOWNLOADS).map(([id, url]) => (
+                <li>
+                  <a class="btn" href={url}>{install.files[id]} <span class="kind">{url.split(".").at(-1).toUpperCase()}</span></a>
+                </li>
+              ))}
+            </ul>
+            <dl class="hints">
+              {install.hints.map(([q, a]) => <div><dt>{q}</dt><dd>{a}</dd></div>)}
+            </dl>
+            <a class="more" href={changelogPath(lang)}>{install.changes}</a>
+          </>
+        ) : (
+          <>
+            <p>{status.body}</p>
+            <a class="btn" href={RELEASES_URL}>{status.button}</a>
+          </>
+        )}
       </div>
       <div class="install-apps">
         <h3 id="apps-title">{install.clients.caption}</h3>
@@ -218,6 +230,11 @@ const data = [
           {install.clients.rows.map(([app, how]) => <div><dt>{app}</dt><dd set:html={rich(how)} /></div>)}
         </dl>
         <p class="small" set:html={rich(install.clients.other)} />
+      </div>
+      <div class="install-build">
+        <h3>{install.build}</h3>
+        <Copy text={build} label={install.copy} done={install.copied} code />
+        <p class="small">{install.needs}</p>
       </div>
     </div>
   </section>

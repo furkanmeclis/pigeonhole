@@ -1,0 +1,59 @@
+---
+import en from "../../../../CHANGELOG.md?raw";
+import { entry, released } from "../../data/changelog.mjs";
+import tr from "../../data/changelog.tr.md?raw";
+import { REPO, STATE } from "../../data/release.mjs";
+import { asset } from "../../data/site.mjs";
+import { LANGS, PAGES, T, homePath } from "../../i18n/index.mjs";
+import Page from "../../layouts/Page.astro";
+
+export const getStaticPaths = () => LANGS.map((lang) => ({ params: { lang, changelog: T[lang].changelog.slug } }));
+
+const { lang } = Astro.params;
+const t = T[lang];
+const page = PAGES.find((p) => p.id === "changelog");
+const versions = released(en, { en, tr }[lang]);
+const install = { href: `${homePath(lang)}#${t.ids.install}`, label: t.install[STATE].h2 };
+const day = (date) => new Date(date).toLocaleDateString(t.og.replace("_", "-"), { dateStyle: "long", timeZone: "UTC" });
+---
+<Page lang={lang} page={page} title={t.changelog.title} description={t.changelog.description} image={asset(`og-${lang}.jpg`)}>
+  <section class="hero">
+    <div class="container hero-head">
+      <h1>{t.changelog.name}</h1>
+      <div class="hero-side">
+        <p class="lead">{versions.length ? t.changelog.lead : t.changelog.none}</p>
+        {versions.length === 0 && <div class="actions"><a class="btn" href={install.href}>{install.label}</a></div>}
+      </div>
+    </div>
+  </section>
+  {versions.map(({ version, date, intro, translated, sections: [highlights, ...sections] }, i) => (
+    <article id={`v${version}`} aria-labelledby={`title-${version}`}>
+      <div class="wall">
+        <div class="container version-grid">
+          <div class="version-head">
+            <h2 id={`title-${version}`}>{version}</h2>
+            <p class="version-about">
+              {date && <time datetime={date}>{day(date)}</time>}
+              {!translated && <span class="untranslated">{t.changelog.untranslated}</span>}
+              <span lang={translated ? undefined : "en"}>{intro}</span>
+            </p>
+            {i === 0 && <a class="btn" href={install.href}>{install.label}</a>}
+            <a class="more" href={`${REPO}/releases/tag/v${version}`}>{t.changelog.release}</a>
+          </div>
+          {highlights && (
+            <div lang={translated ? undefined : "en"}>
+              <h3>{highlights.title}</h3>
+              <ul class="highlights">{highlights.entries.map((e) => <li><span set:html={entry(e)} /></li>)}</ul>
+            </div>
+          )}
+        </div>
+      </div>
+      {sections.map(({ title, entries }) => (
+        <section class="container version-grid" lang={translated ? undefined : "en"}>
+          <h3 class="entries-title">{title}</h3>
+          <ul class="entries">{entries.map((e) => <li><span set:html={entry(e)} /></li>)}</ul>
+        </section>
+      ))}
+    </article>
+  ))}
+</Page>
