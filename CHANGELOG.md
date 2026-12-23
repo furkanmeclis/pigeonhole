@@ -5,9 +5,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.0.1] - 2026-12-23
 
-First public release, planned as v0.0.1. No version is tagged until the maintainer decides.
+First public release.
 
 ### Highlights
 
@@ -110,4 +110,4 @@ First public release, planned as v0.0.1. No version is tagged until the maintain
   hours until 09:00 (Europe/Istanbul) … Do not retry before then.").
 - Released under the GNU General Public License v3.0 only (GPL-3.0-only).
 
-[Unreleased]: https://github.com/furkanmeclis/pigeonhole/commits/main
+[0.0.1]: https://github.com/furkanmeclis/pigeonhole/releases/tag/v0.0.1
