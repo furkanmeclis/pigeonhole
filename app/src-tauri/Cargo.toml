@@ -17,7 +17,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.23.1"
 futures-util = "0.3.34"
-getrandom = "0.3"
+getrandom = "0.4"
 keyring = "4.2.0"
 libc = "0.2.192"
 log = "0.4.35"
@@ -45,4 +45,4 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationSettings"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Registry"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Registry"] }
