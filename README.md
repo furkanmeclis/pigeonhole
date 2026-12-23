@@ -146,8 +146,9 @@ flowchart LR
    "Chip: Apple M…" on Apple Silicon and "Processor: Intel" on Intel.
 2. Open the DMG and drag Pigeonhole into Applications. Release builds are signed with a Developer
    ID certificate and notarized by Apple.
-3. Start Pigeonhole. It lives in the menu bar (no Dock icon). Updates are delivered through the
-   built-in updater and are signature-checked.
+3. Start Pigeonhole. It lives in the menu bar. While its window is open it also shows in the Dock
+   and in Cmd-Tab; close the window and it goes back to the menu bar only. Updates are delivered
+   through the built-in updater and are signature-checked.
 
 Requires macOS 13 or later, Apple silicon or Intel.
 

@@ -122,11 +122,15 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-/// Shows, unminimizes and focuses the main window (and activates the app on macOS, which
-/// runs as an accessory app without a Dock icon).
+/// Shows, unminimizes and focuses the main window. On macOS the app runs as an accessory app
+/// (menu bar only); while the main window is open it also gets a Dock icon and a Cmd-Tab entry,
+/// which go away again when the window is closed (see `hide_main_window`).
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
-    let _ = app.show();
+    {
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+        let _ = app.show();
+    }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -296,6 +300,13 @@ pub fn run() {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
+                // Back to menu bar only: the Dock icon is there only while the window is open.
+                #[cfg(target_os = "macos")]
+                if window.label() == "main" {
+                    let _ = window
+                        .app_handle()
+                        .set_activation_policy(tauri::ActivationPolicy::Accessory);
+                }
             }
             // The popover behaves like a menu: clicking anywhere else closes it.
             WindowEvent::Focused(false)
@@ -308,12 +319,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Pigeonhole");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
+    app.run(|app, event| match event {
+        RunEvent::Exit => {
             if let Some(shared) = app.try_state::<Arc<Shared>>() {
                 sidecar::shutdown(&shared);
             }
         }
+        // Clicking the Dock icon (shown while the window is open, or kept in the Dock by the
+        // user) brings the main window back.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show_main_window(app),
+        _ => {}
     });
 }
 
