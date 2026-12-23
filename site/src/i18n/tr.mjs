@@ -156,7 +156,7 @@ export default {
     needs: "Gerekenler: macOS 13 ya da üstü, Xcode Command Line Tools, Go 1.26, Rust, Node.js 22 ve pnpm.",
     copy: "Kopyala",
     copied: "Kopyalandı",
-    windows: "Windows 10 ve 11 için kurulum dosyası hazırlanıyor. Kod imzası olmadığından SmartScreen uyarır.",
+    windows: "0.0.1 ile Windows 10 ve 11 için kurulum dosyası da geliyor. Kod imzası olmadığından SmartScreen uyarabilir.",
     clients: {
       caption: "Uygulamada Bağla’ya bastıktan sonra",
       rows: [

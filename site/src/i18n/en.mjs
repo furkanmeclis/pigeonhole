@@ -156,7 +156,7 @@ export default {
     needs: "Needs macOS 13 or later, Xcode Command Line Tools, Go 1.26, Rust, Node.js 22 and pnpm.",
     copy: "Copy",
     copied: "Copied",
-    windows: "A Windows 10 and 11 installer is on the way. It isn’t code-signed, so SmartScreen will warn you.",
+    windows: "0.0.1 also comes with an installer for Windows 10 and 11. It isn’t code-signed, so SmartScreen may warn you.",
     clients: {
       caption: "After you press Connect",
       rows: [
