@@ -17,7 +17,6 @@
     "@astryxdesign/theme-neutral": "0.7.32",
     "@stylexjs/stylex": "^0.19.2",
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-autostart": "^2.7.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",

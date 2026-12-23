@@ -9,6 +9,8 @@ fn main() {
             "open_main",
             "hide_tray",
             "quit_app",
+            "autostart_state",
+            "autostart_set",
             "save_export",
             "notification_permission",
             "update_state",

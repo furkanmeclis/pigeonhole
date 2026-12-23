@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- macOS: with *Open at login* on, the system notice and Login Items & Extensions show Pigeonhole with
+  its icon instead of the developer's name. An entry made by 0.0.1 is replaced at the first start.
+
 ## [0.0.1] - 2026-12-23
 
 First public release.

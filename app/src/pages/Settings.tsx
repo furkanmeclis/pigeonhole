@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isEnabled as autostartEnabled, enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Divider } from "@astryxdesign/core/Divider";
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Switch } from "@astryxdesign/core/Switch";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
@@ -18,6 +18,7 @@ import { api, type Project, type Settings as S, type UiLocale, type UiTheme } fr
 import { PageSkeleton } from "../ui/PageSkeleton";
 import { useApp } from "../App";
 import { usePrefs } from "../prefs";
+import { shell, type Autostart } from "../shell";
 import { errorText } from "../util";
 import { AlertsGroup } from "./settings/Alerts";
 import { Group } from "./settings/Group";
@@ -49,7 +50,7 @@ export default function Settings() {
   const { status, refreshStatus, restartOnboarding } = useApp();
   const [saved, setSaved] = useState<S | null>(null);
   const [draft, setDraft] = useState<S | null>(null);
-  const [autostart, setAutostart] = useState<boolean | null>(null);
+  const [autostart, setAutostart] = useState<Autostart | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const fail = useCallback((e: unknown) => toast({ body: errorText(e, t), type: "error" }), [t, toast]);
 
@@ -65,10 +66,23 @@ export default function Settings() {
       .projects()
       .then(setProjects)
       .catch(() => setProjects([]));
-    autostartEnabled()
-      .then(setAutostart)
-      .catch(() => setAutostart(false));
   }, [fail]);
+
+  // Read again when the window gets focus: the owner may have changed it in System Settings.
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      shell
+        .autostart()
+        .then((s) => live && setAutostart(s))
+        .catch(() => live && setAutostart("off"));
+    void read();
+    window.addEventListener("focus", read);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", read);
+    };
+  }, []);
 
   if (!draft || !saved) return <PageSkeleton rows={6} />;
 
@@ -190,17 +204,19 @@ export default function Settings() {
         <Switch
           label={t("settings.autostart")}
           description={t("settings.autostartHint")}
-          value={autostart ?? false}
+          value={autostart === "on"}
           isDisabled={autostart === null}
           changeAction={async (on) => {
             try {
-              await (on ? enableAutostart() : disableAutostart());
-              setAutostart(await autostartEnabled());
-            } catch (e) {
-              fail(e);
+              setAutostart(await shell.setAutostart(on));
+            } catch {
+              toast({ body: t("settings.autostartFailed"), type: "error" });
             }
           }}
         />
+        {autostart === "blocked" && (
+          <Banner status="warning" title={t("settings.autostartBlocked")} description={t("settings.autostartBlockedHint")} collapsible={false} />
+        )}
         <HStack>
           <Button label={t("settings.rerunSetup")} onClick={restartOnboarding} />
         </HStack>
