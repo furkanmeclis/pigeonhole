@@ -22,7 +22,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::control::{self, DailyReport, KeywordAlert, PendingRequest};
 use crate::i18n::{Lang, Strings};
-use crate::sidecar::Shared;
+use crate::sidecar::{Lock, Shared};
 
 const TRAY_ID: &str = "main";
 const RENDER_INTERVAL: Duration = Duration::from_millis(500);
@@ -49,6 +49,8 @@ pub struct TrayModel {
     /// Our sidecar exited with "already running" and the other instance could not be
     /// adopted; the supervisor waits for "Try again".
     pub already_running: bool,
+    /// The app is locked until it is updated (sidecar.rs).
+    pub locked: Option<Lock>,
     /// WhatsApp state from the sidecar: connected | connecting | waiting_qr | disconnected |
     /// logged_out.
     pub state: String,
@@ -77,7 +79,7 @@ pub enum IconState {
 
 impl TrayModel {
     pub fn icon_state(&self) -> IconState {
-        if self.already_running {
+        if self.locked.is_some() || self.already_running {
             return IconState::Disconnected;
         }
         if !self.sidecar_ready {
@@ -101,11 +103,11 @@ impl TrayModel {
     }
 
     /// The icon gets its attention dot only while something needs the owner: a pending
-    /// connection request, the kill switch on, WhatsApp waiting for a QR scan, logged out or
+    /// connection request, a lock until the app is updated, the kill switch on, WhatsApp waiting for a QR scan, logged out or
     /// disconnected, or another instance blocking ours. Not while the service starts or
     /// WhatsApp (re)connects, and never just because the app runs.
     pub fn attention(&self) -> bool {
-        if self.already_running {
+        if self.locked.is_some() || self.already_running {
             return true;
         }
         if !self.sidecar_ready {
@@ -121,6 +123,11 @@ impl TrayModel {
 
     pub fn status_line(&self) -> String {
         let t = self.t();
+        match self.locked {
+            Some(Lock::UpdateRequired) => return t.update_required.into(),
+            Some(Lock::NewerData) => return t.newer_data.into(),
+            None => {}
+        }
         if self.already_running {
             return t.already_running.into();
         }
@@ -591,6 +598,33 @@ mod tests {
             daily_body(&m, &r),
             "Agent: 3 · Okunan: 41 · Gönderilen: 6 · Uyarı: 1"
         );
+    }
+
+    #[test]
+    fn locked_until_updated() {
+        for (lock, en, tr) in [
+            (
+                Lock::UpdateRequired,
+                "Update required",
+                "Güncelleme zorunlu",
+            ),
+            (
+                Lock::NewerData,
+                "A newer version is needed",
+                "Daha yeni bir sürüm gerekli",
+            ),
+        ] {
+            let mut m = TrayModel {
+                lang: Lang::En,
+                locked: Some(lock),
+                ..Default::default()
+            };
+            assert_eq!(m.status_line(), en);
+            assert_eq!(m.icon_state(), IconState::Disconnected);
+            assert!(m.attention());
+            m.lang = Lang::Tr;
+            assert_eq!(m.status_line(), tr);
+        }
     }
 
     #[test]

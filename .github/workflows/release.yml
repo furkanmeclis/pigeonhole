@@ -72,12 +72,24 @@ jobs:
           bash scripts/release-notes.sh "$VERSION" CHANGELOG.md "$GITHUB_REPOSITORY" > release-notes.md
           cat release-notes.md
 
+      # The database version and, if release/required-update.json sets one, the minimum version.
+      # Fails before any build if that file is not valid for this version.
+      - name: Write update policy
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bash scripts/update-policy.sh "$VERSION" > update-policy.json
+          cat update-policy.json
+
       - name: Upload release notes
         if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
-          path: release-notes.md
+          path: |
+            release-notes.md
+            update-policy.json
           if-no-files-found: error
           retention-days: 7
 
@@ -484,7 +496,8 @@ jobs:
             --arg mac_a_url "$base/$mac_a" --rawfile mac_a_sig "$mac_a.sig" \
             --arg mac_x_url "$base/$mac_x" --rawfile mac_x_sig "$mac_x.sig" \
             --arg win_url "$base/$win" --rawfile win_sig "$win.sig" \
-            '{
+            --slurpfile policy ../notes/update-policy.json \
+            '$policy[0] + {
               version: $version,
               notes: $notes,
               pub_date: $pub_date,

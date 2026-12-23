@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -35,6 +35,8 @@ pub const SIDECAR_ARGS: [&str; 4] = [
 ];
 /// `pigeonholed serve` exit code: another instance holds the data directory lock.
 pub const EXIT_ALREADY_RUNNING: i32 = 3;
+/// `pigeonholed serve` exit code: a newer version of Pigeonhole upgraded the data.
+pub const EXIT_NEWER_DATA: i32 = 4;
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const HEALTHY_RESET: Duration = Duration::from_secs(5 * 60);
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -47,6 +49,16 @@ pub struct Ports {
     pub control_port: u16,
 }
 
+/// Why the app is locked: the sidecar does not run and the windows show only the way out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lock {
+    /// The release feed requires a newer version (policy.rs).
+    UpdateRequired,
+    /// A newer version upgraded the data; this one cannot open it.
+    NewerData,
+}
+
 /// State shared by the sidecar supervisor, the event stream, the tray and commands.
 /// See the locking rule in the module docs.
 pub struct Shared {
@@ -56,6 +68,8 @@ pub struct Shared {
     /// Pid of an adopted (not spawned by us) sidecar.
     adopted: Mutex<Option<u32>>,
     stopping: AtomicBool,
+    /// A required update keeps the sidecar stopped (`hold`).
+    held: watch::Sender<bool>,
     tray: Mutex<TrayModel>,
     /// Signals the tray renderer that the model changed.
     pub dirty: Notify,
@@ -78,6 +92,7 @@ impl Shared {
             child: Mutex::new(None),
             adopted: Mutex::new(None),
             stopping: AtomicBool::new(false),
+            held: watch::channel(false).0,
             tray: Mutex::new(TrayModel {
                 lang: crate::i18n::Lang::from_setting("system"),
                 ..TrayModel::default()
@@ -106,6 +121,21 @@ impl Shared {
 
     pub fn stopping(&self) -> bool {
         self.stopping.load(Ordering::SeqCst)
+    }
+
+    fn held(&self) -> bool {
+        *self.held.borrow()
+    }
+
+    /// Keeps the sidecar from running (true) or lets the supervisor start it again (false).
+    /// Does not stop a running one: see `stop_running`.
+    pub fn hold(&self, on: bool) {
+        self.held.send_replace(on);
+        self.update_tray(|m| match (on, m.locked) {
+            (true, None) => m.locked = Some(Lock::UpdateRequired),
+            (false, Some(Lock::UpdateRequired)) => m.locked = None,
+            _ => {} // newer data stays locked either way
+        });
     }
 
     fn child(&self) -> MutexGuard<'_, Option<CommandChild>> {
@@ -223,6 +253,20 @@ pub fn parse_ready(line: &str) -> Option<Ports> {
         mcp_port: r.mcp_port,
         control_port: r.control_port,
     })
+}
+
+#[derive(Deserialize)]
+struct NewerDataLine {
+    error: String,
+    #[serde(default)]
+    app_version: String,
+}
+
+/// Parses `{"ready":false,"error":"newer_data","app_version":"0.0.9"}`, printed instead of the
+/// ready line before EXIT_NEWER_DATA. Returns the version that last used the data ("" if unknown).
+pub fn parse_newer_data(line: &str) -> Option<String> {
+    let l: NewerDataLine = serde_json::from_str(line.trim()).ok()?;
+    (l.error == "newer_data").then_some(l.app_version)
 }
 
 #[derive(Deserialize)]
@@ -421,6 +465,8 @@ enum Outcome {
     Exited,
     /// Exited with EXIT_ALREADY_RUNNING before becoming ready.
     AlreadyRunning,
+    /// Exited with EXIT_NEWER_DATA; the version that last used the data ("" if unknown).
+    NewerData(String),
 }
 
 /// Starts the supervisor task: spawn, wait for ready, restart on exit with backoff; on
@@ -428,7 +474,14 @@ enum Outcome {
 pub fn start(app: AppHandle, shared: std::sync::Arc<Shared>) {
     tauri::async_runtime::spawn(async move {
         let mut backoff = Backoff::new(2, 60);
+        let mut held = shared.held.subscribe();
         loop {
+            // A required update: wait until it is no longer required (or the app restarts).
+            if shared.held() {
+                log::warn!("the sidecar stays stopped until the required update is installed");
+                let _ = held.wait_for(|h| !*h).await;
+                backoff.reset();
+            }
             if shared.stopping() {
                 break;
             }
@@ -444,6 +497,20 @@ pub fn start(app: AppHandle, shared: std::sync::Arc<Shared>) {
             let _ = app.emit("sidecar-state", serde_json::json!({ "ready": false }));
             if shared.stopping() {
                 break;
+            }
+            if shared.held() {
+                continue;
+            }
+            if let Outcome::NewerData(version) = outcome {
+                // Restarting cannot help; the owner has to update Pigeonhole.
+                log::error!("the data belongs to a newer version ({version:?}); locked");
+                shared.update_tray(|m| m.locked = Some(Lock::NewerData));
+                crate::updater::newer_data(&app, Some(version));
+                shared.retry.notified().await;
+                shared.update_tray(|m| m.locked = None);
+                crate::updater::newer_data(&app, None);
+                backoff.reset();
+                continue;
             }
             if outcome == Outcome::AlreadyRunning {
                 if adopt(&shared).await {
@@ -482,6 +549,9 @@ fn spawn_child(app: &AppHandle, shared: &Shared) -> Result<Receiver<CommandEvent
     if shared.stopping() {
         return Err("app is exiting".into());
     }
+    if shared.held() {
+        return Err("a required update is waiting".into());
+    }
     let (rx, child) = cmd.spawn().map_err(|e| e.to_string())?;
     log::info!("sidecar started (pid {})", child.pid());
     *slot = Some(child);
@@ -494,6 +564,7 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
     let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
     let mut ready = false;
     let mut outcome = Outcome::Exited;
+    let mut newer = String::new();
     loop {
         let ev = if ready {
             rx.recv().await
@@ -530,7 +601,12 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
                         shared.set_ports(Some(p));
                         let _ = app.emit("sidecar-state", serde_json::json!({ "ready": true }));
                     }
-                    _ => log::info!(target: "pigeonholed", "stdout: {}", line.trim_end()),
+                    _ => {
+                        if let Some(v) = parse_newer_data(&line) {
+                            newer = v;
+                        }
+                        log::info!(target: "pigeonholed", "stdout: {}", line.trim_end());
+                    }
                 }
             }
             CommandEvent::Stderr(b) => {
@@ -545,6 +621,8 @@ async fn run_child(app: &AppHandle, shared: &Shared, mut rx: Receiver<CommandEve
                 );
                 if !ready && t.code == Some(EXIT_ALREADY_RUNNING) {
                     outcome = Outcome::AlreadyRunning;
+                } else if !ready && t.code == Some(EXIT_NEWER_DATA) {
+                    outcome = Outcome::NewerData(std::mem::take(&mut newer));
                 }
                 break;
             }
@@ -579,7 +657,7 @@ async fn adopt(shared: &Shared) -> bool {
     }
     {
         let mut a = shared.adopted();
-        if shared.stopping() {
+        if shared.stopping() || shared.held() {
             return false;
         }
         *a = Some(pid);
@@ -613,14 +691,25 @@ async fn watch_adopted(shared: &Shared) {
     }
 }
 
-/// Stops the supervisor and terminates the sidecar (spawned or adopted): SIGTERM (Windows:
-/// the control API's shutdown request), wait up to 5 s, then SIGKILL (Windows: terminate). Blocking; called from the main thread on RunEvent::Exit.
+/// Stops the supervisor and terminates the sidecar. Blocking; called from the main thread on
+/// RunEvent::Exit. Async code must use `spawn_blocking`, like for `stop_running`.
 pub fn shutdown(shared: &Shared) {
-    let pid = {
-        let slot = shared.child();
+    {
+        // Under the child lock, so spawn_child cannot miss it.
+        let _slot = shared.child();
         shared.stopping.store(true, Ordering::SeqCst);
-        slot.as_ref().map(|c| c.pid())
-    };
+    }
+    stop_running(shared);
+}
+
+/// Terminates the sidecar (spawned or adopted): SIGTERM (Windows: the control API's shutdown
+/// request), wait up to 5 s, then SIGKILL (Windows: terminate). The supervisor starts it again
+/// unless the app is exiting or `hold` is on.
+///
+/// Blocking, and it blocks on HTTP requests to the sidecar, which panics on an async worker
+/// thread: from async code call it through `spawn_blocking`.
+pub fn stop_running(shared: &Shared) {
+    let pid = shared.child().as_ref().map(|c| c.pid());
     let adopted = {
         let a = shared.adopted();
         *a
@@ -757,6 +846,40 @@ mod tests {
         assert_eq!(parse_ready("{\"level\":\"info\",\"message\":\"hi\"}"), None);
         assert_eq!(parse_ready("ready"), None);
         assert_eq!(parse_ready(""), None);
+    }
+
+    #[test]
+    fn newer_data_line() {
+        let line = "{\"ready\":false,\"error\":\"newer_data\",\"app_version\":\"0.0.9\"}\n";
+        assert_eq!(parse_newer_data(line).as_deref(), Some("0.0.9"));
+        assert_eq!(parse_ready(line), None);
+        assert_eq!(
+            parse_newer_data("{\"error\":\"newer_data\"}").as_deref(),
+            Some("")
+        );
+        assert_eq!(parse_newer_data("{\"error\":\"other\"}"), None);
+        assert_eq!(
+            parse_newer_data("{\"ready\":true,\"mcp_port\":1,\"control_port\":2}"),
+            None
+        );
+        assert_eq!(parse_newer_data("text"), None);
+    }
+
+    #[test]
+    fn hold_locks_and_releases() {
+        let s = Shared::new(generate_token());
+        assert!(!s.held());
+        s.hold(true);
+        assert!(s.held());
+        assert_eq!(s.tray_snapshot().locked, Some(Lock::UpdateRequired));
+        s.hold(false);
+        assert!(!s.held());
+        assert_eq!(s.tray_snapshot().locked, None);
+        // Lifting a requirement does not unlock data that a newer version upgraded.
+        s.update_tray(|m| m.locked = Some(Lock::NewerData));
+        s.hold(true);
+        s.hold(false);
+        assert_eq!(s.tray_snapshot().locked, Some(Lock::NewerData));
     }
 
     #[test]

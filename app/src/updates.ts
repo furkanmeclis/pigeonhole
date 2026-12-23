@@ -11,11 +11,22 @@ export interface AvailableUpdate {
   notes: string;
   /** Unix seconds. */
   date: number | null;
+  /** It upgrades the database: the installed version cannot open the data afterwards. */
+  one_way: boolean;
+}
+
+/** The installed version is below the oldest one that may still run. */
+export interface RequiredUpdate {
+  minimum_version: string;
+  reason: { en: string; tr: string };
 }
 
 export interface UpdateState {
   current: string;
   available: AvailableUpdate | null;
+  required: RequiredUpdate | null;
+  /** A newer version upgraded the data; `app_version` is the one that last used it. */
+  newer_data: { app_version: string | null } | null;
   checking: boolean;
   /** Unix seconds. */
   last_checked: number | null;
@@ -24,6 +35,8 @@ export interface UpdateState {
   total: number | null;
   error: string | null;
 }
+
+export const RELEASES_URL = "https://github.com/furkanmeclis/pigeonhole/releases";
 
 export const updates = {
   state: () => invoke<UpdateState>("update_state"),

@@ -673,3 +673,12 @@ html.platform-windows.tray .tray-panel {
   flex-direction: column;
   gap: 0.375rem;
 }
+
+/* Lock screen (components/LockGate.tsx): one card in the middle of the empty window. */
+.ph-lock {
+  max-width: 600px;
+  margin: 0 auto;
+  min-height: 100%;
+  display: grid;
+  align-items: center;
+}

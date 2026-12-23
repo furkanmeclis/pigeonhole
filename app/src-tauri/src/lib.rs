@@ -10,6 +10,7 @@ mod notify;
 // macOS only (AppKit): the popover as a non-activating NSPanel.
 #[cfg(target_os = "macos")]
 mod panel;
+mod policy;
 mod popover;
 mod sidecar;
 // macOS only (AppKit); its pure logic is unit-tested everywhere.
@@ -77,6 +78,8 @@ struct ShellState {
     ready: bool,
     /// Another Pigeonhole instance holds the data directory; `retry_sidecar` tries again.
     already_running: bool,
+    /// Why the app is locked, if it is; `update_state` has the details.
+    locked: Option<sidecar::Lock>,
 }
 
 #[tauri::command]
@@ -85,6 +88,7 @@ fn shell_state(shared: tauri::State<'_, Arc<Shared>>) -> ShellState {
     ShellState {
         ready: shared.ports().is_some(),
         already_running: m.already_running,
+        locked: m.locked,
     }
 }
 
@@ -244,11 +248,11 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            updater::init(app.handle());
-
             let token = sidecar::load_or_create_token();
             let shared = Arc::new(Shared::new(token));
             app.manage(shared.clone());
+            // Before the sidecar starts: a remembered required update keeps it stopped.
+            updater::init(app.handle(), &shared);
 
             // Title-bar double-click zooms and restores like a native window (titlebar.rs).
             #[cfg(target_os = "macos")]

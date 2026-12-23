@@ -9,7 +9,6 @@ import { Card } from "@astryxdesign/core/Card";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Banner } from "@astryxdesign/core/Banner";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { CircleCheck, Download } from "lucide-react";
@@ -18,13 +17,8 @@ import { usePrefs } from "../prefs";
 import { formatDateTime } from "../util";
 import { PageSkeleton } from "../ui/PageSkeleton";
 import { ToneIcon } from "../ui/ToneIcon";
-import { noteLines, updates, useUpdateState } from "../updates";
-
-export const RELEASES_URL = "https://github.com/furkanmeclis/pigeonhole/releases";
-
-function formatBytes(n: number): string {
-  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
-}
+import { UpdateProgress } from "../components/UpdateProgress";
+import { RELEASES_URL, noteLines, updates, useUpdateState } from "../updates";
 
 export default function Updates() {
   const { t } = useTranslation();
@@ -82,16 +76,11 @@ export default function Updates() {
             </VStack>
           )}
 
-          {s.phase === "downloading" && (
-            <ProgressBar
-              label={t("updates.downloading")}
-              value={s.downloaded}
-              max={s.total || Math.max(s.downloaded, 1)}
-              hasValueLabel={!!s.total}
-              formatValueLabel={(v, max) => `${formatBytes(v)} / ${formatBytes(max)}`}
-            />
+          {a?.one_way && (
+            <Banner status="warning" title={t("updates.oneWayTitle", { current: s.current })} description={t("updates.oneWayBody", { current: s.current })} collapsible={false} />
           )}
-          {s.phase === "installing" && <Text weight="medium">{t("updates.installing")}</Text>}
+
+          <UpdateProgress s={s} />
 
           <HStack gap={2} wrap="wrap">
             {a && <Button variant="primary" label={t("updates.install", { version: a.version })} isDisabled={busy} onClick={() => setConfirm(true)} />}
@@ -109,7 +98,7 @@ export default function Updates() {
           isOpen={confirm}
           onOpenChange={setConfirm}
           title={t("updates.confirmTitle", { version: a.version })}
-          description={t("updates.confirmBody")}
+          description={a.one_way ? `${t("updates.confirmBody")} ${t("updates.oneWayConfirm", { current: s.current })}` : t("updates.confirmBody")}
           actionLabel={t("updates.confirmAction")}
           cancelLabel={t("common.cancel")}
           onAction={async () => {

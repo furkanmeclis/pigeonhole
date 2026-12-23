@@ -5,6 +5,25 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Required updates: a release can set the oldest version that may still run, with a reason. Older
+  installs stop, disconnect agents and show the reason and the update until it is installed.
+- The Updates page and the install dialog say when an update changes the database, so that you cannot go
+  back to the installed version.
+- An older version started on data from a newer one says so and offers the update. It used to stay on
+  "Starting Pigeonhole…".
+
+### Changed
+
+- The first update check runs right at start, and a failed check is repeated after 5 minutes.
+
+### Fixed
+
+- Windows: installing an update from inside the app stopped after the download.
+
 ## [0.0.1] - 2026-12-23
 
 First public release.

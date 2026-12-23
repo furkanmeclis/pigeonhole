@@ -889,6 +889,23 @@
     "errorTitle": "Couldn't check for updates",
     "errorBody": "Check your internet connection and try again. If it keeps failing, download the new version from GitHub.",
     "trayReady": "Version {{version}} is ready",
-    "trayView": "View"
+    "trayView": "View",
+    "oneWayTitle": "You can't go back to {{current}} after this update",
+    "oneWayBody": "This version changes how your data is stored, and {{current}} can't open it afterwards. A backup is made before the change.",
+    "oneWayConfirm": "You can't go back to {{current}} afterwards."
+  },
+  "lock": {
+    "requiredTitle": "Update required",
+    "requiredBody": "Pigeonhole can't be used until it is updated to version {{version}} or later. Agents are disconnected until then.",
+    "reason": "Why",
+    "newerTitle": "Your data needs a newer Pigeonhole",
+    "newerBody": "A newer version of Pigeonhole has changed how your data is stored, and version {{current}} can't open it. Nothing was deleted: install the newer version to go on.",
+    "lastUsed": "Last used with",
+    "update": "Update to {{version}}",
+    "download": "Download from GitHub",
+    "hint": "Your WhatsApp link, projects and settings stay as they are.",
+    "errorTitle": "The update didn't work",
+    "errorBody": "Check your internet connection and try again, or download the new version from GitHub and install it over this one.",
+    "trayBody": "Agents are disconnected until Pigeonhole is updated."
   }
 }

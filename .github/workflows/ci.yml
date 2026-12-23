@@ -56,6 +56,9 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "site=$site" >> "$GITHUB_OUTPUT"
 
+      - name: Update policy (release/required-update.json)
+        run: bash scripts/update-policy.sh "$(jq -r .version app/src-tauri/tauri.conf.json)"
+
   site:
     name: site
     needs: changes
