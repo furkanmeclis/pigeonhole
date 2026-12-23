@@ -307,6 +307,25 @@ newest 400 are replayed and `truncated` is set: fetch the rest with `get_history
 Treat `cursor` as opaque and keep the latest one. It never moves back, so an edit of an old
 message does not make a resumed monitor repeat what came after it.
 
+### Following a project from the command line
+
+An agent that can run commands does not have to repeat `wait_for_messages`. `pigeonholed watch`
+waits for it and prints one JSON line per event, and nothing while the chat is quiet:
+
+```sh
+/Applications/Pigeonhole.app/Contents/MacOS/pigeonholed watch --project <project id>
+```
+
+- Each line is the event as `wait_for_messages` returns it, plus `cursor`. To continue after
+  stopping, pass the last line's cursor as `--since`. A line with `type: events_missing` means that
+  some events were left out: read them with `get_history`.
+- `--alerts-only` and `--include-own=false` work as in `open_monitor`.
+- It asks for approval in Pigeonhole the first time, as an agent of its own ("Pigeonhole watch", or
+  the name in `--client-name`), or uses the token in `PIGEONHOLE_AGENT_TOKEN`. Scope, masking and the
+  audit log are the same as for every agent.
+- It resumes by itself when the monitor was closed or Pigeonhole restarted. It stops with an error
+  when the owner pauses access, takes the project away or revokes the agent.
+
 ### Reading a period, and older messages
 
 `get_history` with `days: 7` returns what Pigeonhole stored for the chat in the last week. If the

@@ -493,3 +493,30 @@ func TestTransientRefreshErrorKeepsToken(t *testing.T) {
 		}
 	}
 }
+
+// Without prompting, a missing or revoked connection is an error and the owner is not asked.
+func TestNoPrompt(t *testing.T) {
+	e := newEnv(t)
+	c := e.cfg()
+	c.NoPrompt = true
+	if _, err := Start(ctx, c); !errors.Is(err, ErrRefused) {
+		t.Fatalf("nothing stored: %v", err)
+	}
+	ag := e.decide(true)
+	if _, err := Start(ctx, e.cfg()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Start(ctx, c); err != nil {
+		t.Fatalf("stored connection: %v", err)
+	}
+	said := e.said()
+	if err := e.db.RevokeAgent(ctx, (<-ag).ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Start(ctx, c); !errors.Is(err, ErrRefused) {
+		t.Fatalf("revoked: %v", err)
+	}
+	if e.said() != said {
+		t.Fatalf("asked the owner: %s", e.said())
+	}
+}
