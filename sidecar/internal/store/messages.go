@@ -157,13 +157,14 @@ func (d *DB) upsertMessage(ctx context.Context, x execer, ev model.Event) error 
 		r = *ev.Reaction
 	}
 	_, err := x.ExecContext(ctx, `INSERT INTO messages(id,chat_jid,sender_jid,from_me,ts,type,text,quoted_id,quoted_text,quoted_sender,
-		reaction_target,reaction_emoji,edited,revoked,media_kind,media_mime,media_size,media_caption,media_path,raw_media_key)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		reaction_target,reaction_emoji,edited,revoked,media_kind,media_mime,media_size,media_caption,media_path,raw_media_key,backfill)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(chat_jid,id) DO UPDATE SET
 		  sender_jid=excluded.sender_jid, from_me=excluded.from_me, ts=excluded.ts, type=excluded.type,
 		  text=CASE WHEN messages.revoked=1 THEN '' WHEN messages.edited=1 AND excluded.edited=0 THEN messages.text ELSE excluded.text END,
 		  quoted_id=excluded.quoted_id, quoted_text=excluded.quoted_text, quoted_sender=excluded.quoted_sender,
 		  reaction_target=excluded.reaction_target, reaction_emoji=excluded.reaction_emoji,
+		  backfill=MIN(messages.backfill,excluded.backfill),
 		  edited=MAX(messages.edited,excluded.edited), revoked=MAX(messages.revoked,excluded.revoked),
 		  media_kind=excluded.media_kind, media_mime=excluded.media_mime, media_size=excluded.media_size,
 		  media_caption=CASE WHEN messages.revoked=1 THEN '' WHEN messages.edited=1 AND excluded.edited=0 THEN messages.media_caption ELSE excluded.media_caption END,
@@ -171,7 +172,7 @@ func (d *DB) upsertMessage(ctx context.Context, x execer, ev model.Event) error 
 		  raw_media_key=CASE WHEN messages.revoked=1 OR excluded.revoked=1 THEN NULL
 		    WHEN excluded.raw_media_key IS NOT NULL THEN excluded.raw_media_key ELSE messages.raw_media_key END`,
 		ev.ID, ev.Chat, ev.Sender, b2i(ev.FromMe), ms(ev.TS), ev.Type, ev.Text, q.ID, q.Text, q.Sender,
-		r.TargetID, r.Emoji, b2i(ev.Edited), b2i(ev.Revoked), m.Kind, m.Mime, m.Size, m.Caption, m.Path, rawArg(m.Raw, ev.Revoked))
+		r.TargetID, r.Emoji, b2i(ev.Edited), b2i(ev.Revoked), m.Kind, m.Mime, m.Size, m.Caption, m.Path, rawArg(m.Raw, ev.Revoked), b2i(ev.Backfill))
 	return err
 }
 
@@ -491,14 +492,53 @@ func (d *DB) MessageRowID(ctx context.Context, id string, chats []string) (int64
 	return row, err
 }
 
+// LatestStored returns the id and storage position of the message of chats stored last
+// ("", 0 if none is stored).
+func (d *DB) LatestStored(ctx context.Context, chats []string) (string, int64, error) {
+	if len(chats) == 0 {
+		return "", 0, nil
+	}
+	ph, args := chatPlaceholders(chats)
+	return d.latestRow(ctx, `SELECT id, rowid FROM messages WHERE chat_jid IN (`+ph+`) ORDER BY rowid DESC LIMIT 1`, args)
+}
+
+// LatestStoredOf returns the id and storage position of the message stored last among those
+// evs refer to ("", 0 if none of them is stored). An edit, revoke or transcript event counts
+// as the message it is about.
+func (d *DB) LatestStoredOf(ctx context.Context, evs []model.Event) (string, int64, error) {
+	var vals []string
+	var args []any
+	for _, e := range evs {
+		if e.ID != "" {
+			vals = append(vals, "(?,?)")
+			args = append(args, e.Chat, e.ID)
+		}
+	}
+	if len(vals) == 0 {
+		return "", 0, nil
+	}
+	return d.latestRow(ctx, `SELECT id, rowid FROM messages WHERE (chat_jid, id) IN (VALUES `+strings.Join(vals, ",")+`)
+		ORDER BY rowid DESC LIMIT 1`, args)
+}
+
+func (d *DB) latestRow(ctx context.Context, q string, args []any) (id string, row int64, err error) {
+	err = d.R.QueryRowContext(ctx, q, args...).Scan(&id, &row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, nil
+	}
+	return id, row, err
+}
+
 // MessagesAfterRow returns messages of chats stored after rowid row: the newest `limit` of
-// them in storage order (oldest first). more reports that older ones were left out.
+// them in storage order (oldest first). more reports that older ones were left out. Messages
+// fetched from the phone on request (Backfill) are not included: they are older than row
+// whatever their position, and must not take the place of new ones.
 func (d *DB) MessagesAfterRow(ctx context.Context, chats []string, row int64, limit int) ([]model.Event, bool, error) {
 	if len(chats) == 0 || limit <= 0 {
 		return nil, false, nil
 	}
 	ph, args := chatPlaceholders(chats)
-	return d.newestAscending(ctx, `SELECT `+messageCols+` FROM messages WHERE chat_jid IN (`+ph+`) AND rowid>?
+	return d.newestAscending(ctx, `SELECT `+messageCols+` FROM messages WHERE chat_jid IN (`+ph+`) AND rowid>? AND backfill=0
 		ORDER BY rowid DESC LIMIT ?`, append(args, row, limit+1), limit)
 }
 

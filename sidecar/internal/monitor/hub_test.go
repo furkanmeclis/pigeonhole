@@ -383,16 +383,27 @@ func TestHub_PrependQueuesBeforeLiveAndDedups(t *testing.T) {
 func TestHub_Cursor(t *testing.T) {
 	h := New(nil)
 	id := h.Open("a", "p")
-	if c := h.Cursor(id); c != "" {
-		t.Fatalf("initial cursor %q", c)
+	want := func(w string) {
+		t.Helper()
+		if c := h.Cursor(id); c != w {
+			t.Fatalf("cursor %q, want %q", c, w)
+		}
 	}
-	h.SetCursor(id, "E9")
-	if c := h.Cursor(id); c != "E9" {
-		t.Fatalf("cursor %q", c)
-	}
-	h.SetCursor(id, "") // empty never clears a known cursor
-	if c := h.Cursor(id); c != "E9" {
-		t.Fatalf("cursor after empty set %q", c)
+	h.StartCursor(id, "", Position{"E5", 5}) // no replay: the newest stored message
+	want("E5")
+	h.Advance(id, Position{}) // a batch without stored messages (history_filled)
+	want("E5")
+	h.Advance(id, Position{"E9", 9})
+	want("E9")
+	h.Advance(id, Position{"E2", 2}) // an edit of an old message
+	want("E9")
+
+	h.StartCursor(id, "E1", Position{"E5", 5}) // a replay is queued
+	want("E1")
+	h.Advance(id, Position{"E4", 4}) // E5 was filtered out of it
+	want("E5")
+	if c := h.Cursor("mon_x"); c != "" {
+		t.Fatalf("unknown monitor %q", c)
 	}
 }
 

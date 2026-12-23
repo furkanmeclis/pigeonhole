@@ -179,9 +179,16 @@ func TestMCP_KeywordAlertsMonitor(t *testing.T) {
 	if om.Replayed != 1 {
 		t.Fatalf("%+v", om)
 	}
-	// live: through the alerter, as the pipeline does
-	e.kw.Publish(model.Event{ID: "L1", Chat: chatA1, Sender: chatA1, TS: time.Now(), Type: "text", Text: "normal"}, []string{e.p1.ID})
-	e.kw.Publish(model.Event{ID: "L2", Chat: chatA1, Sender: chatA1, TS: time.Now(), Type: "text", Text: "acil!"}, []string{e.p1.ID})
+	// live: stored, then through the alerter, as the pipeline does
+	for _, ev := range []model.Event{
+		{ID: "L1", Chat: chatA1, Sender: chatA1, TS: time.Now(), Type: "text", Text: "normal"},
+		{ID: "L2", Chat: chatA1, Sender: chatA1, TS: time.Now(), Type: "text", Text: "acil!"},
+	} {
+		if err := e.db.SaveMessage(context.Background(), ev); err != nil {
+			t.Fatal(err)
+		}
+		e.kw.Publish(ev, []string{e.p1.ID})
+	}
 	e.hub.Publish(model.Event{Chat: chatA1, TS: time.Now(), Type: "history_filled", History: &model.HistoryFill{Count: 5}}, []string{e.p1.ID})
 	var out eventsOut
 	decode(t, e.call(cs, "wait_for_messages", map[string]any{"monitor_id": om.MonitorID, "timeout_s": 2}), &out)

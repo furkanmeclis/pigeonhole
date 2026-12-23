@@ -33,6 +33,10 @@ type Event struct {
 	Alert *Alert `json:"alert,omitempty"`
 	// History is set only on history_filled and history_fill_failed events (fetch_history).
 	History *HistoryFill `json:"history,omitempty"`
+
+	// Backfill marks a message the phone sent on request (fetch_history). It is stored but not
+	// delivered to monitors, and a replay from a cursor leaves it out. Never sent to agents.
+	Backfill bool `json:"-"`
 }
 
 // Alert lists the owner's keywords a message matched.

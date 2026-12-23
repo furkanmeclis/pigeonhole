@@ -84,7 +84,9 @@ type mon struct {
 	dropped            int
 	excludeOwn         bool                // drop from_me events (Options.ExcludeOwn)
 	alertsOnly         bool                // only keyword alerts and history events (Options.AlertsOnly)
-	cursor             string              // last event id handed to the agent (SetCursor)
+	cursor             string              // where the agent can resume (StartCursor, Advance)
+	pos                int64               // storage position of cursor
+	floor              Position            // reached once the replay was handed over (StartCursor)
 	replayed           map[evKey]time.Time // replayed keys -> expiry (Prepend/Publish de-dup)
 	waiting            bool
 	closed             bool
@@ -266,19 +268,50 @@ func (h *Hub) Prepend(monitorID string, evs []model.Event) []model.Event {
 	return add
 }
 
-// SetCursor records the id of the last event handed to the agent; "" keeps the current one.
-func (h *Hub) SetCursor(monitorID, id string) {
-	if id == "" {
-		return
-	}
-	h.mu.Lock()
-	if m, ok := h.mons[monitorID]; ok {
-		m.cursor = id
-	}
-	h.mu.Unlock()
+// Position is a place in the message store: a message id and its storage position.
+type Position struct {
+	ID  string
+	Row int64
 }
 
-// Cursor returns the id of the last event handed to the agent ("" if none yet or unknown).
+// StartCursor sets a new monitor's cursor. now is the newest stored message when the monitor
+// was opened. since is where the agent asked to resume from: it stays the cursor until the
+// queued replay is handed over (Advance). Without a queued replay pass since "": the cursor is
+// then now.
+func (h *Hub) StartCursor(monitorID, since string, now Position) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m, ok := h.mons[monitorID]
+	if !ok {
+		return
+	}
+	m.floor = now
+	if since == "" {
+		m.cursor, m.pos = now.ID, now.Row
+	} else {
+		m.cursor, m.pos = since, -1
+	}
+}
+
+// Advance moves the cursor after a batch was handed to the agent; p is the batch's message
+// stored last (zero if it held none). The cursor never moves back: an edit of an old message
+// leaves it where it is.
+func (h *Hub) Advance(monitorID string, p Position) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m, ok := h.mons[monitorID]
+	if !ok {
+		return
+	}
+	if p.ID == "" || p.Row < m.floor.Row {
+		p = m.floor
+	}
+	if p.ID != "" && p.Row > m.pos {
+		m.cursor, m.pos = p.ID, p.Row
+	}
+}
+
+// Cursor returns where the agent can resume ("" if the monitor is unknown).
 func (h *Hub) Cursor(monitorID string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

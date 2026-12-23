@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `get_history` says when nothing older of a chat is stored (`no_older_stored`) and points to
+  `fetch_history` when that may bring more.
+- `open_monitor` returns a `cursor` too.
+
+### Changed
+
+- Messages brought in by `fetch_history` are no longer delivered to monitors one by one. Monitors get
+  `history_filled`; read the messages with `get_history`.
+
+### Fixed
+
+- The monitor `cursor` never moves back: after an edit of an old message, a resumed monitor no longer
+  delivers the messages after it a second time.
+- The `cursor` is never empty, also before the first event.
+- Old messages from `fetch_history` are not replayed as new and no longer push new messages out of a
+  replay.
+- History syncs are delivered oldest first.
+
 ## [0.0.1] - 2026-12-23
 
 First public release.
