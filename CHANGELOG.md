@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   had expired and to open it again.
 - macOS: with *Open at login* on, the system notice and Login Items & Extensions show Pigeonhole with
   its icon instead of the developer's name. An entry made by 0.0.1 is replaced at the first start.
+- macOS: after running for a while, a click on the menu-bar icon could open a panel that was never
+  drawn. The app now notices this, shows the panel again and logs where it was.
 
 ## [0.0.1] - 2026-12-23
 
