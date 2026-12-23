@@ -9,14 +9,15 @@
 
 <p align="center">
   <a href="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/furkanmeclis/pigeonhole/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Version 0.0.1 (pre-release)" src="https://img.shields.io/badge/version-0.0.1%20pre--release-orange">
+  <a href="https://github.com/furkanmeclis/pigeonhole/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/furkanmeclis/pigeonhole?label=release"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-blue"></a>
   <img alt="Platform: macOS 13+ | Windows 10/11" src="https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%2010%2F11-lightgrey">
 </p>
 
 > [!NOTE]
-> Pigeonhole is at **0.0.1** and has not been released yet. There is no downloadable build;
-> [build from source](#build-from-source) to try it.
+> Download the latest version from [Releases](https://github.com/furkanmeclis/pigeonhole/releases/latest)
+> or the [website](https://furkanmeclis.github.io/pigeonhole/): a signed and notarized DMG for
+> macOS 13+ and an installer for Windows 10/11. See [Install](#install).
 
 ---
 
