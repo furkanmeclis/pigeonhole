@@ -14,7 +14,8 @@
     "monitors": "Monitors",
     "settings": "Settings",
     "extensions": "Extensions",
-    "report": "Report"
+    "report": "Report",
+    "updates": "Updates"
   },
   "navGroup": {
     "overview": "Overview",
@@ -37,7 +38,8 @@
     "monitors": "Agents listening for new messages right now",
     "settings": "Limits, data retention and preferences",
     "extensions": "Optional features that run on this Mac",
-    "report": "What agents did, in numbers: never message content"
+    "report": "What agents did, in numbers: never message content",
+    "updates": "Installed version, new releases and what changed"
   },
   "state": {
     "connected": "Connected",
@@ -865,5 +867,28 @@
     "saved": "Saved {{name}}.",
     "badPath": "Choose a file name ending in .csv or .json.",
     "dialogTitle": "Export"
+  },
+  "updates": {
+    "upToDate": "Pigeonhole is up to date",
+    "availableTitle": "New version: {{version}}",
+    "installed": "Installed",
+    "latest": "Latest",
+    "lastChecked": "Last checked",
+    "checking": "Checking…",
+    "whatsNew": "What's new",
+    "noNotes": "No notes for this version.",
+    "downloading": "Downloading",
+    "installing": "Installing; Pigeonhole will restart in a moment…",
+    "install": "Install {{version}}",
+    "check": "Check for updates",
+    "allReleases": "All releases",
+    "hint": "Pigeonhole looks for a new version at start and every 6 hours. Nothing is installed until you approve it. Updates are signed and are not installed unless the signature checks out.",
+    "confirmTitle": "Install version {{version}}?",
+    "confirmBody": "Pigeonhole downloads the update, installs it and restarts. Agents lose their connection for a few seconds; your WhatsApp link, projects and settings stay as they are.",
+    "confirmAction": "Install and restart",
+    "errorTitle": "Couldn't check for updates",
+    "errorBody": "Check your internet connection and try again. If it keeps failing, download the new version from GitHub.",
+    "trayReady": "Version {{version}} is ready",
+    "trayView": "View"
   }
 }

@@ -11,6 +11,9 @@ fn main() {
             "quit_app",
             "save_export",
             "notification_permission",
+            "update_state",
+            "update_check",
+            "update_install",
         ]),
     ))
     .expect("failed to run tauri-build");

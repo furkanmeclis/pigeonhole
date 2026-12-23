@@ -8,7 +8,7 @@ import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Bot, ChartColumn, FolderKanban, Link2, OctagonPause, Play, Puzzle, Radar, ScrollText, Settings2 } from "lucide-react";
+import { Bot, ChartColumn, FolderKanban, Link2, OctagonPause, Play, Puzzle, Radar, ScrollText, Settings2, Download } from "lucide-react";
 
 import { api, type Status } from "../api";
 import { stateVariant } from "./common";
@@ -42,6 +42,7 @@ export const NAV_GROUPS: { id: "overview" | "access" | "setup"; items: NavItem[]
     items: [
       { page: "settings", icon: Settings2 },
       { page: "extensions", icon: Puzzle },
+      { page: "updates", icon: Download },
     ],
   },
 ];
@@ -56,6 +57,7 @@ export function Sidebar({
   go,
   status,
   pending,
+  updateReady,
   compact,
   onStatusChange,
 }: {
@@ -64,11 +66,13 @@ export function Sidebar({
   status: Status;
   /** Connection requests waiting for approval. */
   pending: number;
+  /** A newer version is available (Updates shows a badge). */
+  updateReady: boolean;
   compact: boolean;
   onStatusChange: () => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const count = (p: Page): [number, Tone] => (p === "agents" ? [pending, "attention"] : p === "monitors" ? [status.monitors, "info"] : [0, "info"]);
+  const count = (p: Page): [number, Tone] => (p === "agents" ? [pending, "attention"] : p === "monitors" ? [status.monitors, "info"] : p === "updates" ? [updateReady ? 1 : 0, "attention"] : [0, "info"]);
 
   return (
     <nav className="ph-sb" data-compact={compact || undefined} aria-label={t("app.navigation")}>

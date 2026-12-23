@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "tray",
-  "description": "Menu-bar popover: reads the control API (control_info), follows the window theme, and can open the main window, hide itself, retry the service or quit. No clipboard, autostart, updater or shell.",
+  "description": "Menu-bar popover: reads the control API (control_info), follows the window theme, and can open the main window, hide itself, retry the service, quit, or read the update state (update_state) to show a new version. No clipboard, autostart, updater or shell.",
   "windows": [
     "tray"
   ],
@@ -12,6 +12,7 @@
     "allow-retry-sidecar",
     "allow-open-main",
     "allow-hide-tray",
-    "allow-quit-app"
+    "allow-quit-app",
+    "allow-update-state"
   ]
 }
