@@ -28,6 +28,7 @@ type Member struct {
 	JID         string
 	PN          string
 	DisplayName string
+	Username    string // WhatsApp username without "@" ("" if added by number)
 	AddedAt     time.Time
 }
 
@@ -88,16 +89,17 @@ func (d *DB) AddMember(ctx context.Context, projectID string, m Member) error {
 	if m.PN != "" {
 		pn = m.PN
 	}
-	_, err := d.W.ExecContext(ctx, `INSERT INTO members(project_id,kind,jid,pn,display_name,added_at) VALUES (?,?,?,?,?,?)
+	_, err := d.W.ExecContext(ctx, `INSERT INTO members(project_id,kind,jid,pn,display_name,username,added_at) VALUES (?,?,?,?,?,?,?)
 		ON CONFLICT(project_id,jid) DO UPDATE SET kind=excluded.kind, pn=COALESCE(excluded.pn, members.pn),
-			display_name=CASE WHEN excluded.display_name='' THEN members.display_name ELSE excluded.display_name END`,
-		projectID, m.Kind, m.JID, pn, m.DisplayName, ms(time.Now()))
+			display_name=CASE WHEN excluded.display_name='' THEN members.display_name ELSE excluded.display_name END,
+			username=CASE WHEN excluded.username='' THEN members.username ELSE excluded.username END`,
+		projectID, m.Kind, m.JID, pn, m.DisplayName, m.Username, ms(time.Now()))
 	return err
 }
 
 // ListMembers lists a project's members, oldest first.
 func (d *DB) ListMembers(ctx context.Context, projectID string) ([]Member, error) {
-	rows, err := d.R.QueryContext(ctx, `SELECT kind,jid,COALESCE(pn,''),display_name,added_at FROM members WHERE project_id=? ORDER BY added_at, jid`, projectID)
+	rows, err := d.R.QueryContext(ctx, `SELECT kind,jid,COALESCE(pn,''),display_name,username,added_at FROM members WHERE project_id=? ORDER BY added_at, jid`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +108,7 @@ func (d *DB) ListMembers(ctx context.Context, projectID string) ([]Member, error
 	for rows.Next() {
 		var m Member
 		var t int64
-		if err := rows.Scan(&m.Kind, &m.JID, &m.PN, &m.DisplayName, &t); err != nil {
+		if err := rows.Scan(&m.Kind, &m.JID, &m.PN, &m.DisplayName, &m.Username, &t); err != nil {
 			return nil, err
 		}
 		m.AddedAt = fromMS(t)

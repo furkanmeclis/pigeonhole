@@ -46,7 +46,7 @@ lets through only what you allow.
 ## Features
 
 - **Pair by QR.** Links as a WhatsApp linked device. Your phone stays the primary device.
-- **Projects.** Name a project, add contacts (by phone number, checked against WhatsApp) and
+- **Projects.** Name a project, add contacts (by phone number or username, checked against WhatsApp) and
   groups (picked from your account). A chat can belong to several projects.
 - **Per-agent tokens.** Each agent gets its own token, project scope and read or read+write
   permission. Tokens are shown once, stored only as hashes, and can be revoked at any time.
@@ -192,8 +192,8 @@ Credentials*, entries starting with `Pigeonhole`).
    with WhatsApp on your phone (*Settings → Linked devices → Link a device*). Read and accept the
    risk notice.
 2. **Create a project.** Under **Projects**, create one, for example "Acme website".
-3. **Add chats.** Add contacts by phone number in international format (`+905551112233`) and/or
-   pick groups from your account.
+3. **Add chats.** Add contacts by phone number in international format (`+905551112233`) or by
+   WhatsApp username (`@sample.person`), and/or pick groups from your account.
 4. **Create an agent.** Under **Agents**, add an agent, choose its projects and whether it may
    send. Copy the token: it is shown only once.
 5. **Connect your client** (below). The agent's first call must be `hello`.
@@ -508,7 +508,9 @@ Turns voice messages, audio and videos from allowed chats into text on your comp
 - **LID handling.** WhatsApp may address the same person by phone number or by a hidden LID.
   Pigeonhole resolves LIDs to phone numbers. A message from an LID with no known mapping is held
   in memory for up to 10 minutes while the mapping is requested, and dropped if it does not
-  resolve to an allowed member. It is never written to disk before that.
+  resolve to an allowed member. It is never written to disk before that. A contact added by username
+  whose number is hidden is allowed by LID (chat value `…@lid`), and keeps that chat value if the
+  number becomes known later.
 - **Rate limits (always on; values adjustable, not removable).**
 
   | Scope       | Default        |

@@ -441,7 +441,7 @@ func (c *Client) chatName(ctx context.Context, chat types.JID) string {
 		c.names[chat] = cachedName{name, time.Now()}
 		c.nmu.Unlock()
 		return name
-	case types.DefaultUserServer:
+	case types.DefaultUserServer, types.HiddenUserServer:
 		ci, err := cli.Store.Contacts.GetContact(ctx, chat)
 		if err != nil || !ci.Found {
 			return ""
@@ -675,10 +675,10 @@ func (c *Client) OwnPhone() string {
 	return c.current().Store.ID.User
 }
 
-// ContactName is the locally known name of a phone-number contact (address book name, push
+// ContactName is the locally known name of a contact (address book name, push
 // name or business name), or "" if unknown. Only for the local UI.
 func (c *Client) ContactName(ctx context.Context, jid types.JID) string {
-	if jid.Server != types.DefaultUserServer {
+	if jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer {
 		return ""
 	}
 	return c.chatName(ctx, jid.ToNonAD())

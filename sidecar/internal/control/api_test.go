@@ -76,6 +76,17 @@ func (f *fakeWA) CheckNumber(_ context.Context, e164 string) (types.JID, error) 
 	}
 	return j, nil
 }
+func (f *fakeWA) CheckUsername(_ context.Context, username, key string) (types.JID, string, error) {
+	u := strings.TrimPrefix(username, "@")
+	if u == "keyed.user" && key != "1234" {
+		return types.JID{}, "", wa.ErrUsernameKey
+	}
+	j, ok := f.numbers["@"+u]
+	if !ok {
+		return types.JID{}, "", wa.ErrUsernameNotFound
+	}
+	return j, u, nil
+}
 func (f *fakeWA) OnState(fn func(wa.State)) {
 	f.mu.Lock()
 	f.cbs = append(f.cbs, fn)
@@ -655,6 +666,61 @@ func TestAPI_CheckNumberName(t *testing.T) {
 	}
 	if code, _ := e.req("POST", "/api/check-number", map[string]string{"phone": "+905550000099"}, nil); code != http.StatusBadRequest {
 		t.Fatalf("unknown number: %d", code)
+	}
+}
+
+// A contact found by username whose number is hidden is added by LID, and stays one contact when
+// the number becomes known.
+func TestAPI_AddByUsername(t *testing.T) {
+	e := newAPIEnv(t)
+	ctx := context.Background()
+	lid := types.NewJID("100000000000011", types.HiddenUserServer)
+	pn := types.NewJID("905550000011", types.DefaultUserServer)
+	e.wa.numbers["@demo.user"], e.wa.numbers["@keyed.user"] = lid, lid
+	e.wa.numbers["+905550000011"] = pn
+
+	var out map[string]string
+	e.ok("POST", "/api/check-username", map[string]string{"username": "@demo.user"}, &out)
+	if out["jid"] != lid.String() || out["pn"] != "" || out["username"] != "demo.user" || out["name"] != "@demo.user" {
+		t.Fatalf("check-username %v", out)
+	}
+	for _, body := range []map[string]string{{"username": "nobody.here"}, {"username": "keyed.user"}, {"username": "keyed.user", "key": "0000"}} {
+		if code, _ := e.req("POST", "/api/check-username", body, nil); code != http.StatusBadRequest {
+			t.Fatalf("%v: %d", body, code)
+		}
+	}
+	e.ok("POST", "/api/check-username", map[string]string{"username": "keyed.user", "key": "1234"}, &out)
+
+	if got := e.g.Projects(ctx, lid); len(got) != 0 {
+		t.Fatalf("allowed before it was added: %v", got)
+	}
+	var p1, p2 projectJSON
+	e.ok("POST", "/api/projects", map[string]string{"name": "One"}, &p1)
+	e.ok("POST", "/api/projects", map[string]string{"name": "Two"}, &p2)
+	var m memberJSON
+	e.ok("POST", "/api/projects/"+p1.ID+"/members", map[string]any{"kind": "contact", "username": "demo.user", "name": "Demo"}, &m)
+	if m.JID != lid.String() || m.PN != "" || m.Username != "demo.user" {
+		t.Fatalf("member %+v", m)
+	}
+	if got := e.g.Projects(ctx, lid); len(got) != 1 || got[0] != p1.ID {
+		t.Fatalf("gate after add: %v", got)
+	}
+
+	// The number becomes known; adding it elsewhere reuses the same chat.
+	if err := e.db.PutLIDMapping(ctx, lid.String(), pn.String()); err != nil {
+		t.Fatal(err)
+	}
+	e.ok("POST", "/api/projects/"+p2.ID+"/members", map[string]any{"kind": "contact", "phone": "+905550000011"}, &m)
+	if m.JID != lid.String() || m.PN != "+905550000011" {
+		t.Fatalf("second member %+v", m)
+	}
+	if got := e.g.Projects(ctx, pn); len(got) != 2 {
+		t.Fatalf("gate by number: %v", got)
+	}
+	e.ok("DELETE", "/api/projects/"+p1.ID+"/members/"+lid.String(), nil, nil)
+	e.ok("DELETE", "/api/projects/"+p2.ID+"/members/"+lid.String(), nil, nil)
+	if got := append(e.g.Projects(ctx, pn), e.g.Projects(ctx, lid)...); len(got) != 0 {
+		t.Fatalf("still allowed after removal: %v", got)
 	}
 }
 

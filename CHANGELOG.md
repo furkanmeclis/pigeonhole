@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Adding a contact accepts numbers pasted with invisible characters or unusual spaces, with or without
-  `+`. They used to be refused although they looked right.
-- A number typed without its country code (`0555…` or `555…`) is refused with a hint instead of being
-  looked up as another country's number. Numbers of 10 digits or fewer need the `+`.
-
 ## [0.0.2] - 2026-12-23
 
 ### Highlights
@@ -27,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Contacts can be added by WhatsApp username, also when they hide their phone number. If the account asks
+  for a username key, the app asks for it too.
 - Required updates: a release can set the oldest version that may still run, with a reason. Older
   installs stop, disconnect agents and show the reason and the update until it is installed.
 - The Updates page and the install dialog say when an update changes the database, so that you cannot go
@@ -47,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Adding a contact accepts numbers pasted with invisible characters or unusual spaces, with or without
+  `+`. They used to be refused although they looked right.
+- A number typed without its country code (`0555…` or `555…`) is refused with a hint instead of being
+  looked up as another country's number. Numbers of 10 digits or fewer need the `+`.
 - Windows: installing an update from inside the app stopped after the download.
 - The monitor `cursor` never moves back: after an edit of an old message, a resumed monitor no longer
   delivers the messages after it a second time.

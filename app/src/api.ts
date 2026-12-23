@@ -47,6 +47,8 @@ export type Member = {
   jid: string;
   pn: string;
   display_name: string;
+  /** WhatsApp username without "@" ("" if added by number). pn is "" when the number is hidden. */
+  username: string;
   added_at: string;
 };
 
@@ -66,10 +68,12 @@ export interface Group {
   participants: number;
 }
 
-export interface CheckedNumber {
+export interface CheckedContact {
   jid: string;
   pn: string;
   name: string;
+  /** Set when the contact was looked up by username. */
+  username?: string;
 }
 
 export type Agent = {
@@ -527,12 +531,15 @@ export const api = {
   unarchiveProject: (id: string) => request<{ ok: boolean }>("POST", `/api/projects/${enc(id)}/unarchive`),
   addContact: (projectId: string, phone: string, name: string) =>
     request<Member>("POST", `/api/projects/${enc(projectId)}/members`, { kind: "contact", phone, name }),
+  addContactByUsername: (projectId: string, username: string, key: string, name: string) =>
+    request<Member>("POST", `/api/projects/${enc(projectId)}/members`, { kind: "contact", username, key, name }),
   addGroup: (projectId: string, jid: string) =>
     request<Member>("POST", `/api/projects/${enc(projectId)}/members`, { kind: "group", jid }),
   removeMember: (projectId: string, jid: string) =>
     request<{ orphaned_deleted: boolean }>("DELETE", `/api/projects/${enc(projectId)}/members/${enc(jid)}`),
   groups: () => request<Group[]>("GET", "/api/groups"),
-  checkNumber: (phone: string) => request<CheckedNumber>("POST", "/api/check-number", { phone }),
+  checkNumber: (phone: string) => request<CheckedContact>("POST", "/api/check-number", { phone }),
+  checkUsername: (username: string, key: string) => request<CheckedContact>("POST", "/api/check-username", { username, key }),
 
   agents: () => request<Agent[]>("GET", "/api/agents"),
   createAgent: (name: string, projectIds: string[], canWrite: boolean, expiresAt: string | null = null) =>

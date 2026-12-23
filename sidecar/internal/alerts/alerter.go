@@ -204,7 +204,7 @@ func (a *Alerter) mayNotify(chat string) bool {
 	return true
 }
 
-// chatLabel is the chat's name, or its number, or "WhatsApp group".
+// chatLabel is the chat's name, or its number, or "WhatsApp contact" / "WhatsApp group".
 func chatLabel(ev model.Event) string {
 	if n := strings.TrimSpace(ev.ChatName); n != "" {
 		return n
@@ -212,6 +212,9 @@ func chatLabel(ev model.Event) string {
 	j, err := types.ParseJID(ev.Chat)
 	if err == nil && j.Server == types.DefaultUserServer {
 		return "+" + j.User
+	}
+	if err == nil && j.Server == types.HiddenUserServer {
+		return "WhatsApp contact" // number hidden
 	}
 	return "WhatsApp group"
 }
