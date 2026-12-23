@@ -30,15 +30,14 @@ All people, numbers, groups and messages on the site are invented.
 
 ## When a version is released
 
-Do this as soon as the release is public on GitHub. The download buttons use
-`releases/latest/download/` with the version in the file name, so they stop working when a newer
-release takes over.
+Once the release is public on GitHub:
 
 1. Add the Turkish notes of the version to `src/data/changelog.tr.md`, in the order of
    `CHANGELOG.md`.
 2. Set `RELEASE` in `src/data/release.mjs` to the version.
 
-The changelog page starts at `RELEASE`: notes for a later version stay off the site until then.
+The download buttons and the changelog page follow `RELEASE`. Until you change it, the site keeps
+offering the previous version and leaves out the notes for the new one.
 
 ## Vercel
 
