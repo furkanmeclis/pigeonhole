@@ -6,7 +6,8 @@ import latinExt from "@fontsource-variable/figtree/files/figtree-latin-ext-wght-
 import Defs from "../components/Defs.astro";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
-import { LANGS, T } from "../i18n/index.mjs";
+import { asset } from "../data/site.mjs";
+import { LANGS, T, rootPath } from "../i18n/index.mjs";
 
 const { lang, page, title, description, image, data = [] } = Astro.props;
 const t = T[lang];
@@ -21,7 +22,7 @@ const abs = (p) => new URL(p, Astro.site).href;
     <meta name="description" content={description} />
     <link rel="canonical" href={abs(page.path(lang))} />
     {LANGS.map((l) => <link rel="alternate" hreflang={l} href={abs(page.path(l))} />)}
-    <link rel="alternate" hreflang="x-default" href={abs(page.id === "home" ? "/" : page.path("en"))} />
+    <link rel="alternate" hreflang="x-default" href={abs(page.id === "home" ? rootPath : page.path("en"))} />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Pigeonhole" />
     <meta property="og:title" content={title} />
@@ -31,9 +32,9 @@ const abs = (p) => new URL(p, Astro.site).href;
     <meta property="og:locale" content={t.og} />
     <meta property="og:locale:alternate" content={T[LANGS.find((l) => l !== lang)].og} />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
-    <link rel="icon" href="/icon-256.png" type="image/png" sizes="256x256" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" href={asset("favicon-32.png")} type="image/png" sizes="32x32" />
+    <link rel="icon" href={asset("icon-256.png")} type="image/png" sizes="256x256" />
+    <link rel="apple-touch-icon" href={asset("apple-touch-icon.png")} />
     <link rel="preload" href={latin} as="font" type="font/woff2" crossorigin />
     {lang === "tr" && <link rel="preload" href={latinExt} as="font" type="font/woff2" crossorigin />}
     <meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)" />
@@ -41,7 +42,7 @@ const abs = (p) => new URL(p, Astro.site).href;
     <script is:inline>
       document.documentElement.classList.add("js");
       try {
-        const saved = localStorage.getItem("theme");
+        const saved = localStorage.getItem("pigeonhole-theme");
         if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
       } catch {}
     </script>

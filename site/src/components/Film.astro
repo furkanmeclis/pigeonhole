@@ -1,17 +1,18 @@
 ---
 // A walkthrough video with its steps. The steps are links into the file, so they work without
 // scripts; site.js turns them into jumps inside the player.
+import { asset } from "../data/site.mjs";
 import { ACCENT, T, fill } from "../i18n/index.mjs";
 const { id, lang } = Astro.props;
 const t = T[lang];
 const a = t.audiences[id];
 const meta = import.meta.glob("../data/videos/*.json", { eager: true, import: "default" })[`../data/videos/${id}-${lang}.json`];
-const src = `/videos/${id}-${lang}.mp4`;
+const src = asset(`videos/${id}-${lang}.mp4`);
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 ---
 <div class={`film accent-${ACCENT[id]}`} data-film>
   <div class="screen">
-    <video controls playsinline preload="none" width="1920" height="1080" poster={`/videos/${id}-${lang}.webp`} aria-label={fill(t.requests.video, { more: a.more })}>
+    <video controls playsinline preload="none" width="1920" height="1080" poster={asset(`videos/${id}-${lang}.webp`)} aria-label={fill(t.requests.video, { more: a.more })}>
       <source src={src} type="video/mp4" />
       <a href={src}>{t.requests.download}</a>
     </video>

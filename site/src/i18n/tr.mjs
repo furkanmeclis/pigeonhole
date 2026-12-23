@@ -20,7 +20,6 @@ export default {
     h1: ["Müşteri WhatsApp’a yazsın,", "agent’ınız halletsin."],
     lead: "Agent yalnızca sizin açtığınız sohbetleri görür, gerisi kapalı kalır.",
     watch: "Akışı izleyin",
-    install: "Mac’inize kurun",
   },
 
   rack: {
@@ -112,7 +111,7 @@ export default {
     },
     leaves: {
       h3: "Dışarı çıkar",
-      body: "Agent’ın okuduğu mesajlar yapay zekâ sağlayıcınıza gider, orada onun koşulları geçerlidir.",
+      body: "Agent’ın okuduğu mesajlar yapay zekâ sağlayıcınıza gider, orada onun koşulları geçerlidir. Uygulama yeni sürüm için 6 saatte bir GitHub’a bakar, sohbetlerinizden bir şey göndermez.",
     },
     dropped: {
       h3: "Hiç saklanmaz",
@@ -141,22 +140,24 @@ export default {
   },
 
   install: {
-    h2: "Mac’inize kurun",
-    pending: {
-      title: "Sürüm {version} henüz yayınlanmadı.",
-      body: "Yayınlandığında GitHub Releases’ten indirilecek. O güne kadar kaynaktan derleyebilirsiniz.",
+    released: { h2: "Pigeonhole’u indirin", state: "Sürüm {version} yayında." },
+    unreleased: {
+      h2: "Pigeonhole’u kurun",
+      state: "İlk sürüm henüz yayınlanmadı.",
+      body: "Yayınlandığında indirme bağlantıları burada olacak. O güne kadar kaynaktan derleyebilirsiniz.",
       button: "GitHub Releases’i açın",
     },
-    released: {
-      title: "Sürüm {version} yayında.",
-      body: "Apple Silicon ve Intel için ayrı DMG var. İndirin, açın, Pigeonhole’u Applications klasörüne sürükleyin.",
-      button: "GitHub Releases’ten indirin",
-    },
+    changes: "Bu sürümde neler var",
+    files: { silicon: "macOS, Apple Silicon", intel: "macOS, Intel", windows: "Windows 10 ve 11" },
+    hints: [
+      ["Hangi Mac?", "Apple menüsünde Bu Mac Hakkında’yı açın. Çip yazıyorsa Apple Silicon, İşlemci yazıyorsa Intel."],
+      ["Mac’e kurulum", "DMG’yi açın, Pigeonhole’u Applications klasörüne sürükleyin. macOS 13 ya da üstü gerekir."],
+      ["Windows’a kurulum", "Dosyanın kod imzası yok, SmartScreen uyarabilir. Buradan indirdiyseniz Ek bilgi’ye, sonra Yine de çalıştır’a basın."],
+    ],
     build: "Kaynaktan derleyin",
     needs: "Gerekenler: macOS 13 ya da üstü, Xcode Command Line Tools, Go 1.26, Rust, Node.js 22 ve pnpm.",
     copy: "Kopyala",
     copied: "Kopyalandı",
-    windows: "0.0.1 ile Windows 10 ve 11 için kurulum dosyası da geliyor. Kod imzası olmadığından SmartScreen uyarabilir.",
     clients: {
       caption: "Uygulamada Bağla’ya bastıktan sonra",
       rows: [
@@ -170,11 +171,21 @@ export default {
     },
   },
 
+  changelog: {
+    slug: "yenilikler",
+    name: "Yenilikler",
+    title: "Pigeonhole yenilikleri: sürüm sürüm değişiklikler",
+    description: "Pigeonhole’un her sürümünde ne eklendi, ne değişti, ne düzeltildi: öne çıkanlar ve eksiksiz değişiklik listesi.",
+    lead: "Her sürümde ne eklendi, ne değişti, ne düzeltildi.",
+    release: "GitHub’daki sürüm sayfası",
+    untranslated: "Bu sürümün Türkçe notları henüz hazır değil, şimdilik İngilizcesi gösteriliyor.",
+    none: "Henüz yayınlanmış bir sürüm yok. İlk sürümün notları burada olacak.",
+  },
+
   footer: {
     tagline: "Birçok agent, tek korunan kapı.",
     pages: "Kimler için",
     project: "Proje",
-    source: "Kaynak kodu",
     releases: "Sürümler",
     security: "Güvenlik açığı bildirin",
     license: "GPL-3.0 lisansı",
@@ -192,7 +203,6 @@ export default {
     more: "Aynı kurulumla başka neler olur",
     limits: "Baştan bilin",
     next: "Diğer işler",
-    install: "Mac’inize kurun",
     alt: {
       project: "Yeni proje penceresi, proje adı yazılmış",
       chats: "Grup ekle penceresi: bir grup eklenmiş, diğer sohbetler kapalı",

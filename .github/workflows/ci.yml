@@ -46,11 +46,11 @@ jobs:
           echo "$files"
           # Code: anything outside site/ and the docs that no build reads.
           code=false
-          if echo "$files" | grep -Ev '^(site/|docs/|README\.md$|CHANGELOG\.md$|LICENSE$|\.github/ISSUE_TEMPLATE/)' | grep -q .; then
+          if echo "$files" | grep -Ev '^(site/|docs/|README\.md$|CHANGELOG\.md$|LICENSE$|\.github/ISSUE_TEMPLATE/|\.github/workflows/pages\.yml$)' | grep -q .; then
             code=true
           fi
           site=false
-          if echo "$files" | grep -Eq '^(site/|CHANGELOG\.md$|\.github/workflows/ci\.yml$)'; then
+          if echo "$files" | grep -Eq '^(site/|CHANGELOG\.md$|\.github/workflows/(ci|pages)\.yml$)'; then
             site=true
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -82,11 +82,21 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build
-        run: pnpm build
+      # As on a developer's machine: at the root of the server, with nothing released.
+      - name: Build and check
+        run: |
+          pnpm build
+          pnpm check
 
-      - name: Check
-        run: pnpm check
+      # As pages.yml publishes it: under a path, with the newest version in the changelog released.
+      - name: Build and check for GitHub Pages
+        env:
+          SITE_URL: https://furkanmeclis.github.io/pigeonhole
+        run: |
+          version="$(sed -nE 's/^## \[([0-9][^]]*)\].*/\1/p' ../CHANGELOG.md | head -n 1)"
+          export RELEASE_TAG="v$version"
+          pnpm build
+          pnpm check
 
   sidecar:
     name: sidecar
