@@ -294,6 +294,7 @@ mark { padding: 0 var(--space-xs); border-radius: 7px; background: var(--mint); 
 .version-head h2 { font-size: var(--text-statement); line-height: 1; letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; }
 .version-about { font-size: var(--text-lead); line-height: 1.42; }
 .version-about time { display: block; color: var(--color-muted); }
+.untranslated { display: block; max-width: 34ch; margin-block: var(--space-sm) var(--space-md); font-size: var(--text-md); line-height: 1.5; }
 .version-head .btn { margin-top: var(--space-xs); }
 .version-grid h3 { margin-bottom: var(--space-lg); }
 .highlights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg) var(--space-xl); font-size: var(--text-lg); line-height: 1.4; }

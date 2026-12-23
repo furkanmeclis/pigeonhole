@@ -4,6 +4,7 @@ import "../styles/global.css";
 import Credit from "../components/Credit.astro";
 import Defs from "../components/Defs.astro";
 import Hole from "../components/Hole.astro";
+import { asset } from "../data/site.mjs";
 import { LANGS, T, homePath } from "../i18n/index.mjs";
 ---
 <!doctype html>
@@ -13,7 +14,7 @@ import { LANGS, T, homePath } from "../i18n/index.mjs";
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <title>404, Pigeonhole</title>
-    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href={asset("favicon-32.png")} type="image/png" sizes="32x32" />
   </head>
   <body class="bare">
     <Defs />

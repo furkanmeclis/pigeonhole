@@ -15,7 +15,7 @@ for (const button of all("[data-theme-toggle]")) {
     root.dataset.theme = next;
     show();
     try {
-      localStorage.setItem("theme", next);
+      localStorage.setItem("pigeonhole-theme", next);
     } catch {
       // Private windows may refuse storage; the choice then lasts until the page closes.
     }

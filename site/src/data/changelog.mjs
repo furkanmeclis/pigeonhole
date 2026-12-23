@@ -5,16 +5,16 @@ import { RELEASE } from "./release.mjs";
 
 const unwrap = (s) => s.replace(/\s+/g, " ").trim();
 
-/** The public versions, newest first. Notes for a version that is not out yet stay out. */
-export function released(markdown) {
-  const versions = markdown
+/** Every version in a changelog, newest first. Changes that have no version yet are left out. */
+export const versions = (markdown) =>
+  markdown
     .replace(/^\[.+?\]: .*$/gm, "") // the link addresses at the end of the file
     .split(/^## /m)
-    .slice(1)
-    .map((part) => {
+    .flatMap((part) => {
       const [head, ...sections] = part.split(/^### /m);
       const [heading, ...intro] = head.split("\n");
-      const [version, date] = heading.replace(/[[\]]/g, "").split(" - ");
+      const [, version, date] = /^\[?(\d[^\]\s]*)\]?(?: - (\d{4}-\d\d-\d\d))?/.exec(heading) ?? [];
+      if (!version) return [];
       return {
         version,
         date,
@@ -25,9 +25,26 @@ export function released(markdown) {
         }),
       };
     });
-  const newest = versions.findIndex((v) => v.version === RELEASE);
-  if (newest < 0) throw new Error(`The changelog has no notes for ${RELEASE}.`);
-  return versions.slice(newest);
+
+/** How many entries each section of a version has: "6 + 33". */
+export const shape = (version) => version.sections.map((s) => s.entries.length).join(" + ");
+
+const isNewer = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0;
+
+/**
+ * The versions a page lists: the released ones, newest first. `own` is the changelog in the page's
+ * language. A version it lacks, or has with entries missing, comes with its English notes, so a
+ * release never waits for a translation.
+ */
+export function released(english, own) {
+  const translations = versions(own);
+  return versions(english)
+    .filter((v) => RELEASE && !isNewer(v.version, RELEASE))
+    .map((v) => {
+      const translation = translations.find((t) => t.version === v.version);
+      const translated = Boolean(translation) && shape(translation) === shape(v);
+      return { ...(translated ? translation : v), date: v.date, translated };
+    });
 }
 
 const inline = (s) =>

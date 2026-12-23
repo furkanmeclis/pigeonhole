@@ -140,8 +140,13 @@ export default {
   },
 
   install: {
-    h2: "Pigeonhole’u indirin",
-    state: "Sürüm {version} yayında.",
+    released: { h2: "Pigeonhole’u indirin", state: "Sürüm {version} yayında." },
+    unreleased: {
+      h2: "Pigeonhole’u kurun",
+      state: "İlk sürüm henüz yayınlanmadı.",
+      body: "Yayınlandığında indirme bağlantıları burada olacak. O güne kadar kaynaktan derleyebilirsiniz.",
+      button: "GitHub Releases’i açın",
+    },
     changes: "Bu sürümde neler var",
     files: { silicon: "macOS, Apple Silicon", intel: "macOS, Intel", windows: "Windows 10 ve 11" },
     hints: [
@@ -149,7 +154,7 @@ export default {
       ["Mac’e kurulum", "DMG’yi açın, Pigeonhole’u Applications klasörüne sürükleyin. macOS 13 ya da üstü gerekir."],
       ["Windows’a kurulum", "Dosyanın kod imzası yok, SmartScreen uyarabilir. Buradan indirdiyseniz Ek bilgi’ye, sonra Yine de çalıştır’a basın."],
     ],
-    build: "Ya da kaynaktan derleyin",
+    build: "Kaynaktan derleyin",
     needs: "Gerekenler: macOS 13 ya da üstü, Xcode Command Line Tools, Go 1.26, Rust, Node.js 22 ve pnpm.",
     copy: "Kopyala",
     copied: "Kopyalandı",
@@ -173,6 +178,8 @@ export default {
     description: "Pigeonhole’un her sürümünde ne eklendi, ne değişti, ne düzeltildi: öne çıkanlar ve eksiksiz değişiklik listesi.",
     lead: "Her sürümde ne eklendi, ne değişti, ne düzeltildi.",
     release: "GitHub’daki sürüm sayfası",
+    untranslated: "Bu sürümün Türkçe notları henüz hazır değil, şimdilik İngilizcesi gösteriliyor.",
+    none: "Henüz yayınlanmış bir sürüm yok. İlk sürümün notları burada olacak.",
   },
 
   footer: {

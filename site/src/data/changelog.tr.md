@@ -1,7 +1,7 @@
 # Değişiklik günlüğü
 
-`CHANGELOG.md` dosyasının Türkçesi. Sürümler, tarihler, başlıkların ve maddelerin sırası o dosyayla
-aynıdır; `pnpm check` eksik kalan maddeyi bulur.
+`CHANGELOG.md` dosyasının Türkçesi. Sürümler, başlıklar ve maddeler o dosyadaki sırayla yazılır.
+Maddesi eksik kalan bir sürüm Türkçe sayfada İngilizce notlarıyla görünür; `pnpm check` bunu söyler.
 
 ## [0.0.1] - 2026-12-23
 

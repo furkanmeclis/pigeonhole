@@ -4,6 +4,8 @@ import Copy from "../../components/Copy.astro";
 import Film from "../../components/Film.astro";
 import Shot from "../../components/Shot.astro";
 import Talk from "../../components/Talk.astro";
+import { STATE } from "../../data/release.mjs";
+import { asset } from "../../data/site.mjs";
 import { ACCENT, AUDIENCES, LANGS, PAGES, T, audiencePath, fill, homePath, rich } from "../../i18n/index.mjs";
 import Page from "../../layouts/Page.astro";
 
@@ -26,15 +28,15 @@ const data = [
     "@type": "VideoObject",
     name: fill(t.requests.video, { more: a.more }),
     description: a.description,
-    thumbnailUrl: abs(`/videos/${id}-${lang}.jpg`),
-    contentUrl: abs(`/videos/${id}-${lang}.mp4`),
+    thumbnailUrl: abs(asset(`videos/${id}-${lang}.jpg`)),
+    contentUrl: abs(asset(`videos/${id}-${lang}.mp4`)),
     uploadDate: "2026-12-23T00:00:00Z",
     duration: `PT${Math.round(meta.duration)}S`,
     inLanguage: lang,
   },
 ];
 ---
-<Page lang={lang} page={page} title={a.title} description={a.description} image={`/videos/${id}-${lang}.jpg`} data={data}>
+<Page lang={lang} page={page} title={a.title} description={a.description} image={asset(`videos/${id}-${lang}.jpg`)} data={data}>
   <section class={`hero hero-film accent-${ACCENT[id]}`}>
     <div class="container hero-head">
       <h1>{a.h1}</h1>
@@ -111,6 +113,6 @@ const data = [
         </li>
       ))}
     </ul>
-    <a class="btn" href={`${homePath(lang)}#${t.ids.install}`}>{t.install.h2}</a>
+    <a class="btn" href={`${homePath(lang)}#${t.ids.install}`}>{t.install[STATE].h2}</a>
   </nav>
 </Page>

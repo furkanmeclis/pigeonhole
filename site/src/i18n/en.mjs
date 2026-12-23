@@ -140,8 +140,13 @@ export default {
   },
 
   install: {
-    h2: "Download Pigeonhole",
-    state: "Version {version} is out.",
+    released: { h2: "Download Pigeonhole", state: "Version {version} is out." },
+    unreleased: {
+      h2: "Install Pigeonhole",
+      state: "The first version is not released yet.",
+      body: "The downloads will be here once it is. Until then, you can build it from source.",
+      button: "Open GitHub Releases",
+    },
     changes: "What’s in this version",
     files: { silicon: "macOS, Apple Silicon", intel: "macOS, Intel", windows: "Windows 10 and 11" },
     hints: [
@@ -149,7 +154,7 @@ export default {
       ["On a Mac", "Open the DMG and drag Pigeonhole into Applications. It needs macOS 13 or later."],
       ["On Windows", "The installer isn’t code-signed, so SmartScreen may warn you. If you downloaded it here, choose More info, then Run anyway."],
     ],
-    build: "Or build it from source",
+    build: "Build from source",
     needs: "Needs macOS 13 or later, Xcode Command Line Tools, Go 1.26, Rust, Node.js 22 and pnpm.",
     copy: "Copy",
     copied: "Copied",
@@ -173,6 +178,8 @@ export default {
     description: "What was added, changed and fixed in every version of Pigeonhole: the highlights and the full list.",
     lead: "What was added, changed and fixed in each version.",
     release: "This release on GitHub",
+    untranslated: "The notes for this version are not translated yet, so they are in English for now.",
+    none: "No version is released yet. The notes for the first one will be here.",
   },
 
   footer: {
