@@ -6,6 +6,7 @@ import latinExt from "@fontsource-variable/figtree/files/figtree-latin-ext-wght-
 import Defs from "../components/Defs.astro";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
+import Social from "../components/Social.astro";
 import { asset } from "../data/site.mjs";
 import { LANGS, T, rootPath } from "../i18n/index.mjs";
 
@@ -23,15 +24,7 @@ const abs = (p) => new URL(p, Astro.site).href;
     <link rel="canonical" href={abs(page.path(lang))} />
     {LANGS.map((l) => <link rel="alternate" hreflang={l} href={abs(page.path(l))} />)}
     <link rel="alternate" hreflang="x-default" href={abs(page.id === "home" ? rootPath : page.path("en"))} />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Pigeonhole" />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:url" content={abs(page.path(lang))} />
-    <meta property="og:image" content={abs(image)} />
-    <meta property="og:locale" content={t.og} />
-    <meta property="og:locale:alternate" content={T[LANGS.find((l) => l !== lang)].og} />
-    <meta name="twitter:card" content="summary_large_image" />
+    <Social lang={lang} path={page.path(lang)} title={title} description={description} image={image} />
     <link rel="icon" href={asset("favicon-32.png")} type="image/png" sizes="32x32" />
     <link rel="icon" href={asset("icon-256.png")} type="image/png" sizes="256x256" />
     <link rel="apple-touch-icon" href={asset("apple-touch-icon.png")} />

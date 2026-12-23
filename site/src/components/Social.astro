@@ -1,0 +1,17 @@
+---
+// What a shared link shows. The apps that make the preview run no scripts, so every page that can be
+// shared needs these in its own HTML, the front door included.
+import { LANGS, T } from "../i18n/index.mjs";
+
+const { lang, path, title, description, image } = Astro.props;
+const abs = (p) => new URL(p, Astro.site).href;
+---
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Pigeonhole" />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={abs(path)} />
+<meta property="og:image" content={abs(image)} />
+<meta property="og:locale" content={T[lang].og} />
+<meta property="og:locale:alternate" content={T[LANGS.find((l) => l !== lang)].og} />
+<meta name="twitter:card" content="summary_large_image" />
