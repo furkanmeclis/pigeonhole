@@ -3,6 +3,7 @@
 //	pigeonholed serve [--control-token-env NAME] [--log-level info] [--exit-on-stdin-eof]
 //	pigeonholed mcp-stdio [--client-name NAME]   (approval in Pigeonhole; Keychain)
 //	pigeonholed mcp-stdio [--token wag_...]       (or env PIGEONHOLE_AGENT_TOKEN)
+//	pigeonholed watch --project ID [--since CURSOR] (new events as JSON lines)
 //	pigeonholed version
 package main
 
@@ -24,6 +25,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/keychain"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/paths"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/stdioauth"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/watch"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -42,6 +44,8 @@ func main() {
 		code = serve(ctx, os.Args[2:])
 	case "mcp-stdio":
 		code = mcpStdio(ctx, os.Args[2:])
+	case "watch":
+		code = watchCmd(ctx, os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	default:
@@ -60,7 +64,7 @@ func watchStdin(r io.Reader, stop func()) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: pigeonholed serve [--control-token-env NAME] [--log-level LEVEL] [--exit-on-stdin-eof] | pigeonholed mcp-stdio [--client-name NAME] [--token TOKEN] | pigeonholed version")
+	fmt.Fprintln(os.Stderr, "usage: pigeonholed serve [--control-token-env NAME] [--log-level LEVEL] [--exit-on-stdin-eof] | pigeonholed mcp-stdio [--client-name NAME] [--token TOKEN] | pigeonholed watch --project ID [--since CURSOR] [--alerts-only] [--include-own=false] [--client-name NAME] | pigeonholed version")
 }
 
 func serve(ctx context.Context, args []string) int {
@@ -158,6 +162,78 @@ func mcpStdio(ctx context.Context, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// watchCmd prints the events of one project as JSON lines until it is interrupted. It connects
+// like mcp-stdio: PIGEONHOLE_AGENT_TOKEN, or approval in Pigeonhole kept under --client-name.
+func watchCmd(ctx context.Context, args []string) int {
+	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
+	project := fs.String("project", "", "project id from list_projects (required)")
+	since := fs.String("since", "", "first print what came after this point: the cursor of an earlier line, or an RFC 3339 time")
+	alertsOnly := fs.Bool("alerts-only", false, "only messages that match one of the owner's keywords, and history events")
+	includeOwn := fs.Bool("include-own", true, "also print messages sent from the linked account")
+	clientName := fs.String("client-name", "Pigeonhole watch", "name shown in Pigeonhole's approval dialog")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *project == "" || fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "usage: pigeonholed watch --project ID [flags]")
+		fs.PrintDefaults()
+		return 2
+	}
+	tok := os.Getenv("PIGEONHOLE_AGENT_TOKEN")
+	_ = os.Unsetenv("PIGEONHOLE_AGENT_TOKEN")
+	home, err := paths.Home()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	var kc keychain.Store
+	if tok == "" {
+		if kc, err = stdioKeychain(); err != nil {
+			fmt.Fprintln(os.Stderr, "keychain unavailable:", err)
+			return 2
+		}
+	}
+	// The port can change when Pigeonhole restarts, so every connection starts from runtime.json.
+	dial := func(ctx context.Context, again bool) (watch.Target, error) {
+		rt, err := control.ReadRuntime(home)
+		if err != nil {
+			return watch.Target{}, err
+		}
+		t := watch.Target{Endpoint: rt.MCPEndpoint(), Token: func(context.Context) (string, error) { return tok, nil }}
+		if tok != "" {
+			return t, nil
+		}
+		// Only the first connection may ask the owner: a revoked agent must not ask again.
+		src, err := stdioauth.Start(ctx, stdioauth.Config{
+			Base: fmt.Sprintf("http://127.0.0.1:%d", rt.MCPPort), Keychain: kc, Service: keychain.Service,
+			ClientName: *clientName, Out: os.Stderr, PendingDir: home, NoPrompt: again,
+		})
+		if err != nil {
+			return watch.Target{}, refused(err)
+		}
+		t.Token = func(ctx context.Context) (string, error) {
+			s, err := src.Token(ctx)
+			return s, refused(err)
+		}
+		return t, nil
+	}
+	err = watch.Run(ctx, watch.Config{Dial: dial, Version: version, Project: *project, Since: *since, AlertsOnly: *alertsOnly,
+		ExcludeOwn: !*includeOwn, Out: os.Stdout, Log: os.Stderr})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// refused marks a connection that Pigeonhole no longer accepts as final for watch.
+func refused(err error) error {
+	if errors.Is(err, stdioauth.ErrRefused) {
+		return fmt.Errorf("%w: %v", watch.ErrAccess, err)
+	}
+	return err
 }
 
 // stdioKeychain is the login Keychain, or an in-memory store with PIGEONHOLE_DEV_NO_KEYCHAIN=1
