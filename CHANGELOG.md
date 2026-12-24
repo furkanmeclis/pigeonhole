@@ -11,9 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Highlights
 
-- Agents that resume a monitor no longer get old messages again or miss new ones.
-- `pigeonholed watch` prints new events as JSON lines, for agents that can run commands.
-- macOS: *Open at login* is listed as Pigeonhole, with its icon, instead of the developer's name.
+- Add contacts by WhatsApp username, also when they hide their phone number.
+- Agents resume a monitor without repeats or gaps, or follow a project with `pigeonholed watch`.
+- macOS: the menu-bar panel is shown again if it opens without being drawn, and *Open at login* is
+  listed as Pigeonhole.
 - A later release can require an update, and an older version opened on newer data says so.
 - This update changes the database: you cannot go back to 0.0.1 afterwards.
 - Windows: 0.0.1 cannot install this update itself. Download the installer below and run it.
