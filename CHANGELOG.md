@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-25
+
+### Highlights
+
+- The window and the menu-bar panel no longer stop responding after Pigeonhole has run for hours.
+- WhatsApp reconnects within seconds after a change of network, and by itself after a start without one.
+- Claude Desktop and other clients on the stdio bridge stay connected when Pigeonhole restarts.
+- An agent that waits for your approval is told so, with the code to compare.
+- Restart Claude Desktop once after this update, so that it uses the new bridge.
+- Coming from 0.0.1: you cannot go back afterwards, and on Windows you need the installer below.
+
 ### Changed
 
 - While a connection through the stdio bridge waits for approval, the agent is told so, with the code to

@@ -159,8 +159,8 @@ A release can also be **required**, for example for a security problem. Pigeonho
 why and disconnects agents until the update is installed. Some updates change the database: the
 Updates page says so first, because you cannot go back to the older version afterwards.
 
-**Updating from 0.0.1:** 0.0.2 changes the database, so you cannot go back to 0.0.1 afterwards. On
-Windows, 0.0.1 downloads the update but cannot install it: download the 0.0.2 installer from
+**Updating from 0.0.1:** 0.0.2 changed the database, so you cannot go back to 0.0.1 afterwards. On
+Windows, 0.0.1 downloads the update but cannot install it: download the latest installer from
 [Releases](https://github.com/furkanmeclis/pigeonhole/releases/latest) and run it.
 
 Requires macOS 13 or later, Apple silicon or Intel.

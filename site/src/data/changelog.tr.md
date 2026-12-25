@@ -3,7 +3,16 @@
 `CHANGELOG.md` dosyasının Türkçesi. Sürümler, başlıklar ve maddeler o dosyadaki sırayla yazılır.
 Maddesi eksik kalan bir sürüm Türkçe sayfada İngilizce notlarıyla görünür; `pnpm check` bunu söyler.
 
-## [Unreleased]
+## [0.0.3] - 2026-12-25
+
+### Öne çıkanlar
+
+- Pigeonhole saatlerce açık kaldıktan sonra pencere ve menü çubuğu paneli artık yanıt vermeyi kesmez.
+- WhatsApp, ağ değişince saniyeler içinde yeniden bağlanır; ağ yokken açılırsa ağ gelince kendisi bağlanır.
+- Claude Desktop ve stdio köprüsünü kullanan diğer istemciler, Pigeonhole yeniden başlayınca bağlı kalır.
+- Onayınızı bekleyen agent’a bu durum, karşılaştırılacak kodla birlikte bildirilir.
+- Yeni köprüyü kullanması için bu güncellemeden sonra Claude Desktop’ı bir kez yeniden başlatın.
+- 0.0.1’den geçiyorsanız sonrasında geri dönemezsiniz; Windows’ta aşağıdaki kurulum dosyası gerekir.
 
 ### Değişenler
 
@@ -17,6 +26,12 @@ Maddesi eksik kalan bir sürüm Türkçe sayfada İngilizce notlarıyla görün�
   kendiliğinden yeniden bağlanır. Eskiden istemci yeniden başlatılana kadar dururdu. Yarıda kalan bir
   çağrı bildirilir ve tekrarlanmaz.
 - İstemcinin iptal ettiği bir çağrı artık başarısız araç olarak günlüğe yazılmaz.
+- Ağ değişince WhatsApp saniyeler içinde yeniden bağlanır. Eskiden kopan bağlantıyı ancak yaklaşık
+  3 dakika sonra fark ediyor, çevrimdışıyken denemeler arasında gittikçe daha uzun bekliyordu.
+- Ağ yokken başlatılan Pigeonhole, ağ gelince kendiliğinden bağlanır.
+- Saatlerce çalıştıktan sonra pencere yükleme ekranında kalabiliyor, menü çubuğu paneli de yeniden
+  başlatılana kadar güncellenmeyebiliyordu. Örneğin pencere arka plandayken sessiz kalan bir olay akışı
+  bağlantısını açık tutuyor, birkaç tanesi arayüzün açabileceği bütün bağlantıları dolduruyordu.
 
 ## [0.0.2] - 2026-12-23
 
