@@ -24,6 +24,7 @@ import (
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/app"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/control"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/keychain"
+	"github.com/furkanmeclis/pigeonhole/sidecar/internal/mcpserver"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/paths"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/stdioauth"
 	"github.com/furkanmeclis/pigeonhole/sidecar/internal/store"
@@ -149,7 +150,7 @@ func mcpStdio(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	rt, err := control.ReadRuntime(home)
+	_, err = control.ReadRuntime(home)
 	if errors.Is(err, control.ErrNotRunning) {
 		fmt.Fprintln(os.Stderr, "Pigeonhole is not running")
 		return 2
@@ -158,33 +159,57 @@ func mcpStdio(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "cannot read runtime.json:", err)
 		return 2
 	}
-	var tf control.TokenFunc
+	cfg := control.BridgeConfig{Local: &mcp.StdioTransport{}}
 	if tok != "" {
-		tf = func(context.Context) (string, error) { return tok, nil }
+		// The port can change when Pigeonhole restarts, so every Dial starts from runtime.json.
+		cfg.Dial = func(context.Context, bool) (control.Target, error) {
+			rt, err := control.ReadRuntime(home)
+			return control.Target{Endpoint: rt.MCPEndpoint(), Token: func(context.Context) (string, error) { return tok, nil }}, err
+		}
 	} else {
 		kc, err := stdioKeychain()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "keychain unavailable:", err)
 			return 2
 		}
-		// Stdin stays unread until approval: the client's initialize waits in the pipe.
-		src, err := stdioauth.Start(ctx, stdioauth.Config{
-			Base: fmt.Sprintf("http://127.0.0.1:%d", rt.MCPPort), Keychain: kc, Service: keychain.Service,
-			ClientName: *clientName, Out: os.Stderr,
-			// A restart before the owner answers resumes the same request (0600 file).
-			PendingDir: home,
-		})
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
+		approval := &control.Approval{}
+		approval.Server = mcpserver.Stub(approval.Message)
+		cfg.Approval = approval
+		cfg.Dial = func(ctx context.Context, again bool) (control.Target, error) {
+			rt, err := control.ReadRuntime(home)
+			if err != nil {
+				return control.Target{}, err
+			}
+			src, err := stdioauth.Start(ctx, stdioauth.Config{
+				Base: fmt.Sprintf("http://127.0.0.1:%d", rt.MCPPort), Keychain: kc, Service: keychain.Service,
+				ClientName: *clientName, Out: os.Stderr,
+				// A restart before the owner answers resumes the same request (0600 file).
+				PendingDir: home, OnPending: approval.Pending,
+				// Only the first connection may ask the owner: a revoked agent must not ask again.
+				NoPrompt: again,
+			})
+			if err != nil {
+				return control.Target{}, bridgeErr(err)
+			}
+			return control.Target{Endpoint: rt.MCPEndpoint(), Token: src.Token}, nil
 		}
-		tf = src.Token
 	}
-	if err := control.BridgeAuth(ctx, &mcp.StdioTransport{}, rt.MCPEndpoint(), tf); err != nil {
-		fmt.Fprintln(os.Stderr, err) // "Pigeonhole connection lost: ..." when the sidecar dies
+	if err := control.RunBridge(ctx, cfg); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
+}
+
+// bridgeErr tells the bridge which failures are final and which wait for the owner.
+func bridgeErr(err error) error {
+	switch {
+	case errors.Is(err, stdioauth.ErrRefused), errors.Is(err, stdioauth.ErrDenied):
+		return fmt.Errorf("%w: %v", control.ErrAccess, err)
+	case errors.Is(err, stdioauth.ErrExpired):
+		return control.ErrApprovalExpired
+	}
+	return err
 }
 
 // watchCmd prints the events of one project as JSON lines until it is interrupted. It connects

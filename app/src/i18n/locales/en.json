@@ -606,15 +606,15 @@
       "dialogTitle": "Approve this connection?",
       "reported": "Name reported by the client",
       "matchCode": "Matching code",
-      "matchHint": "Approve only if the agent's browser page or terminal shows the same code.",
+      "matchHint": "Approve only if the agent, its browser page or its terminal shows the same code.",
       "approved": "{{name}} is connected",
       "denied": "Connection denied",
       "pending": "Waiting for your approval",
-      "summaryDevice": "Local app via the stdio bridge · expires {{when}}",
+      "summaryDevice": "Local app via the stdio bridge · code {{code}} · expires {{when}}",
       "via": "How it connects",
       "kind": {
         "oauth": "An agent signing in through the browser. Approve only if its browser page shows the same code.",
-        "device": "Local app via the stdio bridge. There is no code to compare: approve only if you just started it."
+        "device": "Local app via the stdio bridge. Approve only if you just started it."
       },
       "requestedBy": "Requested by",
       "process": "Process: {{path}} ({{trust}})",

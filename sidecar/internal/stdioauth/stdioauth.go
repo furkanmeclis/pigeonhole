@@ -69,6 +69,8 @@ type Config struct {
 	Clock func() time.Time
 	// NoPrompt makes Start fail with ErrRefused instead of asking the owner for approval.
 	NoPrompt bool
+	// OnPending, if set, is called when the owner is asked, with the code of the request.
+	OnPending func(code string)
 }
 
 // stored is the Keychain secret of one client.
@@ -413,6 +415,9 @@ func (s *Source) deviceFlow(ctx context.Context) error {
 		fmt.Fprintf(s.c.Out, "Still waiting for approval in Pigeonhole (menu bar). Code: %s\n", pd.UserCode)
 	} else {
 		fmt.Fprintf(s.c.Out, "Approve this connection in Pigeonhole (menu bar). Code: %s\n", pd.UserCode)
+	}
+	if s.c.OnPending != nil {
+		s.c.OnPending(pd.UserCode)
 	}
 	interval := s.c.Poll
 	if interval <= 0 {

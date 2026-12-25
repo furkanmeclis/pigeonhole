@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- While a connection through the stdio bridge waits for approval, the agent is told so, with the code to
+  compare, and carries on once it is approved. The client used to get no answer until it gave up.
+- Requests from the stdio bridge show their code in the app too.
+
 ### Fixed
 
+- The stdio bridge (Claude Desktop) reconnects by itself after Pigeonhole restarts or the session was
+  idle for an hour. It used to stop until the client was restarted. A call that was cut off is reported
+  and not repeated.
+- A call that the client cancelled is no longer logged as a failed tool.
 - After a change of network, WhatsApp reconnects within seconds. It used to notice the dead connection
   only after about 3 minutes, and waited longer and longer between attempts while offline.
 - Pigeonhole started without a network connects by itself once there is one.
