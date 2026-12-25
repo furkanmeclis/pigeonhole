@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- After a change of network, WhatsApp reconnects within seconds. It used to notice the dead connection
+  only after about 3 minutes, and waited longer and longer between attempts while offline.
+- Pigeonhole started without a network connects by itself once there is one.
+
 ## [0.0.2] - 2026-12-23
 
 ### Highlights

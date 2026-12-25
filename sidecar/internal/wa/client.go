@@ -103,6 +103,9 @@ type Client struct {
 	onState []func(State)
 	looping atomic.Bool
 
+	net      *netWatch
+	watching atomic.Bool
+
 	nmu   sync.Mutex
 	names map[types.JID]cachedName
 }
@@ -144,6 +147,7 @@ func Open(ctx context.Context, dbPath string, db *store.DB, log zerolog.Logger) 
 		qr:        make(chan string, 1),
 		names:     map[types.JID]cachedName{},
 		base:      context.Background(),
+		net:       newNetWatch(log),
 	}
 	c.cli = c.newWAClient(dev)
 	return c, nil
@@ -152,6 +156,13 @@ func Open(ctx context.Context, dbPath string, db *store.DB, log zerolog.Logger) 
 func (c *Client) newWAClient(dev *wastore.Device) *whatsmeow.Client {
 	cli := whatsmeow.NewClient(dev, redactLogger(waLog.Zerolog(c.log.With().Str("mod", "whatsmeow").Logger())))
 	cli.AddEventHandler(c.handle)
+	cli.SetWebsocketHTTPClient(c.net.httpClient())
+	// Called after each failed reconnect. It does the waiting itself, so that a network change can
+	// end the wait; whatsmeow's own wait grows without limit and is kept at zero.
+	cli.AutoReconnectHook = func(error) bool {
+		cli.AutoReconnectErrors = 0
+		return c.net.backoff(c.ctx()) && c.current() == cli && c.State() != LoggedOut
+	}
 	return cli
 }
 
@@ -240,7 +251,8 @@ func (c *Client) pushQR(code string) {
 
 // Start connects. ctx is the client's lifetime context (QR channel, background release loop
 // and event handling use it). With no paired device it starts QR pairing first (state
-// WaitingQR, codes on QR()). After a logout a fresh device is created.
+// WaitingQR, codes on QR()). After a logout a fresh device is created. With a paired device a
+// network error is not returned: the client keeps trying in the background.
 func (c *Client) Start(ctx context.Context) error {
 	c.mu.Lock()
 	c.base = ctx
@@ -269,6 +281,15 @@ func (c *Client) Start(ctx context.Context) error {
 		}
 		go c.watchQR(qrCh)
 	}
+	if c.watching.CompareAndSwap(false, true) {
+		go func() {
+			defer c.watching.Store(false)
+			c.net.run(ctx)
+		}()
+	}
+	// Started without a network (say, at login): keep trying, unless a reconnect loop already does.
+	// Pairing is not retried, so there the error goes to the caller.
+	cli.InitialAutoReconnect = cli.Store.ID != nil && !c.net.retrying()
 	c.setState(Connecting)
 	if err := cli.Connect(); err != nil {
 		c.setState(Disconnected)
@@ -335,6 +356,7 @@ func (c *Client) handle(evt any) {
 		counts := p.IngestHistory(ctx, e.Data, cli.ParseWebMessage)
 		c.historyFilled(ctx, e.Data, counts)
 	case *events.Connected:
+		c.net.connected()
 		c.setState(Connected)
 		if p := c.pipeline(); p != nil {
 			go p.ReleaseHeld(ctx)
@@ -344,6 +366,11 @@ func (c *Client) handle(evt any) {
 	case *events.Disconnected:
 		if c.State() != LoggedOut {
 			c.setState(Disconnected)
+		}
+	case *events.KeepAliveTimeout:
+		if e.ErrorCount >= keepAliveMaxErrors {
+			c.log.Warn().Int("missed", e.ErrorCount).Msg("connection does not answer; reconnecting")
+			c.net.drop()
 		}
 	case *events.StreamReplaced:
 		c.log.Warn().Msg("stream replaced by another client")
