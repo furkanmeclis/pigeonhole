@@ -672,17 +672,20 @@ export interface StreamHandlers {
  * a network failure re-asks Rust for the port and token (the sidecar may have restarted).
  */
 export function stream(path: string, h: StreamHandlers): () => void {
-  const ctl = new AbortController();
+  // One controller per connection: a dropped stream must give its connection back. WebKit opens
+  // at most 6 to the sidecar for all windows together; once they are used up, every request waits.
+  let conn = new AbortController();
   let closed = false;
   (async () => {
     let attempt = 0;
     while (!closed) {
       let ended = false;
+      conn = new AbortController();
       try {
         const info = await controlInfo();
         const resp = await fetch(`http://127.0.0.1:${info.port}${path}`, {
           headers: { "X-Control-Token": info.token, Accept: "text/event-stream" },
-          signal: ctl.signal,
+          signal: conn.signal,
           cache: "no-store",
         });
         if (!resp.ok || !resp.body) throw new ApiError(resp.status, resp.statusText);
@@ -710,6 +713,7 @@ export function stream(path: string, h: StreamHandlers): () => void {
         }
         reader.cancel().catch(() => {});
       } catch {
+        conn.abort();
         if (closed) return;
         resetControlInfo();
         h.onDrop?.();
@@ -721,6 +725,6 @@ export function stream(path: string, h: StreamHandlers): () => void {
   })();
   return () => {
     closed = true;
-    ctl.abort();
+    conn.abort();
   };
 }

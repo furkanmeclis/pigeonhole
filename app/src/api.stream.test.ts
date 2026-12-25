@@ -86,6 +86,39 @@ describe("stream", () => {
   });
 });
 
+describe("a stream that goes silent", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  // WebKit opens at most 6 connections to the sidecar for all windows together. An abandoned
+  // stream keeps its connection, so a few of them block every other request.
+  it("closes its connection before it reconnects", async () => {
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        signals.push(init.signal!);
+        return sseResponse([], init.signal ?? undefined, false);
+      }),
+    );
+    const dropped = vi.fn();
+    const close = stream("/api/events", { onEvent: () => {}, onDrop: dropped });
+
+    // 45 s of silence and 1 s of backoff per round
+    await vi.advanceTimersByTimeAsync(4 * 47_000);
+    expect(signals.length).toBeGreaterThanOrEqual(4);
+    expect(dropped).toHaveBeenCalledTimes(signals.length - 1);
+    expect(signals.filter((s) => !s.aborted)).toHaveLength(1);
+    expect(signals[signals.length - 1].aborted).toBe(false);
+
+    close();
+    expect(signals.every((s) => s.aborted)).toBe(true);
+  });
+});
+
 describe("parseResponse", () => {
   it("returns JSON bodies", () => {
     expect(parseResponse(200, true, "OK", '{"a":1}')).toEqual({ a: 1 });
