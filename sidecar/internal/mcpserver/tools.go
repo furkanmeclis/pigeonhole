@@ -124,7 +124,11 @@ func tool[In, Out any](s *Server, name string, fn func(c *call, in In) (*mcp.Cal
 		detail := c.detail
 		if err != nil {
 			var te *toolErr
-			if !errors.As(err, &te) {
+			if !errors.As(err, &te) && ctx.Err() != nil {
+				// The client closed the connection or cancelled the call: not a fault.
+				s.d.Log.Debug().Str("tool", name).Msg("mcp: call cancelled by the client")
+				te = &toolErr{msg: "cancelled by the client"}
+			} else if te == nil {
 				s.d.Log.Error().Err(err).Str("tool", name).Msg("mcp: tool failed")
 				te = &toolErr{msg: "internal error"}
 			}

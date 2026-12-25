@@ -606,15 +606,15 @@
       "dialogTitle": "Bu bağlantı onaylansın mı?",
       "reported": "İstemcinin bildirdiği ad",
       "matchCode": "Eşleşme kodu",
-      "matchHint": "Yalnızca agent'ın tarayıcı sayfası veya terminali aynı kodu gösteriyorsa onaylayın.",
+      "matchHint": "Yalnızca agent, tarayıcı sayfası veya terminali aynı kodu gösteriyorsa onaylayın.",
       "approved": "{{name}} bağlandı",
       "denied": "Bağlantı reddedildi",
       "pending": "Onayınızı bekliyor",
-      "summaryDevice": "stdio köprüsü üzerinden yerel uygulama · {{when}} saatinde sona erer",
+      "summaryDevice": "stdio köprüsü üzerinden yerel uygulama · kod {{code}} · {{when}} saatinde sona erer",
       "via": "Nasıl bağlanıyor",
       "kind": {
         "oauth": "Tarayıcı üzerinden giriş yapan bir agent. Yalnızca tarayıcı sayfası aynı kodu gösteriyorsa onaylayın.",
-        "device": "stdio köprüsü üzerinden yerel uygulama. Karşılaştırılacak kod yok: yalnızca onu az önce siz başlattıysanız onaylayın."
+        "device": "stdio köprüsü üzerinden yerel uygulama. Yalnızca onu az önce siz başlattıysanız onaylayın."
       },
       "requestedBy": "İsteyen",
       "process": "İşlem: {{path}} ({{trust}})",

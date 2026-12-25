@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -194,8 +195,7 @@ func NewServer(d Deps) (http.Handler, *Server) {
 	}
 	s := &Server{d: d, sess: map[string]*sessState{}, denies: map[string]*denyState{}, queueWake: make(chan struct{}, 1)}
 
-	ms := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: serverVersion},
-		&mcp.ServerOptions{Instructions: instructions})
+	ms := newMCP(nil)
 	s.registerTools(ms)
 	ms.AddReceivingMiddleware(s.toolGate)
 
@@ -214,6 +214,32 @@ func NewServer(d Deps) (http.Handler, *Server) {
 		return &auth.TokenInfo{UserID: ag.ID, Extra: map[string]any{"agent": ag, "token": tok}}, nil
 	}, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})
 	return &authHandler{s: s, next: bearer(h)}, s
+}
+
+// Stub is an MCP server with the same handshake and tools as Pigeonhole, but without any data:
+// every tool call is refused with the text from message. The stdio bridge answers with it
+// while the owner has not approved the connection yet.
+func Stub(message func() string) *mcp.Server {
+	// Pigeonhole's sessions are stateful, which the SDK serves only below this version. A client
+	// that agreed on a newer one here could not go on with Pigeonhole.
+	versions := slices.DeleteFunc(mcp.SupportedProtocolVersions(), func(v string) bool { return v >= "2026-07-28" })
+	ms := newMCP(versions)
+	(&Server{}).registerTools(ms)
+	ms.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/call" {
+				return errResult(message()), nil
+			}
+			return next(ctx, method, req)
+		}
+	})
+	return ms
+}
+
+// newMCP builds the server; versions nil = all that the transport can serve.
+func newMCP(versions []string) *mcp.Server {
+	return mcp.NewServer(&mcp.Implementation{Name: serverName, Version: serverVersion},
+		&mcp.ServerOptions{Instructions: instructions, SupportedProtocolVersions: versions})
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

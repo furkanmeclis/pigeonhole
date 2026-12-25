@@ -520,3 +520,25 @@ func TestNoPrompt(t *testing.T) {
 		t.Fatalf("asked the owner: %s", e.said())
 	}
 }
+
+// The bridge learns the code that the app shows, and only when the owner is asked.
+func TestOnPending(t *testing.T) {
+	e := newEnv(t)
+	c := e.cfg()
+	var codes []string
+	c.OnPending = func(code string) {
+		if v := e.b.Pending(); len(v) != 1 || v[0].Code != code {
+			t.Errorf("code %q, pending %+v", code, v)
+		}
+		codes = append(codes, code)
+		e.decide(true)
+	}
+	for range 2 { // the second start uses the stored connection
+		if _, err := Start(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(codes) != 1 {
+		t.Fatalf("asked %d times, want once", len(codes))
+	}
+}

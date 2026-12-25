@@ -3,6 +3,21 @@
 `CHANGELOG.md` dosyasının Türkçesi. Sürümler, başlıklar ve maddeler o dosyadaki sırayla yazılır.
 Maddesi eksik kalan bir sürüm Türkçe sayfada İngilizce notlarıyla görünür; `pnpm check` bunu söyler.
 
+## [Unreleased]
+
+### Değişenler
+
+- stdio köprüsüyle kurulan bir bağlantı onay beklerken agent’a bu durum, karşılaştırılacak kodla birlikte
+  bildirilir ve onaydan sonra kaldığı yerden devam eder. Eskiden istemci vazgeçene kadar yanıt alamazdı.
+- stdio köprüsünden gelen isteklerin kodu uygulamada da görünür.
+
+### Düzeltilenler
+
+- stdio köprüsü (Claude Desktop), Pigeonhole yeniden başlayınca ya da oturum bir saat boşta kalınca
+  kendiliğinden yeniden bağlanır. Eskiden istemci yeniden başlatılana kadar dururdu. Yarıda kalan bir
+  çağrı bildirilir ve tekrarlanmaz.
+- İstemcinin iptal ettiği bir çağrı artık başarısız araç olarak günlüğe yazılmaz.
+
 ## [0.0.2] - 2026-12-23
 
 ### Öne çıkanlar

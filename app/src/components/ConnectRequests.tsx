@@ -55,7 +55,7 @@ function RequestCard({ request: r, compact, onReview }: { request: ConnectReques
         <VStack gap={0.5}>
           <Text type="supporting">
             {r.kind === "device"
-              ? t("connect.request.summaryDevice", { when: formatTime(r.expires_at, lang) })
+              ? t("connect.request.summaryDevice", { code: r.code, when: formatTime(r.expires_at, lang) })
               : t("connect.request.summary", { code: r.code, when: formatTime(r.expires_at, lang) })}
           </Text>
           {!compact && (
@@ -176,19 +176,17 @@ export function ApproveDialog({ request, onClose, width = 520 }: { request: Conn
               {t("connect.request.processHint")}
             </Text>
           </VStack>
-          {request.kind !== "device" && (
-            <VStack gap={1}>
-              <Text type="supporting" color="secondary">
-                {t("connect.request.matchCode")}
-              </Text>
-              <HStack>
-                <Code>{request.code}</Code>
-              </HStack>
-              <Text type="supporting" color="secondary">
-                {t("connect.request.matchHint")}
-              </Text>
-            </VStack>
-          )}
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">
+              {t("connect.request.matchCode")}
+            </Text>
+            <HStack>
+              <Code>{request.code}</Code>
+            </HStack>
+            <Text type="supporting" color="secondary">
+              {t("connect.request.matchHint")}
+            </Text>
+          </VStack>
           <TextInput label={t("agents.name")} description={t("agents.nameHint")} value={name} onChange={setName} hasAutoFocus />
           <ProjectPicker projects={projects} value={pids} onChange={setPids} />
           <Switch label={t("agents.canWrite")} description={t("agents.canWriteHint")} value={canWrite} onChange={setCanWrite} />

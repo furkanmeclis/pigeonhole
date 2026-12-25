@@ -262,7 +262,10 @@ The bridge binary sits inside the app bundle at `Contents/MacOS/pigeonholed`. On
 `%LOCALAPPDATA%\Pigeonhole\pigeonholed.exe`; write the full path with doubled backslashes in
 the JSON, for example `"C:\\Users\\<you>\\AppData\\Local\\Pigeonhole\\pigeonholed.exe"`. The
 app's **Connect** page shows the ready-made snippet. Pigeonhole must be running for the bridge
-to connect.
+to connect. When Pigeonhole restarts, the bridge reconnects on the next tool call.
+
+Without a token the bridge asks for approval in Pigeonhole. Until you approve, the client already sees
+the tools, and every call answers that the connection is waiting, with the code that Pigeonhole shows.
 
 ### Codex, OpenCode, Antigravity and other MCP clients
 
