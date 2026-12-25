@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   idle for an hour. It used to stop until the client was restarted. A call that was cut off is reported
   and not repeated.
 - A call that the client cancelled is no longer logged as a failed tool.
+- After running for hours, the window could stay on the loading screen and the menu-bar panel could stop
+  updating until a restart. An event stream that went silent, for example while the window was in the
+  background, kept its connection open, and a few of these used up every connection the interface may open.
 
 ## [0.0.2] - 2026-12-23
 
